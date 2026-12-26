@@ -333,18 +333,15 @@ pub mod session {
     use windows::Win32::Foundation::*;
     use windows::Win32::Security::*;
     use windows::Win32::System::Power::*;
+    use windows::Win32::System::Registry::*;
     use windows::Win32::System::Shutdown::*;
     use windows::Win32::System::Threading::*;
 
-    pub fn lock() {
-        unsafe {
-            let _ = LockWorkStation();
-        }
+    pub fn lock() -> Result<()> {
+        unsafe { LockWorkStation() }
     }
-    pub fn sign_out() {
-        unsafe {
-            let _ = ExitWindowsEx(EWX_LOGOFF, SHTDN_REASON_FLAG_PLANNED);
-        }
+    pub fn sign_out() -> Result<()> {
+        unsafe { ExitWindowsEx(EWX_LOGOFF, SHTDN_REASON_FLAG_PLANNED) }
     }
     fn allow() -> Result<()> {
         unsafe {
@@ -354,25 +351,95 @@ pub mod session {
             LookupPrivilegeValueW(None, SE_SHUTDOWN_NAME, &mut p.Privileges[0].Luid)?;
             p.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
             let r = AdjustTokenPrivileges(t, false, Some(&p), 0, None, None);
+            // It also succeeds when the right is not there at all.
+            let missing = GetLastError() == ERROR_NOT_ALL_ASSIGNED;
             let _ = CloseHandle(t);
-            r
+            r?;
+            if missing {
+                return Err(ERROR_PRIVILEGE_NOT_HELD.into());
+            }
+            Ok(())
         }
     }
-    pub fn sleep() {
-        let _ = allow();
-        std::thread::spawn(|| unsafe { SetSuspendState(false, false, false) });
-    }
-    pub fn restart() {
-        let _ = allow();
+    /// Is the right to shut down there, and switched on?
+    #[cfg(test)]
+    fn allowed() -> bool {
         unsafe {
-            let _ = ExitWindowsEx(EWX_REBOOT | EWX_RESTARTAPPS, SHTDN_REASON_FLAG_PLANNED);
+            let mut t = HANDLE::default();
+            OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut t).unwrap();
+            let mut set = PRIVILEGE_SET { PrivilegeCount: 1, Control: 1, ..Default::default() };
+            LookupPrivilegeValueW(None, SE_SHUTDOWN_NAME, &mut set.Privilege[0].Luid).unwrap();
+            let mut yes = BOOL(0);
+            PrivilegeCheck(t, &mut set, &mut yes).unwrap();
+            let _ = CloseHandle(t);
+            yes.as_bool()
         }
     }
-    pub fn shut_down() {
-        let _ = allow();
-        unsafe {
-            let _ = ExitWindowsEx(EWX_POWEROFF | EWX_HYBRID_SHUTDOWN, SHTDN_REASON_FLAG_PLANNED);
+    /// Shuts nothing down.
+    #[test]
+    fn the_right_to_shut_down_can_be_switched_on() {
+        allow().unwrap();
+        assert!(allowed());
+    }
+    /// Comes back when the computer does.
+    pub fn sleep() -> Result<()> {
+        allow()?;
+        if unsafe { SetSuspendState(false, false, false) } {
+            Ok(())
+        } else {
+            Err(Error::from_thread())
         }
+    }
+    /// Whether an answer of Windows settles it. If not, there is another way to ask.
+    fn settled(code: WIN32_ERROR) -> Option<Result<()>> {
+        match code {
+            ERROR_SUCCESS | ERROR_SHUTDOWN_IN_PROGRESS => Some(Ok(())),
+            // Somebody else is signed in and may have work open.
+            ERROR_SHUTDOWN_USERS_LOGGED_ON => Some(Err(code.into())),
+            _ => None,
+        }
+    }
+    /// Programs with unsaved work can still object.
+    fn end(ways: &[SHUTDOWN_FLAGS], last: EXIT_WINDOWS_FLAGS) -> Result<()> {
+        allow()?;
+        for how in ways {
+            let code = unsafe { InitiateShutdownW(None, None, 0, *how, SHTDN_REASON_FLAG_PLANNED) };
+            if let Some(answer) = settled(WIN32_ERROR(code)) {
+                return answer;
+            }
+        }
+        unsafe { ExitWindowsEx(last, SHTDN_REASON_FLAG_PLANNED) }
+    }
+    pub fn restart() -> Result<()> {
+        end(&[SHUTDOWN_RESTARTAPPS, SHUTDOWN_RESTART], EWX_REBOOT)
+    }
+    /// Whether the user wants the next start to be a fast one.
+    fn fast_start() -> bool {
+        let (mut on, mut size) = (0u32, 4u32);
+        let key = w!(r"SYSTEM\CurrentControlSet\Control\Session Manager\Power");
+        let r = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, key, w!("HiberbootEnabled"), RRF_RT_REG_DWORD, None, Some(&mut on as *mut _ as _), Some(&mut size)) };
+        r.is_ok() && on != 0
+    }
+    /// The ways to shut down, the best one first.
+    fn ways(fast: bool) -> &'static [SHUTDOWN_FLAGS] {
+        const ALL: [SHUTDOWN_FLAGS; 2] = [SHUTDOWN_FLAGS(SHUTDOWN_POWEROFF.0 | SHUTDOWN_HYBRID.0), SHUTDOWN_POWEROFF];
+        &ALL[!fast as usize..]
+    }
+    pub fn shut_down() -> Result<()> {
+        end(ways(fast_start()), EWX_POWEROFF)
+    }
+    #[test]
+    fn a_fast_start_is_only_asked_for_where_it_is_on() {
+        assert_eq!(ways(false), [SHUTDOWN_POWEROFF]);
+        assert_eq!(ways(true).last(), Some(&SHUTDOWN_POWEROFF), "without it, if Windows refuses");
+        assert_ne!(ways(true)[0].0 & SHUTDOWN_HYBRID.0, 0);
+    }
+    #[test]
+    fn a_refusal_is_not_taken_for_a_shutdown() {
+        assert!(settled(ERROR_SUCCESS).unwrap().is_ok());
+        assert!(settled(ERROR_SHUTDOWN_IN_PROGRESS).unwrap().is_ok());
+        assert!(settled(ERROR_SHUTDOWN_USERS_LOGGED_ON).unwrap().is_err(), "nobody else loses their work");
+        assert!(settled(ERROR_INVALID_PARAMETER).is_none(), "there is another way");
     }
 }
 

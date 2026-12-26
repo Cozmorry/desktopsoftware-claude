@@ -690,3 +690,41 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.towns = vec![];
     st
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// What a click at the middle of `label` does.
+    fn click(gfx: &Rc<Gfx>, st: &State, what: &What, label: &str) -> Act {
+        let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        let (w, h) = views::size(st, &gfx.shared, ctx, what);
+        let mut out = Out::default();
+        gfx.offscreen(w as u32, h as u32, 1.0, |p| {
+            let mut ui = Ui::new(p, st, ctx);
+            views::draw(&mut ui, what);
+            out = std::mem::take(&mut ui.out);
+        })
+        .unwrap();
+        let spot = out.spots.iter().find(|s| s.label == label).unwrap_or_else(|| panic!("{label} is there"));
+        let (x, y) = (spot.r.cx(), spot.r.cy());
+        assert!(rect(0.0, 0.0, w, h).contains(x, y), "{label} is on the panel");
+        assert!(!out.body.as_ref().is_some_and(|b| b.0.contains(x, y)), "nothing scrolls over {label}");
+        out.spots.iter().rfind(|s| s.r.contains(x, y)).unwrap().act.clone()
+    }
+    #[test]
+    fn the_power_button_leads_to_shutting_down() {
+        let _queue = unsafe {
+            RoInitialize(RO_INIT_SINGLETHREADED).unwrap();
+            CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA }).unwrap()
+        };
+        let gfx = Gfx::new().unwrap();
+        let st = demo(true, None, None);
+        let menu = What::Menu(Menu::Power);
+        for from in [What::Start, What::Quick(Quick::Main)] {
+            assert!(matches!(click(&gfx, &st, &from, "Power"), Act::Open(w) if w == menu));
+        }
+        for (label, what) in [("Lock", Session::Lock), ("Sleep", Session::Sleep), ("Sign out", Session::SignOut), ("Restart", Session::Restart), ("Shut down", Session::ShutDown)] {
+            assert!(matches!(click(&gfx, &st, &menu, label), Act::Session(s) if s == what), "{label}");
+        }
+    }
+}

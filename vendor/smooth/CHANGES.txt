@@ -32,4 +32,7 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
   state.rs, input.rs, acts.rs, app.rs, render.rs).
 - It calls itself Desktop Utility; Smooth and its author are named under About.
   Folders, entries and windows keep the name Smooth (core/lib.rs, views).
+- Shutting down and restarting follow the fast startup setting, have a second way
+  to ask Windows, and say why when it refuses (util.rs, jobs.rs, acts.rs, app.rs,
+  input.rs, render.rs).
 - The name of the program in Windows (build.rs).

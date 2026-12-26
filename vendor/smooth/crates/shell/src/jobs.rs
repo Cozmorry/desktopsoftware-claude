@@ -1,4 +1,5 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
+use crate::state::Session;
 use smooth_core::agents::Agent;
 use smooth_core::color::Color;
 use smooth_core::date::{self, Date};
@@ -61,6 +62,8 @@ pub enum Msg {
     Fetched(f32),
     /// It is in place, or what went wrong.
     Updated(Result<(), String>),
+    /// Windows did not lock, sleep, sign out, restart or shut down, and why.
+    Refused(Session, String),
     /// The threads of T3 Code, if they could be read.
     Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
@@ -283,6 +286,22 @@ pub fn describe(link: &Link, exe: String) {
     thread("name", move || {
         let name = os::wins::describe(&exe);
         link.send(Msg::Name(exe, name));
+    });
+}
+/// Not on the thread of the interface, which has to answer Windows while this is going on.
+pub fn session(link: &Link, what: Session) {
+    let link = link.clone();
+    thread("session", move || {
+        let r = match what {
+            Session::Lock => os::util::session::lock(),
+            Session::Sleep => os::util::session::sleep(),
+            Session::SignOut => os::util::session::sign_out(),
+            Session::Restart => os::util::session::restart(),
+            Session::ShutDown => os::util::session::shut_down(),
+        };
+        if let Err(e) = r {
+            link.send(Msg::Refused(what, e.message()));
+        }
     });
 }
 pub fn recent(link: &Link) {

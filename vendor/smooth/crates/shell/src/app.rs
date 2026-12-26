@@ -1141,6 +1141,16 @@ impl App {
                     self.dirty |= topic::UPDATE;
                 }
             }
+            Msg::Refused(what, why) => {
+                let name = match what {
+                    Session::Lock => tr("Lock"),
+                    Session::Sleep => tr("Sleep"),
+                    Session::SignOut => tr("Sign out"),
+                    Session::Restart => tr("Restart"),
+                    Session::ShutDown => tr("Shut down"),
+                };
+                self.say(&format!("{}: {name}", tr("That did not work")), &why);
+            }
             Msg::Updated(Ok(())) => {
                 st.update.stage = Stage::Ready;
                 self.dirty |= topic::UPDATE;

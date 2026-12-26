@@ -1102,7 +1102,7 @@ impl App {
     /// What Windows does with Win and a letter. Only asked for when Windows did not get to see the keys.
     fn native(&mut self, k: VIRTUAL_KEY, shift: bool) {
         let program = match k {
-            VK_L => return util::session::lock(),
+            VK_L => return crate::jobs::session(&self.link, Session::Lock),
             VK_UP | VK_DOWN => return wins::resize(wins::foreground(), k == VK_UP),
             VK_S if shift => "ms-screenclip:",
             VK_G => "ms-gamebar:",
