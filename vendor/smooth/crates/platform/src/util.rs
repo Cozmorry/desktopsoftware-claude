@@ -375,14 +375,76 @@ pub mod session {
             yes.as_bool()
         }
     }
+    /// The tests change the rights of the whole process.
+    #[cfg(test)]
+    static RIGHTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
     /// Shuts nothing down.
     #[test]
     fn the_right_to_shut_down_can_be_switched_on() {
+        let _one = RIGHTS.lock().unwrap();
         allow().unwrap();
         assert!(allowed());
     }
+    /// Shuts nothing down.
+    #[test]
+    fn a_child_may_do_what_a_locked_process_may_not() {
+        use windows::Win32::Security::Authorization::*;
+        let _one = RIGHTS.lock().unwrap();
+        unsafe {
+            let mut t = HANDLE::default();
+            OpenProcessToken(GetCurrentProcess(), TOKEN_ACCESS_MASK(0x60000), &mut t).unwrap();
+            let mut size = 0;
+            let _ = GetKernelObjectSecurity(t, DACL_SECURITY_INFORMATION.0, None, 0, &mut size);
+            let mut before = vec![0u64; (size as usize).div_ceil(8)];
+            let before = PSECURITY_DESCRIPTOR(before.as_mut_ptr() as _);
+            GetKernelObjectSecurity(t, DACL_SECURITY_INFORMATION.0, Some(before), size, &mut size).unwrap();
+            // As Windows leaves it when an administrator starts us: to be read and copied, but not changed.
+            let mut locked = PSECURITY_DESCRIPTOR::default();
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(w!("D:(A;;0xf01ff;;;SY)(A;;0x2000f;;;WD)"), SDDL_REVISION_1, &mut locked, None).unwrap();
+            SetKernelObjectSecurity(t, DACL_SECURITY_INFORMATION, locked).unwrap();
+            let own = allow();
+            let child = from_child(&std::env::current_exe().unwrap(), &["--exact", "util::session::the_right_to_shut_down_can_be_switched_on"]);
+            SetKernelObjectSecurity(t, DACL_SECURITY_INFORMATION, before).unwrap();
+            let _ = CloseHandle(t);
+            assert_eq!(own.unwrap_err().code(), ERROR_ACCESS_DENIED.to_hresult());
+            child.unwrap();
+        }
+        allow().unwrap();
+    }
+    /// Run a program without a window. What it ends with is an error, or 0.
+    fn from_child(exe: &std::path::Path, args: &[&str]) -> Result<()> {
+        use std::os::windows::process::CommandExt;
+        let null = std::process::Stdio::null;
+        let end = std::process::Command::new(exe).args(args).creation_flags(CREATE_NO_WINDOW.0).stdin(null()).stdout(null()).stderr(null()).status()?;
+        match end.code() {
+            Some(0) => Ok(()),
+            Some(code) if code < 0 => Err(HRESULT(code).into()),
+            _ => Err(E_FAIL.into()),
+        }
+    }
+    /// `sleep`, `restart` or `shutdown`, by this process itself.
+    pub fn by_name(what: &str) -> Result<()> {
+        match what {
+            "sleep" => sleep(),
+            "restart" => restart(),
+            "shutdown" => shut_down(),
+            _ => Err(E_INVALIDARG.into()),
+        }
+    }
+    /// The same, also where Windows does not let this process switch its rights on: when it was started by a program
+    /// that runs as administrator, its token belongs to the administrators. A child gets one of its own.
+    pub fn ask(what: &str) -> Result<()> {
+        match by_name(what) {
+            Err(e) if e.code() == ERROR_ACCESS_DENIED.to_hresult() => from_child(&std::env::current_exe()?, &["--session", what]),
+            r => r,
+        }
+    }
+    #[test]
+    fn only_known_requests_are_carried_out() {
+        assert!(by_name("").is_err() && by_name("Shut down").is_err());
+    }
     /// Comes back when the computer does.
-    pub fn sleep() -> Result<()> {
+    fn sleep() -> Result<()> {
         allow()?;
         if unsafe { SetSuspendState(false, false, false) } {
             Ok(())
@@ -410,7 +472,7 @@ pub mod session {
         }
         unsafe { ExitWindowsEx(last, SHTDN_REASON_FLAG_PLANNED) }
     }
-    pub fn restart() -> Result<()> {
+    fn restart() -> Result<()> {
         end(&[SHUTDOWN_RESTARTAPPS, SHUTDOWN_RESTART], EWX_REBOOT)
     }
     /// Whether the user wants the next start to be a fast one.
@@ -425,7 +487,7 @@ pub mod session {
         const ALL: [SHUTDOWN_FLAGS; 2] = [SHUTDOWN_FLAGS(SHUTDOWN_POWEROFF.0 | SHUTDOWN_HYBRID.0), SHUTDOWN_POWEROFF];
         &ALL[!fast as usize..]
     }
-    pub fn shut_down() -> Result<()> {
+    fn shut_down() -> Result<()> {
         end(ways(fast_start()), EWX_POWEROFF)
     }
     #[test]

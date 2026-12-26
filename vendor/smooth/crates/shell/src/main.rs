@@ -82,6 +82,12 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        // The running copy asks for this where it may not do it itself.
+        "--session" => {
+            if let Err(e) = util::session::by_name(arg(1)) {
+                std::process::exit(if e.code().is_err() { e.code().0 } else { 1 });
+            }
+        }
         "--claude-statusline" => install::claude_line(),
         "--version" => println!("{} {}", smooth_core::APP, env!("CARGO_PKG_VERSION")),
         "--help" | "-h" | "/?" => println!("{HELP}"),

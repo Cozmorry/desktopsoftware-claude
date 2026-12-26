@@ -294,10 +294,10 @@ pub fn session(link: &Link, what: Session) {
     thread("session", move || {
         let r = match what {
             Session::Lock => os::util::session::lock(),
-            Session::Sleep => os::util::session::sleep(),
+            Session::Sleep => os::util::session::ask("sleep"),
             Session::SignOut => os::util::session::sign_out(),
-            Session::Restart => os::util::session::restart(),
-            Session::ShutDown => os::util::session::shut_down(),
+            Session::Restart => os::util::session::ask("restart"),
+            Session::ShutDown => os::util::session::ask("shutdown"),
         };
         if let Err(e) = r {
             link.send(Msg::Refused(what, e.message()));

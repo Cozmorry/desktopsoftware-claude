@@ -53,9 +53,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - The Start menu of Windows no longer opens together with the one of the widgets
   on a busy PC or next to games.
-- **Shut down** and **Restart** in the widgets follow the Fast startup setting of
-  Windows, and try another way when Windows refuses. If it still does not work,
-  a message says why; before, nothing happened.
+- **Shut down**, **Restart** and **Sleep** in the widgets work when the app runs as
+  administrator, too; before, nothing happened. Shutting down follows the Fast
+  startup setting of Windows, and if Windows refuses, a message says why.
 - Windows that are busy when the glass is switched off go back to normal, too.
 - The results of the search bar are easier to read in light mode.
 - Much more from Smooth 0.6.0: brightness on battery, joining WPA3 networks,
