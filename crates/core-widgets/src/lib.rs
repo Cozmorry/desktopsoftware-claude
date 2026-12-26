@@ -11,6 +11,7 @@
 
 pub mod desktop;
 pub mod options;
+pub mod preview;
 pub mod release;
 
 use core_system::os::WINDOWS_11_BUILD;

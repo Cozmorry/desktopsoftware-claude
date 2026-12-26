@@ -20,6 +20,17 @@ fn installs_configures_and_gives_the_taskbar_back() {
     desktop.download(&mut |share| seen = share).unwrap();
     assert_eq!(seen, 1.0, "the pinned size is the real one");
 
+    let drawn = desktop.render(true, "#8c7bff").unwrap();
+    for view in ["home", "start", "quick", "bar/status", "palette"] {
+        assert!(drawn.layers.get(view).is_some(), "{view}");
+    }
+    assert!(
+        drawn
+            .pictures
+            .values()
+            .all(|png| png.starts_with(b"\x89PNG"))
+    );
+
     desktop.start(Mode::Trial).unwrap();
     let status = desktop.status();
     assert!(status.running && status.trial && !status.installed);

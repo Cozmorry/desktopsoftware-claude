@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { invoke } from '../../lib/bridge';
 import { useWidgetsStore } from '../../stores/widgetsStore';
@@ -10,7 +10,7 @@ vi.mock('../../lib/bridge', () => ({ invoke: vi.fn(), insideTauri: false, bridge
 const call = vi.mocked(invoke);
 
 const base: WidgetStatus = {
-  support: 'full', windowsBuild: 26100, installed: false, version: null, offeredVersion: '0.5.0', downloadBytes: 3_563_520,
+  support: 'full', windowsBuild: 26100, hasBattery: false, downloaded: false, installed: false, version: null, offeredVersion: '0.5.0', downloadBytes: 3_563_520,
   running: false, trial: false, taskbarHidden: false, startWithWindows: false, optionsError: null,
   options: {
     theme: 'dark', glass: 'live', accent: '', motion: 'springy', size: 'normal', edge: 'bottom', hide: 'never', iconSize: 26,
@@ -60,6 +60,16 @@ describe('WidgetsPage', () => {
     open({ installed: true, taskbarHidden: true });
     fireEvent.click(screen.getByRole('button', { name: 'Bring it back' }));
     await waitFor(() => expect(call).toHaveBeenCalledWith('widgets_stop'));
+  });
+
+  it('names the battery only on a laptop', () => {
+    open();
+    expect(screen.getByText(/It has no battery/)).toBeInTheDocument();
+    expect(screen.queryByText(/battery and power saving\.$/)).toBeNull();
+    cleanup();
+    open({ hasBattery: true });
+    expect(screen.getByText(/The bar shows its battery/)).toBeInTheDocument();
+    expect(screen.getByText(/brightness, battery and power saving/)).toBeInTheDocument();
   });
 
   it('warns on Windows 10 and blocks only where it cannot run', () => {

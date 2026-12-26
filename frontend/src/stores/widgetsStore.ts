@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { invoke } from '../lib/bridge';
 import type { WidgetOptions, WidgetStatus } from '../types/widgets';
 
-export type WidgetTask = 'try' | 'start' | 'stop' | 'apply' | 'autostart' | 'uninstall';
+export type WidgetTask = 'download' | 'try' | 'start' | 'stop' | 'apply' | 'autostart' | 'uninstall';
 
 interface WidgetsState {
   status: WidgetStatus | null;
@@ -14,6 +14,8 @@ interface WidgetsState {
   set: <K extends keyof WidgetOptions>(key: K, value: WidgetOptions[K]) => void;
   discard: () => void;
   apply: () => Promise<void>;
+  /** Gets the program, to show its real widgets. */
+  download: () => Promise<void>;
   /** `trial`: beside the taskbar. Pending choices are applied first. */
   start: (trial: boolean) => Promise<void>;
   stop: () => Promise<void>;
@@ -67,6 +69,7 @@ export const useWidgetsStore = create<WidgetsState>((set, get) => {
     },
     discard: () => set({ draft: {} }),
     apply: () => run('apply', applyDraft),
+    download: () => run('download', () => invoke<WidgetStatus>('widgets_download')),
     start: (trial) =>
       run(trial ? 'try' : 'start', async () => {
         if (Object.keys(get().draft).length > 0) await applyDraft();

@@ -63,6 +63,45 @@ pub fn current_user_string(_key: &str, _name: &str) -> Option<String> {
     None
 }
 
+/// Whether this PC runs on a battery, as laptops and tablets do.
+#[cfg(windows)]
+pub fn has_battery() -> bool {
+    use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    const NO_BATTERY: u8 = 128;
+    const UNKNOWN: u8 = 255;
+    let mut status = SYSTEM_POWER_STATUS::default();
+    let ok = unsafe { GetSystemPowerStatus(&mut status) };
+    ok != 0 && status.BatteryFlag != UNKNOWN && status.BatteryFlag & NO_BATTERY == 0
+}
+
+#[cfg(not(windows))]
+pub fn has_battery() -> bool {
+    false
+}
+
+/// The accent colour chosen in Windows, as `#rrggbb`.
+#[cfg(windows)]
+pub fn accent_colour() -> Option<String> {
+    let abgr: u32 = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\DWM")
+        .ok()?
+        .get_value("AccentColor")
+        .ok()?;
+    Some(hex_of(abgr))
+}
+
+#[cfg(not(windows))]
+pub fn accent_colour() -> Option<String> {
+    None
+}
+
+/// Windows stores colours as 0xAABBGGRR.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn hex_of(abgr: u32) -> String {
+    let [r, g, b, _] = abgr.to_le_bytes();
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
 /// Which native backdrop can actually be shown for a requested one.
 ///
 /// Mica falls back to acrylic before Windows 11; acrylic falls back to none
@@ -88,6 +127,11 @@ mod tests {
         assert_eq!(supported_backdrop("mica", Some(19_045)), "acrylic");
         assert_eq!(supported_backdrop("mica", Some(17_134)), "acrylic");
         assert_eq!(supported_backdrop("mica", None), "acrylic");
+    }
+
+    #[test]
+    fn reads_the_byte_order_of_windows_colours() {
+        assert_eq!(hex_of(0xffd4_7800), "#0078d4");
     }
 
     #[test]

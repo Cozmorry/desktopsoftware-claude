@@ -15,7 +15,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
   the app downloads, verifies and controls.
 - Try the widgets beside your taskbar first, turn them on or off with one
   click, and choose theme, accent, glass, bar contents and order, home panel
-  and keys with a live preview on your own wallpaper.
+  and keys with a live preview of the real widgets on your own wallpaper.
+- The widgets show battery and power saving on laptops and leave the battery
+  out on desktop PCs.
 - The Windows taskbar always comes back when you turn them off, and there is a
   button for it in case it doesn't. Made for Windows 11; limited on Windows 10.
 

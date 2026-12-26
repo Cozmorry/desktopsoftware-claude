@@ -1,0 +1,124 @@
+import { useEffect, useState } from 'react';
+import { invoke } from '../../lib/bridge';
+import { useSystemDark } from '../../lib/appearance';
+import { useWidgetsStore } from '../../stores/widgetsStore';
+import type { WidgetOptions } from '../../types/widgets';
+import { useWallpaper } from './useWallpaper';
+
+type Box = [x: number, y: number, width: number, height: number];
+
+/** One widget as Smooth painted it, in the pixels of a 1920 × 1080 screen. */
+export interface Layer {
+  file: string;
+  at: Box;
+  radius: number;
+  sprites: { key: string; at: Box; file: string }[];
+  /** Its buttons; used to find the parts of the picture. */
+  spots: { name: string; at: Box }[];
+}
+
+type Rgba = [number, number, number, number];
+
+export interface Rendering {
+  layers: Record<string, Layer> & { palette: Record<'accent' | 'text' | 'dim' | 'rim' | 'top' | 'bottom', Rgba> };
+  /** Data URLs by file name. */
+  images: Record<string, string>;
+}
+
+const cache = new Map<string, Promise<Rendering>>();
+
+function render(dark: boolean, accent: string): Promise<Rendering> {
+  const key = `${dark} ${accent}`;
+  let drawn = cache.get(key);
+  if (!drawn) {
+    drawn = invoke<Rendering>('widgets_render', { dark, accent });
+    cache.set(key, drawn);
+    drawn.catch(() => cache.delete(key));
+  }
+  return drawn;
+}
+
+/**
+ * The real widgets in the chosen theme and accent, painted by Smooth itself.
+ * Null until it has been downloaded, or when it can't draw. While a new look
+ * is painted (about two seconds) the last one stays.
+ */
+export function useRendering(options: WidgetOptions): Rendering | null {
+  const downloaded = useWidgetsStore((s) => s.status?.downloaded ?? false);
+  const systemDark = useSystemDark();
+  const wallpaper = useWallpaper();
+  const [rendering, setRendering] = useState<Rendering | null>(null);
+  const dark = options.theme === 'auto' ? systemDark : options.theme === 'dark';
+  const accent = options.accent || wallpaper.accent || 'windows';
+  const ready = downloaded && (options.accent !== '' || wallpaper.ready);
+  useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
+    render(dark, accent)
+      .then((value) => {
+        if (!cancelled) setRendering(value);
+      })
+      .catch(() => {
+        if (!cancelled) setRendering(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, dark, accent]);
+  return rendering;
+}
+
+export function css([r, g, b, a]: Rgba): string {
+  return `rgb(${Math.round(r * 255)} ${Math.round(g * 255)} ${Math.round(b * 255)} / ${a.toFixed(3)})`;
+}
+
+/** Horizontal bands of a picture: from `y`, `height` tall. */
+export interface Band {
+  view: string;
+  y: number;
+  height: number;
+}
+
+const TABS = [
+  ['stash', 'home', 'Stash'],
+  ['notifications', 'notes', 'Notifications'],
+  ['todo', 'month', 'To do'],
+] as const;
+
+/**
+ * The parts of the home panel that are switched on, cut out of the painted
+ * one at the places its buttons give away. `tabs` is set when not all three
+ * lists are on, so the strip above them has to be drawn, before band `at`.
+ */
+export function homeBands(layers: Rendering['layers'], options: WidgetOptions): { bands: Band[]; tabs: { labels: string[]; at: number } | null } | null {
+  const home = layers.home;
+  const spot = (name: string) => home?.spots.find((item) => item.name.startsWith(name))?.at;
+  const [player, timer, stash, week] = [spot('Another player'), spot('Set a timer'), spot('Stash'), spot('Later')];
+  if (!home || !player || !timer || !stash || !week) return null;
+  const music = player[1] - 12;
+  const clock = timer[1] - 9;
+  const strip = stash[1] - 3;
+  const list = stash[1] + stash[3] + 3;
+  const calendar = week[1] - 8;
+  const end = home.at[3];
+  const bands: Band[] = [{ view: 'home', y: 0, height: music }];
+  if (options.music) bands.push({ view: 'home', y: music, height: clock - music });
+  if (options.timer) bands.push({ view: 'home', y: clock, height: strip - clock });
+  const on = TABS.filter(([key]) => options[key]);
+  const first = on[0];
+  const at = bands.length;
+  if (first) {
+    if (on.length === TABS.length) bands.push({ view: 'home', y: strip, height: list - strip });
+    bands.push({ view: first[1], y: list, height: calendar - list });
+  }
+  if (options.calendar) bands.push({ view: 'home', y: calendar, height: end - calendar });
+  return { bands, tabs: on.length > 0 && on.length < TABS.length ? { labels: on.map(([, , label]) => label), at } : null };
+}
+
+/** `n` pixels of the painted screen. `--u` is set by whoever shows it. */
+export const u = (n: number) => `calc(var(--u) * ${n})`;
+
+/** Width of the painted bar with these islands. */
+export function realBarWidth(rendering: Rendering, islands: string[]): number {
+  return islands.reduce((sum, id) => sum + (rendering.layers[`bar/${id}`]?.at[2] ?? 46) + 8, 0);
+}

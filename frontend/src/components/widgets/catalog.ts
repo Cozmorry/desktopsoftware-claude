@@ -58,6 +58,24 @@ export const PANELS: { key: PanelKey; label: string; hint: string; icon: LucideI
   { key: 'calendar', label: 'Calendar', hint: 'The week and your events', icon: CalendarDays },
 ];
 
+/** The widgets by the name Smooth paints them under. */
+export function partsFor(battery: boolean): { view: string; name: string; what: string }[] {
+  return [
+    { view: 'home', name: 'Home panel', what: 'Opens from the pill: music, timer, copied things, to-do list, notifications and calendar.' },
+    { view: 'start', name: 'Start and search', what: 'Apps, files, settings, sums and the web, on the Windows key.' },
+    {
+      view: 'quick', name: 'Quick settings',
+      what: battery ? 'Wi-Fi, Bluetooth, sound, brightness, battery and power saving.' : 'Network, Bluetooth, sound, power plan and the brightness of your monitor.',
+    },
+    { view: 'clips', name: 'Clipboard', what: 'Texts, links, colours and pictures you copied, on Win + V.' },
+    { view: 'weather', name: 'Weather', what: 'Now, the next hours and the week, once you set your town.' },
+    { view: 'sound', name: 'Sound', what: 'Where it plays, and a volume for each app.' },
+    { view: 'widget-cpu', name: 'Processor', what: 'Load over time and the apps behind it.' },
+    { view: 'widget-memory', name: 'Memory', what: 'What uses your RAM.' },
+    { view: 'widget-disk', name: 'Disks', what: 'Free space on every drive.' },
+  ];
+}
+
 export function islandInfo(id: string): IslandInfo {
   return ISLANDS.find((island) => island.id === id) ?? { id, label: id, hint: 'Added by a newer version', icon: RectangleEllipsis };
 }

@@ -66,6 +66,7 @@ function AccentPicker({ value }: { value: string }) {
 }
 
 function Controls({ options }: { options: WidgetOptions }) {
+  const battery = useWidgetsStore((s) => s.status?.hasBattery ?? false);
   return (
     <>
       <GlassCard title="Colours">
@@ -80,7 +81,7 @@ function Controls({ options }: { options: WidgetOptions }) {
           <ChoiceRow
             options={options} name="glass" title="Glass"
             hint={
-              { live: 'Blurs the windows behind it. Windows 11 only.', wallpaper: 'Shows your blurred wallpaper. Lighter on the graphics card.', solid: 'No transparency.' }[options.glass]
+              { live: 'Blurs the windows behind it. Windows 11 only.', wallpaper: `Shows your blurred wallpaper. Lighter on the graphics card${battery ? ' and the battery' : ''}.`, solid: 'No transparency.' }[options.glass]
             }
             choices={[{ value: 'live', label: 'Live' }, { value: 'wallpaper', label: 'Wallpaper' }, { value: 'solid', label: 'Solid' }]}
           />
@@ -104,5 +105,5 @@ function Controls({ options }: { options: WidgetOptions }) {
 }
 
 export function WidgetLookPage() {
-  return <WidgetSettings panels>{(options) => <Controls options={options} />}</WidgetSettings>;
+  return <WidgetSettings preview="desktop">{(options) => <Controls options={options} />}</WidgetSettings>;
 }

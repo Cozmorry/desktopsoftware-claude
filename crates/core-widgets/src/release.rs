@@ -26,11 +26,15 @@ fn is_genuine(bytes: &[u8]) -> bool {
     hex::encode(Sha256::digest(bytes)) == SHA256
 }
 
+/// A quick look for showing the state. Before it is run, [`is_ready`] decides.
+pub fn seems_ready(path: &Path) -> bool {
+    path.metadata().is_ok_and(|meta| meta.len() == SIZE)
+}
+
 /// Whether `path` holds the pinned build, unchanged.
 pub fn is_ready(path: &Path) -> bool {
     // The length first: it saves reading a file that can't be it.
-    path.metadata().is_ok_and(|meta| meta.len() == SIZE)
-        && std::fs::read(path).is_ok_and(|bytes| is_genuine(&bytes))
+    seems_ready(path) && std::fs::read(path).is_ok_and(|bytes| is_genuine(&bytes))
 }
 
 /// Downloads the pinned build to `path` unless it is there already.

@@ -1,6 +1,5 @@
-import { AppWindow, ClipboardList, ExternalLink, LayoutPanelLeft, Play, Power, RectangleEllipsis, Search, Settings2, SlidersHorizontal, SquareStack, Trash2, Undo2 } from 'lucide-react';
+import { Download, ExternalLink, Laptop, Monitor, Play, Power, Settings2, Trash2, Undo2 } from 'lucide-react';
 import { useState } from 'react';
-import type { LucideIcon } from 'lucide-react';
 import { invoke } from '../../lib/bridge';
 import { formatBytes } from '../../lib/format';
 import { useWidgetsStore } from '../../stores/widgetsStore';
@@ -10,27 +9,33 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { StatusDot } from '../ui/Display';
 import { GlassCard } from '../ui/GlassCard';
 import { Switch } from '../ui/Switch';
-import { supportWarning } from './catalog';
+import { partsFor, supportWarning } from './catalog';
 import { DesktopPreview } from './DesktopPreview';
+import { useRendering } from './rendering';
+import { WidgetGallery } from './WidgetGallery';
 import { Row, Rows } from './rows';
 import { Note, WidgetsFrame } from './WidgetsFrame';
 
 const SOURCE = 'https://github.com/fursonek/smooth';
-
-const PARTS: { icon: LucideIcon; name: string; what: string }[] = [
-  { icon: RectangleEllipsis, name: 'Floating bar', what: 'Apps, date, weather, memory, processor and disks as glass islands.' },
-  { icon: LayoutPanelLeft, name: 'Home panel', what: 'Music, timer, to-do list, notifications and calendar, from the pill.' },
-  { icon: Search, name: 'Start and search', what: 'Apps, files, settings, sums and the web, on the Windows key.' },
-  { icon: SlidersHorizontal, name: 'Quick settings', what: 'Wi-Fi, Bluetooth, sound, a volume for each app, and brightness.' },
-  { icon: ClipboardList, name: 'Clipboard', what: 'Texts, links, colours and pictures you copied, on Win + V.' },
-  { icon: SquareStack, name: 'Window switcher', what: 'Live windows on Alt + Tab. Type to find one.' },
-];
 
 function stateOf(status: WidgetStatus): { title: string; text: string; tone: 'good' | 'accent' | 'warn' } {
   if (status.trial) return { title: 'You’re trying the widgets', text: 'They run beside your taskbar and take no keys. Nothing is installed.', tone: 'accent' };
   if (status.running && !status.installed) return { title: 'Widgets are on', text: 'This copy of Smooth wasn’t installed by the app. Turn it off here, or change it in its own settings.', tone: 'good' };
   if (status.running) return { title: 'Widgets are on', text: 'Click the pill in the middle of the bar for the home panel, or press the Windows key for Start.', tone: 'good' };
   return { title: 'Widgets are off', text: 'Swap the taskbar and Start for a floating glass bar in the colours of your wallpaper.', tone: 'warn' };
+}
+
+/** The preview is a drawing until the program is here to paint the real one. */
+function ShowReal({ status }: { status: WidgetStatus }) {
+  const { busy, download } = useWidgetsStore();
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <p className="min-w-[240px] flex-1 text-[12.5px] text-muted">This is a simple drawing. See the real widgets on your wallpaper before you turn anything on.</p>
+      <Button size="sm" variant="secondary" icon={Download} onClick={() => void download()} loading={busy === 'download'} disabled={busy !== null && busy !== 'download'}>
+        Show the real widgets ({formatBytes(status.downloadBytes)})
+      </Button>
+    </div>
+  );
 }
 
 function Hero({ status, options }: { status: WidgetStatus; options: WidgetOptions }) {
@@ -85,6 +90,7 @@ function Hero({ status, options }: { status: WidgetStatus; options: WidgetOption
         </div>
       )}
       <DesktopPreview options={options} />
+      {!status.downloaded && !blocked && <ShowReal status={status} />}
       <ConfirmDialog
         open={confirming}
         title="Turn on the widgets?"
@@ -142,40 +148,41 @@ function Controls({ status }: { status: WidgetStatus }) {
   );
 }
 
+function Overview({ status, options }: { status: WidgetStatus; options: WidgetOptions }) {
+  const rendering = useRendering(options);
+  const Device = status.hasBattery ? Laptop : Monitor;
+  return (
+    <>
+      <Hero status={status} options={options} />
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+        <GlassCard title="What you get" className="lg:col-span-7">
+          <ul className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+            {partsFor(status.hasBattery)
+              .slice(0, 6)
+              .map(({ view, name, what }) => (
+                <li key={view}>
+                  <p className="text-[13px] font-medium text-text">{name}</p>
+                  <p className="text-[12px] leading-snug text-muted">{what}</p>
+                </li>
+              ))}
+          </ul>
+          <p className="mt-4 flex items-start gap-2 border-t border-[var(--border)] pt-3 text-[12px] text-muted">
+            <Device size={14} className="mt-0.5 shrink-0" aria-hidden />
+            <span>
+              Works on Windows 11 and, with limits, on Windows 10.{' '}
+              {status.windowsBuild && `This ${status.hasBattery ? 'laptop' : 'desktop PC'} has ${status.windowsBuild >= 22000 ? 'Windows 11' : 'Windows 10'}, build ${status.windowsBuild}. `}
+              {status.hasBattery ? 'The bar shows its battery.' : 'It has no battery, so the widgets don’t show one.'}
+            </span>
+          </p>
+        </GlassCard>
+        <Controls status={status} />
+      </div>
+      {rendering && <WidgetGallery rendering={rendering} options={options} />}
+    </>
+  );
+}
+
 export function WidgetsPage() {
   const status = useWidgetsStore((s) => s.status);
-  return (
-    <WidgetsFrame>
-      {(options) =>
-        status && (
-          <>
-            <Hero status={status} options={options} />
-            <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
-              <GlassCard title="What you get" className="lg:col-span-7">
-                <ul className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
-                  {PARTS.map(({ icon: Icon, name, what }) => (
-                    <li key={name} className="flex gap-3">
-                      <Icon size={18} className="mt-0.5 shrink-0 text-accent" aria-hidden />
-                      <div>
-                        <p className="text-[13px] font-medium text-text">{name}</p>
-                        <p className="text-[12px] leading-snug text-muted">{what}</p>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-4 flex items-start gap-2 border-t border-[var(--border)] pt-3 text-[12px] text-muted">
-                  <AppWindow size={14} className="mt-0.5 shrink-0" aria-hidden />
-                  <span>
-                    Works on Windows 11 and, with limits, on Windows 10.{' '}
-                    {status.windowsBuild && `This PC has ${status.windowsBuild >= 22000 ? 'Windows 11' : 'Windows 10'}, build ${status.windowsBuild}.`}
-                  </span>
-                </p>
-              </GlassCard>
-              <Controls status={status} />
-            </div>
-          </>
-        )
-      }
-    </WidgetsFrame>
-  );
+  return <WidgetsFrame>{(options) => status && <Overview status={status} options={options} />}</WidgetsFrame>;
 }

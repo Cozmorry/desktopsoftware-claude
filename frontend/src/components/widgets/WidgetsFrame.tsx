@@ -8,7 +8,9 @@ import { Button } from '../ui/Button';
 import { Skeleton } from '../ui/Display';
 import { GlassCard } from '../ui/GlassCard';
 import { DesktopPreview } from './DesktopPreview';
+import { WidgetTile } from './WidgetTile';
 import { countChanges } from './catalog';
+import { useRendering } from './rendering';
 import { useWidgetOptions, useWidgetRefresh } from './useWidgets';
 
 /** A message in the page: `bad` for a failure, `warn` for a caution. */
@@ -82,16 +84,25 @@ export function WidgetsFrame({ children }: { children: (options: WidgetOptions) 
   );
 }
 
-/** A settings page: the live preview beside its controls. */
-export function WidgetSettings({ panels = false, children }: { panels?: boolean; children: (options: WidgetOptions) => ReactNode }) {
+function HomePreview({ options }: { options: WidgetOptions }) {
+  const rendering = useRendering(options);
+  return rendering ? <WidgetTile view="home" rendering={rendering} options={options} /> : <DesktopPreview options={options} />;
+}
+
+/**
+ * A settings page with its live preview: the bar across the page above the
+ * controls, the whole desktop or the home panel beside them.
+ */
+export function WidgetSettings({ preview, children }: { preview: 'desktop' | 'bar' | 'home'; children: (options: WidgetOptions) => ReactNode }) {
+  const bar = preview === 'bar';
   return (
     <WidgetsFrame>
       {(options) => (
         <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-12">
-          <GlassCard title="Preview" subtitle="Your wallpaper, with every choice right away." className="xl:sticky xl:top-0 xl:col-span-6">
-            <DesktopPreview options={options} panels={panels} />
+          <GlassCard title="Preview" subtitle="Your wallpaper, with every choice right away." className={bar ? 'xl:col-span-12' : 'xl:col-span-6'}>
+            {preview === 'home' ? <HomePreview options={options} /> : <DesktopPreview options={options} panels={!bar} />}
           </GlassCard>
-          <div className="flex flex-col gap-4 xl:col-span-6">{children(options)}</div>
+          <div className={bar ? 'grid grid-cols-1 items-start gap-4 lg:grid-cols-2 xl:col-span-12' : 'flex flex-col gap-4 xl:col-span-6'}>{children(options)}</div>
         </div>
       )}
     </WidgetsFrame>

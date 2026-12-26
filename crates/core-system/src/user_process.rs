@@ -23,9 +23,13 @@ impl UserProcess {
 }
 
 /// Starts `exe` without administrator rights, whether or not this process has
-/// them. `args` are plain switches: no spaces or quotes.
+/// them. `args` may contain spaces, but no quotes and no backslash at the end.
 pub fn spawn(exe: &Path, args: &[&str]) -> Result<UserProcess, String> {
-    if !exe.is_absolute() || args.iter().any(|arg| arg.contains([' ', '"'])) {
+    if !exe.is_absolute()
+        || args
+            .iter()
+            .any(|arg| arg.contains('"') || arg.ends_with('\\'))
+    {
         return Err("invalid program or arguments".to_owned());
     }
     imp::spawn(exe, args, imp::sheds_rights()).map(UserProcess)
@@ -208,8 +212,11 @@ mod imp {
         line.push(exe);
         line.push("\"");
         for arg in args {
+            let quote = if arg.contains(' ') { "\"" } else { "" };
             line.push(" ");
+            line.push(quote);
             line.push(arg);
+            line.push(quote);
         }
         let mut line = wide(&line);
         let folder = wide(exe.parent().unwrap_or(exe).as_os_str());
@@ -373,10 +380,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn refuses_relative_programs_and_arguments_that_need_quoting() {
+    fn refuses_relative_programs_and_arguments_that_break_quoting() {
         assert!(spawn(Path::new("cmd.exe"), &[]).is_err());
         let absolute = std::env::current_exe().unwrap();
-        assert!(spawn(&absolute, &["a b"]).is_err());
+        assert!(spawn(&absolute, &[r"C:\a b\"]).is_err());
         assert!(spawn(&absolute, &["\"x\""]).is_err());
     }
 

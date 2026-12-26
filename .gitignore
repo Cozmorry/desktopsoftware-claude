@@ -20,3 +20,6 @@ desktop.ini
 # Local build tools (e.g. NSIS for scripts/package-release.ps1), kept out of
 # target/ so `cargo clean` doesn't delete them.
 /.tools/
+
+# Output of `smooth --render layers` for the browser preview (see widgetMocks.ts)
+/frontend/public/widget-preview/

@@ -6,7 +6,11 @@ import { cn } from '../../lib/cn';
 import { springSoft } from '../../lib/motion';
 import { useMetricsStore } from '../../stores/metricsStore';
 import type { WidgetOptions } from '../../types/widgets';
+import { useWidgetsStore } from '../../stores/widgetsStore';
+import { IslandPicture, RealGlass, RealPanel } from './RealWidgets';
 import { islandInfo } from './catalog';
+import { css, realBarWidth, u, useRendering } from './rendering';
+import type { Rendering } from './rendering';
 import { useWallpaper } from './useWallpaper';
 
 const SIZE = { small: 0.88, normal: 1, large: 1.14, larger: 1.3 } as const;
@@ -113,6 +117,39 @@ function Island({ id, options }: { id: string; options: WidgetOptions }) {
       <Glass radius="99em" style={{ display: 'flex', alignItems: 'center', gap: '0.55em', height: '2.7em', padding: '0 0.85em', whiteSpace: 'nowrap' }}>
         {content}
       </Glass>
+    </motion.div>
+  );
+}
+
+/** The panels that open from the bar, and their widths together. */
+const PANELS = ['quick', 'home', 'start'];
+const PANELS_WIDTH = 1640;
+
+/** Size of a painted pixel, in % of the preview's width; 0.052 is life size. */
+function pixelSize(rendering: Rendering, options: WidgetOptions, panels: boolean): number {
+  const wanted = (panels ? 0.97 : 1.25) * SIZE[options.size];
+  const room = 1860 / Math.max(realBarWidth(rendering, options.islands), panels ? PANELS_WIDTH : 0);
+  return (Math.min(wanted, room) * 100) / 1920;
+}
+
+/** Smooth's own colours for the islands it has no picture of. */
+function paintedColours({ layers: { palette } }: Rendering): GlassStyle {
+  return { '--w-text': css(palette.text), '--w-dim': css(palette.dim), '--w-accent': css(palette.accent) };
+}
+
+function RealIsland({ id, options, rendering, battery }: { id: string; options: WidgetOptions; rendering: Rendering; battery: boolean }) {
+  const { icon: Icon } = islandInfo(id);
+  return (
+    <motion.div layout transition={springSoft} initial={{ opacity: 0, scale: 0.7 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.7 }}>
+      <RealGlass rendering={rendering} options={options} radius={23}>
+        {rendering.layers[`bar/${id}`] ? (
+          <IslandPicture rendering={rendering} options={options} id={id} battery={battery} />
+        ) : (
+          <span style={{ display: 'grid', placeItems: 'center', height: u(40), width: u(46), color: 'var(--w-text)' }}>
+            <Icon size={u(18)} aria-hidden />
+          </span>
+        )}
+      </RealGlass>
     </motion.div>
   );
 }
@@ -249,12 +286,15 @@ function StartPanel() {
 
 /**
  * A small desktop with the chosen look: your wallpaper, the islands in their
- * order with live values, and the panels that open from them. Everything is
- * sized in em, so the whole picture scales with its width.
+ * order and the panels that open from them, painted by Smooth itself. Until it
+ * is downloaded, a drawing with live values stands in. Everything is sized
+ * relative to the preview's width.
  */
 export function DesktopPreview({ options, panels = true }: { options: WidgetOptions; panels?: boolean }) {
   const systemDark = useSystemDark();
   const wallpaper = useWallpaper();
+  const rendering = useRendering(options);
+  const battery = useWidgetsStore((s) => s.status?.hasBattery ?? false);
   const dark = options.theme === 'auto' ? systemDark : options.theme === 'dark';
   const top = options.edge === 'top';
   const taskbar = !options.replaceTaskbar;
@@ -262,8 +302,8 @@ export function DesktopPreview({ options, panels = true }: { options: WidgetOpti
     <div
       role="img"
       aria-label={`Preview of the desktop with the bar at the ${options.edge}`}
-      className={cn('relative w-full select-none overflow-hidden rounded-[16px] border border-[var(--glass-border)]', panels ? 'aspect-video' : 'aspect-[16/7]')}
-      style={{ ...colours(options, dark, wallpaper.accent), containerType: 'inline-size', background: 'var(--mesh)' }}
+      className={cn('relative w-full select-none overflow-hidden rounded-[16px] border border-[var(--glass-border)]', panels ? 'aspect-video' : 'aspect-[16/4]')}
+      style={{ ...colours(options, dark, wallpaper.accent), ...(rendering ? paintedColours(rendering) : {}), containerType: 'inline-size', background: 'var(--mesh)' }}
     >
       {(wallpaper.image || wallpaper.color) && (
         <div
@@ -271,9 +311,13 @@ export function DesktopPreview({ options, panels = true }: { options: WidgetOpti
           style={{ backgroundColor: wallpaper.color ?? undefined, backgroundImage: wallpaper.image ? `url("${wallpaper.image}")` : undefined }}
         />
       )}
-      <div className="absolute inset-0 flex" style={{ fontSize: `${textSize(options, panels)}cqw`, lineHeight: 1.25, flexDirection: top ? 'column-reverse' : 'column' }}>
-        <div className="flex min-h-0 flex-1 justify-center" style={{ alignItems: top ? 'flex-start' : 'flex-end', gap: SIZE[options.size] > 1 ? '0.6em' : '3em', padding: '0.9em' }}>
-          {panels && (
+      <div
+        className="absolute inset-0 flex"
+        style={{ '--u': rendering ? `${pixelSize(rendering, options, panels)}cqw` : undefined, fontSize: `${textSize(options, panels)}cqw`, lineHeight: 1.25, flexDirection: top ? 'column-reverse' : 'column' } as CSSProperties}
+      >
+        <div className="flex min-h-0 flex-1 justify-center" style={{ alignItems: top ? 'flex-start' : 'flex-end', gap: rendering ? u(48) : SIZE[options.size] > 1 ? '0.6em' : '3em', padding: rendering ? u(10) : '0.9em' }}>
+          {panels && rendering && PANELS.filter((name) => name !== 'start' || options.winKey).map((name) => <RealPanel key={name} name={name} rendering={rendering} options={options} battery={battery} />)}
+          {panels && !rendering && (
             <>
               <QuickSettings />
               <HomePanel options={options} />
@@ -284,16 +328,16 @@ export function DesktopPreview({ options, panels = true }: { options: WidgetOpti
         <div
           className="flex justify-center transition-[opacity,transform] duration-300"
           style={{
-            gap: '0.6em', padding: '0.5em 0',
+            gap: rendering ? u(8) : '0.6em', padding: rendering ? `${u(10)} 0` : '0.5em 0',
             // A bar that hides peeks over the edge.
             opacity: options.hide === 'always' ? 0.45 : 1,
             transform: options.hide === 'always' ? `translateY(${top ? '-55%' : '55%'})` : undefined,
           }}
         >
           <AnimatePresence initial={false} mode="popLayout">
-            {options.islands.map((id) => (
-              <Island key={id} id={id} options={options} />
-            ))}
+            {options.islands.map((id) =>
+              rendering ? <RealIsland key={id} id={id} options={options} rendering={rendering} battery={battery} /> : <Island key={id} id={id} options={options} />,
+            )}
           </AnimatePresence>
         </div>
         {taskbar && !top && <WindowsTaskbar />}

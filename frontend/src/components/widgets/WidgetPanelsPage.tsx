@@ -5,7 +5,7 @@ import { WidgetSettings } from './WidgetsFrame';
 
 export function WidgetPanelsPage() {
   return (
-    <WidgetSettings panels>
+    <WidgetSettings preview="home">
       {(options) => (
         <GlassCard title="In the home panel" subtitle="It opens when you click the pill in the middle of the bar.">
           <Rows>

@@ -12,7 +12,14 @@ GPL-3.0, while this app is Apache-2.0. Copying Smooth's code into the app would
 put the whole app under the GPL, so it is not copied: the app downloads the
 official program from its GitHub release and controls it from the outside,
 through its documented command line and settings file. Only the pages that
-control it are ours, including the drawn preview.
+control it are ours.
+
+The widgets shown in those pages are the real ones too. After the download the
+app asks Smooth to paint them (`--render layers`, which opens no window) in the
+chosen theme and accent, and lays the pictures out on your wallpaper
+(`preview.rs`, `frontend/src/components/widgets/rendering.ts`). The names,
+events and numbers in them are sample data that comes with Smooth. Before the
+download a simple drawing stands in.
 
 ## Windows versions
 
@@ -22,10 +29,19 @@ control it are ours, including the drawn preview.
 | 10 (x64) | Partly | It starts, but the glass is a still picture of the wallpaper instead of live blur. Not supported by its authors; the app says so and suggests a trial |
 | on ARM | Unknown | Never tried by its authors; the app says so |
 
+## Laptops and desktop PCs
+
+The app asks Windows whether there is a battery, by the same rule as Smooth.
+On a laptop or tablet the bar and quick settings show the charge, the time left
+and power saving. On a desktop PC the battery is left out, in the widgets and in
+their preview. The Power tile in quick settings stays on both: it switches the
+Windows power plan, and Smooth has no setting to hide it.
+
 ## What each button does
 
 | Button | Effect |
 |---|---|
+| Show the real widgets | Downloads Smooth and paints the preview with it. Nothing else runs |
 | Try first | Downloads Smooth and runs it with `--try`: beside the taskbar, no keys taken, nothing installed |
 | Turn on | After a confirmation, runs `--install`: a copy in `%LOCALAPPDATA%\Programs\Smooth`, a Start menu shortcut and an entry in Installed apps. It hides the taskbar and takes the Windows key, Alt+Tab, Win+A, Win+B and Win+V |
 | Turn off, Bring it back | `--quit`. If the taskbar is still hidden a few seconds later, `--restore` |

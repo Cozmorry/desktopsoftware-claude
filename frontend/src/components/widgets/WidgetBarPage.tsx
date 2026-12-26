@@ -87,5 +87,5 @@ function Controls({ options }: { options: WidgetOptions }) {
 }
 
 export function WidgetBarPage() {
-  return <WidgetSettings>{(options) => <Controls options={options} />}</WidgetSettings>;
+  return <WidgetSettings preview="bar">{(options) => <Controls options={options} />}</WidgetSettings>;
 }

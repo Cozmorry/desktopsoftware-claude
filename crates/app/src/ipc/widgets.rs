@@ -8,10 +8,11 @@
 
 use std::sync::Mutex;
 
+use base64::Engine;
 use core_model::{AuditOutcome, Privilege};
 use core_widgets::desktop::{Desktop, Mode, Status};
 use core_widgets::release;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use tauri::{AppHandle, Manager};
 
 use crate::audit::AuditService;
@@ -21,6 +22,8 @@ use crate::jobs::{self, Jobs};
 #[derive(Default)]
 pub struct WidgetState {
     busy: Mutex<()>,
+    /// Held while the preview is drawn.
+    drawing: Mutex<()>,
 }
 
 fn desktop(app: &AppHandle) -> Result<Desktop, String> {
@@ -89,6 +92,45 @@ pub async fn widgets_status(app: AppHandle) -> Result<Status, String> {
     jobs::blocking(move || Ok(desktop(&app)?.status())).await
 }
 
+/// Downloads Smooth without starting it, to show its widgets.
+#[tauri::command]
+pub async fn widgets_download(app: AppHandle) -> Result<Status, String> {
+    let detail = format!("Downloaded Smooth {}", release::VERSION);
+    change(app, "widgets.download", detail, |app, desktop| {
+        if desktop.is_downloaded() {
+            return Ok(());
+        }
+        download(app, desktop)
+    })
+    .await
+}
+
+/// The real widgets in one look: their layout, and each picture as a data URL.
+#[tauri::command]
+pub async fn widgets_render(app: AppHandle, dark: bool, accent: String) -> Result<Value, String> {
+    jobs::blocking(move || {
+        let state = app.state::<WidgetState>();
+        let _guard = state
+            .drawing
+            .lock()
+            .map_err(|_| "The preview can't be drawn.".to_owned())?;
+        let drawn = desktop(&app)?
+            .render(dark, &accent)
+            .map_err(|error| error.to_string())?;
+        let encode = base64::engine::general_purpose::STANDARD;
+        let images: Map<String, Value> = drawn
+            .pictures
+            .into_iter()
+            .map(|(name, png)| {
+                let url = format!("data:image/png;base64,{}", encode.encode(png));
+                (name, Value::from(url))
+            })
+            .collect();
+        Ok(json!({ "layers": drawn.layers, "images": images }))
+    })
+    .await
+}
+
 /// Turns the widgets on: `trial` beside the Windows taskbar, otherwise in its
 /// place, installing Smooth the first time.
 #[tauri::command]
@@ -99,7 +141,7 @@ pub async fn widgets_start(app: AppHandle, trial: bool) -> Result<Status, String
         ("widgets.start", "Started Smooth in place of the taskbar")
     };
     change(app, operation, detail.to_owned(), move |app, desktop| {
-        if trial || !desktop.is_installed() {
+        if (trial || !desktop.is_installed()) && !desktop.is_downloaded() {
             download(app, desktop)?;
         }
         if trial {

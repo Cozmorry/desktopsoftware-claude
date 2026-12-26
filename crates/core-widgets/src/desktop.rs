@@ -16,11 +16,15 @@ use core_system::user_process::{self, UserProcess};
 use serde::Serialize;
 use serde_json::{Map, Value as Json};
 
+use crate::preview::{self, Rendering};
 use crate::{Support, WidgetError, options, release, support};
 
 /// Name of Smooth's startup entry, the same one its own settings use.
 const STARTUP_NAME: &str = "Smooth";
 const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Smooth";
+
+/// The accent of Windows as it is installed.
+const DEFAULT_ACCENT: &str = "#0078d4";
 
 const START_TIME: Duration = Duration::from_secs(12);
 const INSTALL_TIME: Duration = Duration::from_secs(40);
@@ -42,6 +46,10 @@ pub enum Mode {
 pub struct Status {
     pub support: Support,
     pub windows_build: Option<u32>,
+    /// A laptop or tablet: battery and power saving matter there.
+    pub has_battery: bool,
+    /// The program is here, so it can be tried and its widgets shown.
+    pub downloaded: bool,
     pub installed: bool,
     /// Version Windows lists for the installed copy.
     pub version: Option<String>,
@@ -118,6 +126,8 @@ impl Desktop {
         Status {
             support: support(),
             windows_build: core_system::os::windows_build(),
+            has_battery: core_system::os::has_battery(),
+            downloaded: release::seems_ready(&self.download),
             installed,
             version: installed
                 .then(|| core_system::os::current_user_string(UNINSTALL_KEY, "DisplayVersion"))
@@ -134,12 +144,32 @@ impl Desktop {
         }
     }
 
+    /// Whether the verified download is there already.
+    pub fn is_downloaded(&self) -> bool {
+        release::is_ready(&self.download)
+    }
+
     /// Downloads Smooth, verified, without starting it.
     pub fn download(&self, progress: &mut dyn FnMut(f32)) -> Result<(), WidgetError> {
         if support() == Support::None {
             return Err(desktop_error("this version of Windows can't run it"));
         }
         release::fetch(&self.download, progress)
+    }
+
+    /// The real widgets as pictures. `accent` is `#rrggbb`, or `windows` for
+    /// the accent colour of Windows.
+    pub fn render(&self, dark: bool, accent: &str) -> Result<Rendering, WidgetError> {
+        self.check_download()?;
+        let windows;
+        let accent = if accent == "windows" {
+            windows = core_system::os::accent_colour().unwrap_or_else(|| DEFAULT_ACCENT.to_owned());
+            &windows
+        } else {
+            accent
+        };
+        let folder = self.download.with_file_name("preview");
+        preview::render(&self.download, &folder, dark, accent)
     }
 
     /// Installs the downloaded build for this user and starts it in place of
@@ -184,7 +214,7 @@ impl Desktop {
 
     /// The file sits in a folder of the user, so it is checked before each use.
     fn check_download(&self) -> Result<(), WidgetError> {
-        if release::is_ready(&self.download) {
+        if self.is_downloaded() {
             Ok(())
         } else {
             Err(WidgetError::Checksum)
@@ -245,7 +275,7 @@ impl Desktop {
         if self.is_installed() {
             return Ok(self.installed.clone());
         }
-        if release::is_ready(&self.download) {
+        if self.is_downloaded() {
             return Ok(self.download.clone());
         }
         self.process()

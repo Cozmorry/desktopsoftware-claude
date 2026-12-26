@@ -6,6 +6,8 @@ interface Wallpaper {
   color: string | null;
   /** Its most vivid colour, as the widgets pick theirs. */
   accent: string | null;
+  /** Read, or known to be unreadable. */
+  ready: boolean;
 }
 
 let loading: Promise<Wallpaper> | null = null;
@@ -22,7 +24,7 @@ export function vividColour(data: ArrayLike<number>): string | null {
     total += weight;
   }
   if (total < (data.length / 4) * 100) return null;
-  return `rgb(${Math.round(r / total)} ${Math.round(g / total)} ${Math.round(b / total)})`;
+  return `#${[r, g, b].map((sum) => Math.round(sum / total).toString(16).padStart(2, '0')).join('')}`;
 }
 
 function accentOf(image: string): Promise<string | null> {
@@ -44,12 +46,12 @@ function accentOf(image: string): Promise<string | null> {
 
 async function load(): Promise<Wallpaper> {
   const { image, color } = await invoke<{ image: string | null; color: string | null }>('window_wallpaper');
-  return { image, color, accent: image ? await accentOf(image) : null };
+  return { image, color, accent: image ? await accentOf(image) : null, ready: true };
 }
 
 /** The desktop wallpaper for the preview; read once while the app runs. */
 export function useWallpaper(): Wallpaper {
-  const [wallpaper, setWallpaper] = useState<Wallpaper>({ image: null, color: null, accent: null });
+  const [wallpaper, setWallpaper] = useState<Wallpaper>({ image: null, color: null, accent: null, ready: false });
   useEffect(() => {
     let cancelled = false;
     loading ??= load();
@@ -59,6 +61,7 @@ export function useWallpaper(): Wallpaper {
       })
       .catch(() => {
         loading = null;
+        if (!cancelled) setWallpaper((current) => ({ ...current, ready: true }));
       });
     return () => {
       cancelled = true;

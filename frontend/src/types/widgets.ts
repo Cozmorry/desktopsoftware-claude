@@ -34,6 +34,10 @@ export interface WidgetOptions {
 export interface WidgetStatus {
   support: WidgetSupport;
   windowsBuild: number | null;
+  /** A laptop or tablet. */
+  hasBattery: boolean;
+  /** The program is here, so its real widgets can be shown. */
+  downloaded: boolean;
   installed: boolean;
   version: string | null;
   offeredVersion: string;

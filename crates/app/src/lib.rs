@@ -320,6 +320,8 @@ pub fn run() {
             ipc::drivers::drivers_display_status,
             ipc::drivers::drivers_export_report,
             ipc::widgets::widgets_status,
+            ipc::widgets::widgets_download,
+            ipc::widgets::widgets_render,
             ipc::widgets::widgets_start,
             ipc::widgets::widgets_stop,
             ipc::widgets::widgets_configure,
