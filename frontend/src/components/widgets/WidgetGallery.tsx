@@ -9,7 +9,7 @@ import type { Rendering } from './rendering';
 export function WidgetGallery({ rendering, options }: { rendering: Rendering; options: WidgetOptions }) {
   const battery = useWidgetsStore((s) => s.status?.hasBattery ?? false);
   return (
-    <GlassCard title="The widgets" subtitle="Painted by Smooth in your colours, with sample data.">
+    <GlassCard title="The widgets" subtitle="In your colours and on your wallpaper, with sample data.">
       <div className="columns-1 gap-4 md:columns-2 2xl:columns-3">
         {partsFor(battery)
           .filter(({ view }) => rendering.layers[view])

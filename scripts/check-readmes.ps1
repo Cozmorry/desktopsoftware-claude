@@ -6,7 +6,7 @@
 $ErrorActionPreference = 'Stop'
 
 # Folders that are intentionally README-free (build output, vendored deps).
-$skip = @('node_modules', 'target', 'dist', '.git')
+$skip = @('node_modules', 'target', 'dist', '.git', 'vendor')
 
 # GitHub shows .github/README.* on the repository page *instead of* the root
 # README.md, so that one folder must not have a README.

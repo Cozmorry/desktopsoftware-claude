@@ -3,33 +3,32 @@
 
 //! Widgets: a floating bar and panels in place of the Windows taskbar.
 //!
-//! The desktop itself is Smooth (<https://github.com/fursonek/smooth>), a
-//! program of its own under the GPL-3.0. This crate contains none of its
-//! code: it downloads the official build, checks it against a pinned
-//! checksum, and then only runs its documented commands and edits its
-//! documented settings file.
+//! The desktop itself is Smooth, a program of its own under the GPL-3.0. Its
+//! source is in `vendor/smooth`; it is built on its own and shipped next to
+//! the app as [`PROGRAM`]. This crate contains none of its code: it runs its
+//! command line and edits its settings file.
 
 pub mod desktop;
 pub mod options;
 pub mod preview;
-pub mod release;
 
 use core_system::os::WINDOWS_11_BUILD;
 use serde::Serialize;
 
+/// File name of the widgets program, in the folder of the app.
+pub const PROGRAM: &str = "utility-widgets.exe";
+/// Version of Smooth it is made from.
+pub const SMOOTH_VERSION: &str = "0.5.0";
+
 #[derive(Debug, thiserror::Error)]
 pub enum WidgetError {
-    #[error("the download failed: {0}")]
-    Download(String),
-    #[error("the downloaded file is not the published one, so it was discarded")]
-    Checksum,
     #[error("{0}")]
     Settings(String),
     #[error("{0}")]
     Desktop(String),
 }
 
-/// How well Smooth works on this version of Windows.
+/// How well the widgets work on this version of Windows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Support {
@@ -53,7 +52,7 @@ fn support_for(build: Option<u32>, arm: bool) -> Support {
     }
 }
 
-/// How well Smooth works on this PC.
+/// How well the widgets work on this PC.
 pub fn support() -> Support {
     support_for(core_system::os::windows_build(), is_arm())
 }
@@ -84,5 +83,15 @@ mod tests {
         assert_eq!(support_for(Some(19_045), false), Support::Windows10);
         assert_eq!(support_for(Some(26_100), true), Support::Arm);
         assert_eq!(support_for(None, false), Support::None);
+    }
+
+    #[test]
+    fn names_the_version_that_is_in_vendor() {
+        let manifest = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../vendor/smooth/Cargo.toml"
+        );
+        let manifest = std::fs::read_to_string(manifest).unwrap();
+        assert!(manifest.contains(&format!("version = \"{SMOOTH_VERSION}\"")));
     }
 }

@@ -1,7 +1,7 @@
 ; Windows All-in-One Utility - per-user setup wizard.
 ;
 ; Built by scripts/package-release.ps1:
-;   makensis /DVERSION=1.2.3 /DSOURCE_EXE=...\app.exe /DUPDATER_EXE=...\utility-updater.exe /DROOT=<repo> /DOUT_FILE=...\setup.exe installer.nsi
+;   makensis /DVERSION=1.2.3 /DSOURCE_EXE=...\app.exe /DUPDATER_EXE=...\utility-updater.exe /DWIDGETS_EXE=...\smooth.exe /DROOT=<repo> /DOUT_FILE=...\setup.exe installer.nsi
 ;
 ; - Installs per user (no admin) to %LOCALAPPDATA%\Programs\WindowsAllInOneUtility.
 ; - Finish page: Launch now, Create a desktop shortcut, Start with Windows.
@@ -21,6 +21,9 @@ SetCompressor /SOLID lzma
 !ifndef UPDATER_EXE
   !error "Pass /DUPDATER_EXE=path\to\utility-updater.exe"
 !endif
+!ifndef WIDGETS_EXE
+  !error "Pass /DWIDGETS_EXE=path\to\vendor\smooth\target\release\smooth.exe"
+!endif
 !ifndef ROOT
   !error "Pass /DROOT=path\to\repository"
 !endif
@@ -30,6 +33,7 @@ SetCompressor /SOLID lzma
 
 !define APP_NAME "Windows All-in-One Utility"
 !define APP_EXE "windows-all-in-one-utility.exe"
+!define WIDGETS "utility-widgets"
 !define APP_ID "com.rafatahmed210907.windowsallinoneutility"
 !define PUBLISHER "Tahsan Ahmed Rafat"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\WindowsAllInOneUtility"
@@ -149,6 +153,15 @@ Section "Install"
   File "/oname=${APP_EXE}" "${SOURCE_EXE}"
   !insertmacro WAIT_FOR_UPDATER
   File "/oname=utility-updater.exe" "${UPDATER_EXE}"
+  ; The widgets may be on screen. A running program can't be overwritten, but
+  ; it can be renamed; the app then restarts them in the new version.
+  Delete "$INSTDIR\${WIDGETS}.old.exe"
+  Rename "$INSTDIR\${WIDGETS}.exe" "$INSTDIR\${WIDGETS}.old.exe"
+  ClearErrors
+  File "/oname=${WIDGETS}.exe" "${WIDGETS_EXE}"
+  Delete "$INSTDIR\${WIDGETS}.old.exe"
+  File "/oname=WIDGETS-LICENSE.txt" "${ROOT}\vendor\smooth\LICENSE"
+  File "/oname=WIDGETS-README.txt" "${ROOT}\vendor\smooth\README.txt"
   File "/oname=app.ico" "${ROOT}\crates\app\icons\icon.ico"
   File "/oname=LICENSE.txt" "${ROOT}\LICENSE"
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -259,6 +272,30 @@ Section "Uninstall"
     ${EndIf}
   ${EndIf}
 
+  ; Ends the widgets (the Windows taskbar comes back) and takes back what they
+  ; set up outside their own folder. Their guard process ends a moment later.
+  ${If} ${FileExists} "$INSTDIR\${WIDGETS}.exe"
+    nsExec::Exec '"$INSTDIR\${WIDGETS}.exe" --quit'
+    Pop $0
+    nsExec::Exec '"$INSTDIR\${WIDGETS}.exe" --restore'
+    Pop $0
+    nsExec::Exec '"$INSTDIR\${WIDGETS}.exe" --forget'
+    Pop $0
+    StrCpy $1 0
+    ${Do}
+      ClearErrors
+      Delete "$INSTDIR\${WIDGETS}.exe"
+      ${IfNot} ${Errors}
+        ${Break}
+      ${EndIf}
+      IntOp $1 $1 + 1
+      Sleep 500
+    ${LoopUntil} $1 > 20
+  ${EndIf}
+  Delete "$INSTDIR\${WIDGETS}.old.exe"
+  Delete "$INSTDIR\WIDGETS-LICENSE.txt"
+  Delete "$INSTDIR\WIDGETS-README.txt"
+
   Delete "$INSTDIR\${APP_EXE}"
   Delete "$INSTDIR\windows-all-in-one-utility.update.exe"
   Delete "$INSTDIR\windows-all-in-one-utility.old.exe"
@@ -279,9 +316,13 @@ Section "Uninstall"
   ; User data (settings, quarantine, audit log, logs) stays unless asked:
   ; quarantined files may still be needed.
   ${IfNot} ${Silent}
-    MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also delete your settings, audit log, logs and quarantined files?$\r$\n$\r$\nChoose No to keep them for a future install." IDNO keep_data
+    MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also delete your settings, audit log, logs, quarantined files, and the notes and clipboard list of the widgets?$\r$\n$\r$\nChoose No to keep them for a future install." IDNO keep_data
       RMDir /r "$APPDATA\${APP_ID}"
       RMDir /r "$LOCALAPPDATA\${APP_ID}"
+      ; The original Smooth keeps its data in the same folder.
+      ${IfNot} ${FileExists} "$LOCALAPPDATA\Programs\Smooth\smooth.exe"
+        RMDir /r "$LOCALAPPDATA\Smooth"
+      ${EndIf}
       RMDir /r "$LOCALAPPDATA\rafatahmed210907\WindowsAllInOneUtility"
     keep_data:
   ${EndIf}

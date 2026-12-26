@@ -15,7 +15,8 @@ frontend.
   frontend; without it the window loads `localhost:5173`).
 - Version bump: `./scripts/bump-version.ps1 -Version X.Y.Z`, then add the
   CHANGELOG.md section (the in-app changelog is generated from it).
-- Package: build the app and `cargo build --release -p utility-updater`, then
+- Package: build the app, `cargo build --release -p utility-updater` and the
+  widgets (`cargo build --release -p smooth-shell` in `vendor/smooth`), then
   `./scripts/package-release.ps1 -Version X.Y.Z` builds the portable zip and
   the per-user NSIS installer (`scripts/installer.nsi`), both with the updater.
 
@@ -28,9 +29,13 @@ frontend.
   processes + Windows services (`core-process`), and Driver Booster
   (`core-drivers`: device inventory, Windows Update driver offers,
   pnputil backup/rollback, game components, hot fixes; see
-  `docs/driver-booster.md`), and Widgets (`core-widgets`: downloads, verifies
-  and controls the separate GPL-3.0 program Smooth; never copy its code in;
-  see `docs/widgets.md`).
+  `docs/driver-booster.md`), and Widgets (`core-widgets`: starts, stops and
+  configures the widgets program; see `docs/widgets.md`).
+- `vendor/smooth` - the widgets program (`utility-widgets.exe`): the source of
+  Smooth, GPL-3.0, with its own workspace. Keep it a separate program: never
+  link or copy its code into the app, which is Apache-2.0. Note every change in
+  `vendor/smooth/CHANGES.txt`. Build: `cargo build --release -p smooth-shell`
+  there.
 - `crates/updater` - Utility Updater (`utility-updater.exe`): downloads,
   verifies and installs releases, then relaunches the app; native GDI window.
   See `docs/utility-updater.md`.

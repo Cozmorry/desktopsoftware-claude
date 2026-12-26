@@ -40,12 +40,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Smooth (not distributed with this app)
+## Smooth
 
-- Source: https://github.com/fursonek/smooth
+- Source: https://github.com/fursonek/smooth, version 0.5.0
 - Copyright: Smooth contributors
 - License: GPL-3.0-only (its `motion`, `shapes` and `compose` crates: MIT or
-  Apache-2.0)
-- Usage in this project: the Widgets section downloads the official program
-  from its GitHub release when the user asks for it, and runs it as a separate
-  program. No Smooth code or artwork is included in this app or its installer.
+  Apache-2.0). Full text: `vendor/smooth/LICENSE`
+- Usage in this project: `utility-widgets.exe` is built from its source in
+  `vendor/smooth`, with the changes listed in `vendor/smooth/CHANGES.txt`, and
+  shipped next to the app as a separate program under the GPL-3.0. The app runs
+  it and is not linked with it.

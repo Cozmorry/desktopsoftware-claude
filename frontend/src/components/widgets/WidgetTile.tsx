@@ -1,5 +1,4 @@
 import type { CSSProperties } from 'react';
-import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions } from '../../types/widgets';
 import { RealPanel } from './RealWidgets';
 import type { Rendering } from './rendering';
@@ -11,7 +10,6 @@ const MARGIN = 28;
 /** One real widget on your wallpaper, as large as fits but never larger than life. */
 export function WidgetTile({ view, rendering, options }: { view: string; rendering: Rendering; options: WidgetOptions }) {
   const wallpaper = useWallpaper();
-  const battery = useWidgetsStore((s) => s.status?.hasBattery ?? false);
   const width = rendering.layers[view]?.at[2] ?? 0;
   return (
     <div className="overflow-hidden rounded-[16px] border border-[var(--glass-border)]" style={{ containerType: 'inline-size', background: 'var(--mesh)' }}>
@@ -26,7 +24,7 @@ export function WidgetTile({ view, rendering, options }: { view: string; renderi
           } as CSSProperties
         }
       >
-        <RealPanel rendering={rendering} options={options} name={view} battery={battery} />
+        <RealPanel rendering={rendering} options={options} name={view} />
       </div>
     </div>
   );

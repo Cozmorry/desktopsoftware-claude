@@ -46,11 +46,21 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            vendor/smooth
       - name: Build frontend assets
         working-directory: frontend
         run: |
           npm ci
           npm run build
+      # A program of its own; the tests below run it.
+      - name: Build and test the widgets
+        working-directory: vendor/smooth
+        run: |
+          cargo build --release --locked -p smooth-shell
+          cargo test --workspace --locked
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace

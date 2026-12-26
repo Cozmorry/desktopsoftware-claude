@@ -28,15 +28,16 @@ At its top you switch between **Utility**, **Booster** (Driver Booster) and **Wi
 
 Replaces the Windows taskbar and Start with a floating glass bar and panels.
 
-- **Try first** runs them beside your taskbar. Nothing is installed or replaced.
-- **Turn on** downloads and installs them for your user, after asking.
-- **Look**, **Bar**, **Home panel** and **Keys & privacy** change them. The
-  preview shows every choice right away; **Apply** uses it.
+- **Try beside the taskbar** runs them next to your taskbar and replaces nothing.
+- **Turn on** puts them in its place, after asking the first time.
+- **Look**, **Bar**, **Home panel** and **Keys & privacy** change them. Every
+  choice shows right away, in the preview and on your desktop.
+- **All settings** in the sidebar opens everything else, such as your town for
+  the weather. The widgets have to be on.
 - **Turn off** brings the Windows taskbar back. If it is ever missing, use
   **Widgets > Overview > Bring it back**.
 
-They are the separate program Smooth and are made for Windows 11. More in
-[widgets.md](widgets.md).
+They are made for Windows 11. More in [widgets.md](widgets.md).
 
 ## Settings
 

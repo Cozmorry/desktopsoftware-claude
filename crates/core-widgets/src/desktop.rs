@@ -1,12 +1,12 @@
 // Copyright 2026 Tahsan Ahmed Rafat and contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Installing, starting, stopping and configuring Smooth.
+//! Starting, stopping and configuring the widgets.
 //!
-//! Everything goes through Smooth's own command line (`--try`, `--install`,
-//! `--quit`, `--restore`, `--uninstall`). It is always started with the
-//! user's ordinary rights: its program file is one any program of the user
-//! can change, so it must never run as administrator.
+//! Everything goes through the program's own command line (`--try`, `--quit`,
+//! `--reload`, `--restore`). It is always started with the user's ordinary
+//! rights: its file is one any program of the user can change, so it must
+//! never run as administrator.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -17,27 +17,26 @@ use serde::Serialize;
 use serde_json::{Map, Value as Json};
 
 use crate::preview::{self, Rendering};
-use crate::{Support, WidgetError, options, release, support};
+use crate::{Support, WidgetError, options, support};
 
-/// Name of Smooth's startup entry, the same one its own settings use.
+/// Name of the startup entry, the same one the widgets' own settings use.
 const STARTUP_NAME: &str = "Smooth";
-const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Smooth";
-
 /// The accent of Windows as it is installed.
 const DEFAULT_ACCENT: &str = "#0078d4";
 
 const START_TIME: Duration = Duration::from_secs(12);
-const INSTALL_TIME: Duration = Duration::from_secs(40);
-/// Smooth gives Explorer two seconds to bring the taskbar back.
+/// It gives Explorer two seconds to bring the taskbar back.
 const QUIT_TIME: Duration = Duration::from_secs(12);
 const TASKBAR_TIME: Duration = Duration::from_secs(4);
+/// The running program saves its settings 0.4 seconds after a change.
+const SAVE_TIME: Duration = Duration::from_millis(700);
 
-/// How Smooth is started.
+/// How the widgets are started.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     /// Beside the Windows taskbar; hides nothing and takes no keys.
     Trial,
-    /// In place of the taskbar, as set in its settings.
+    /// In place of the taskbar, as set in the settings.
     Full,
 }
 
@@ -48,18 +47,13 @@ pub struct Status {
     pub windows_build: Option<u32>,
     /// A laptop or tablet: battery and power saving matter there.
     pub has_battery: bool,
-    /// The program is here, so it can be tried and its widgets shown.
-    pub downloaded: bool,
-    pub installed: bool,
-    /// Version Windows lists for the installed copy.
-    pub version: Option<String>,
-    /// Version this app would install, and its download size.
-    pub offered_version: &'static str,
-    pub download_bytes: u64,
+    /// The program is there. False only for an incomplete copy of the app.
+    pub available: bool,
+    pub smooth_version: &'static str,
     pub running: bool,
-    /// Running beside the taskbar from the downloaded file, not installed.
+    /// Running beside the taskbar.
     pub trial: bool,
-    /// Smooth has hidden the Windows taskbar.
+    /// The Windows taskbar is hidden.
     pub taskbar_hidden: bool,
     pub start_with_windows: bool,
     pub options: Option<Map<String, Json>>,
@@ -67,26 +61,25 @@ pub struct Status {
     pub options_error: Option<String>,
 }
 
-/// Smooth as it is on this PC, for the signed-in user.
+/// The widgets on this PC, for the signed-in user.
 #[derive(Debug, Clone)]
 pub struct Desktop {
-    /// Where `--install` puts it.
-    installed: PathBuf,
-    /// The verified download.
-    download: PathBuf,
-    /// Smooth's data folder.
+    program: PathBuf,
+    /// Settings, notes and lists. The original Smooth uses the same folder,
+    /// so whoever had it finds everything again.
     data: PathBuf,
+    /// Where version 1.4.0 of the app installed the downloaded original.
+    downloaded: PathBuf,
 }
 
 impl Desktop {
-    /// `cache` is a folder of this app for the downloaded file.
-    pub fn new(cache: &Path) -> Result<Self, WidgetError> {
+    pub fn new(program: PathBuf) -> Result<Self, WidgetError> {
         let local = imp::local_app_data()
             .ok_or_else(|| desktop_error("couldn't find your AppData folder"))?;
         Ok(Self {
-            installed: local.join(r"Programs\Smooth\smooth.exe"),
-            download: cache.join(format!("smooth-{}.exe", release::VERSION)),
+            program,
             data: local.join("Smooth"),
+            downloaded: local.join(r"Programs\Smooth"),
         })
     }
 
@@ -94,31 +87,24 @@ impl Desktop {
         self.data.join("config.toml")
     }
 
-    pub fn is_installed(&self) -> bool {
-        self.installed.is_file()
+    /// The process that runs now and how it was started, if any.
+    fn running(&self) -> Option<(u32, Mode)> {
+        imp::running(&self.data)
     }
 
-    /// The process that runs now, if any.
-    pub fn process(&self) -> Option<u32> {
-        imp::process_of(&self.data)
+    /// Whether `pid` runs the program of this app, and not an older copy.
+    fn is_current(&self, pid: u32) -> bool {
+        imp::program_of(pid).is_some_and(|path| same(&path, &self.program))
     }
 
-    fn is_trial(&self, pid: u32) -> bool {
-        imp::program_of(pid).is_some_and(|path| {
-            path.to_string_lossy()
-                .eq_ignore_ascii_case(&self.download.to_string_lossy())
-        })
-    }
-
-    /// Smooth writes this file before it hides the taskbar and deletes it once
-    /// the taskbar is back.
+    /// It writes this file before it hides the taskbar and deletes it once the
+    /// taskbar is back.
     fn taskbar_hidden(&self) -> bool {
         self.data.join("taskbar.txt").exists()
     }
 
     pub fn status(&self) -> Status {
-        let process = self.process();
-        let installed = self.is_installed();
+        let running = self.running();
         let (options, options_error) = match options::read(&self.settings_file()) {
             Ok(options) => (Some(options), None),
             Err(error) => (None, Some(error.to_string())),
@@ -127,40 +113,27 @@ impl Desktop {
             support: support(),
             windows_build: core_system::os::windows_build(),
             has_battery: core_system::os::has_battery(),
-            downloaded: release::seems_ready(&self.download),
-            installed,
-            version: installed
-                .then(|| core_system::os::current_user_string(UNINSTALL_KEY, "DisplayVersion"))
-                .flatten(),
-            offered_version: release::VERSION,
-            download_bytes: release::SIZE,
-            running: process.is_some(),
-            trial: process.is_some_and(|pid| self.is_trial(pid)),
+            available: self.program.is_file(),
+            smooth_version: crate::SMOOTH_VERSION,
+            running: running.is_some(),
+            trial: running.is_some_and(|(_, mode)| mode == Mode::Trial),
             taskbar_hidden: self.taskbar_hidden(),
-            start_with_windows: installed
-                && StartupManager::new().user_entry_enabled(STARTUP_NAME) == Some(true),
+            start_with_windows: StartupManager::new().user_entry_enabled(STARTUP_NAME)
+                == Some(true),
             options,
             options_error,
         }
     }
 
-    /// Whether the verified download is there already.
-    pub fn is_downloaded(&self) -> bool {
-        release::is_ready(&self.download)
-    }
-
-    /// Downloads Smooth, verified, without starting it.
-    pub fn download(&self, progress: &mut dyn FnMut(f32)) -> Result<(), WidgetError> {
-        if support() == Support::None {
-            return Err(desktop_error("this version of Windows can't run it"));
-        }
-        release::fetch(&self.download, progress)
-    }
-
-    /// The real widgets as pictures. `accent` is `#rrggbb`, or `windows` for
-    /// the accent colour of Windows.
-    pub fn render(&self, dark: bool, accent: &str) -> Result<Rendering, WidgetError> {
-        self.check_download()?;
+    /// The widgets as pictures, painted into `folder`. `accent` is `#rrggbb`,
+    /// or `windows` for the accent colour of Windows.
+    pub fn render(
+        &self,
+        folder: &Path,
+        dark: bool,
+        accent: &str,
+    ) -> Result<Rendering, WidgetError> {
+        self.check()?;
         let windows;
         let accent = if accent == "windows" {
             windows = core_system::os::accent_colour().unwrap_or_else(|| DEFAULT_ACCENT.to_owned());
@@ -168,180 +141,219 @@ impl Desktop {
         } else {
             accent
         };
-        let folder = self.download.with_file_name("preview");
-        preview::render(&self.download, &folder, dark, accent)
+        let look = preview::Look {
+            dark,
+            accent,
+            battery: core_system::os::has_battery(),
+        };
+        preview::render(&self.program, folder, look)
     }
 
-    /// Installs the downloaded build for this user and starts it in place of
-    /// the taskbar. An existing installation is never overwritten: it may be
-    /// newer.
-    pub fn install(&self) -> Result<(), WidgetError> {
-        if self.is_installed() {
-            return self.start(Mode::Full);
+    fn check(&self) -> Result<(), WidgetError> {
+        if support() == Support::None {
+            return Err(desktop_error(
+                "this version of Windows can't run the widgets",
+            ));
         }
-        self.stop()?;
-        self.check_download()?;
-        let code = run(&self.download, "--install")?
-            .wait(millis(INSTALL_TIME))
-            .ok_or_else(|| desktop_error("installing took too long"))?;
-        if code != 0 || !self.is_installed() {
-            return Err(desktop_error("Smooth couldn't install itself"));
+        if !self.program.is_file() {
+            return Err(desktop_error(format!(
+                "{} is missing; install the app again",
+                crate::PROGRAM
+            )));
         }
-        // It starts the installed copy by itself.
-        self.wait_for_start(None)
+        Ok(())
     }
 
-    /// Starts it, replacing a copy that runs in the other mode.
+    /// Starts them, replacing an older copy or one in the other mode.
     pub fn start(&self, mode: Mode) -> Result<(), WidgetError> {
-        if let Some(pid) = self.process() {
-            if self.is_trial(pid) == (mode == Mode::Trial) {
+        self.check()?;
+        if let Some((pid, now)) = self.running() {
+            if now == mode && self.is_current(pid) {
                 return Ok(());
             }
             self.stop()?;
         }
-        let started = match mode {
-            Mode::Trial => {
-                self.check_download()?;
-                run(&self.download, "--try")?
-            }
-            Mode::Full if self.is_installed() => {
-                user_process::spawn(&self.installed, &[]).map_err(cannot_start)?
-            }
-            Mode::Full => return Err(desktop_error("it isn't installed yet")),
+        // The app has asked and shown everything the first-run window would.
+        options::skip_welcome(&self.settings_file())?;
+        let switches: &[&str] = match mode {
+            Mode::Trial => &["--try"],
+            Mode::Full => &[],
         };
-        self.wait_for_start(Some(&started))
+        let started = self.run(switches)?;
+        self.wait_for_start(&started)
     }
 
-    /// The file sits in a folder of the user, so it is checked before each use.
-    fn check_download(&self) -> Result<(), WidgetError> {
-        if self.is_downloaded() {
-            Ok(())
-        } else {
-            Err(WidgetError::Checksum)
-        }
-    }
-
-    fn wait_for_start(&self, started: Option<&UserProcess>) -> Result<(), WidgetError> {
+    fn wait_for_start(&self, started: &UserProcess) -> Result<(), WidgetError> {
         let since = Instant::now();
         loop {
-            if let Some(pid) = self.process() {
+            if let Some((pid, _)) = self.running() {
                 if user_process::unexpectedly_elevated(pid) {
                     let _ = self.stop();
                     return Err(desktop_error(
-                        "it started with administrator rights, which isn't safe, so it was closed again",
+                        "the widgets started with administrator rights, which isn't safe, so they were closed again",
                     ));
                 }
                 return Ok(());
             }
-            if started.is_some_and(|process| process.wait(0).is_some()) {
-                return Err(desktop_error("it closed again right after starting"));
+            if started.wait(0).is_some() {
+                return Err(desktop_error(
+                    "the widgets closed again right after starting",
+                ));
             }
             if since.elapsed() > START_TIME {
-                return Err(desktop_error("it didn't start in time"));
+                return Err(desktop_error("the widgets didn't start in time"));
             }
             std::thread::sleep(Duration::from_millis(100));
         }
     }
 
-    /// Ends it and makes sure the Windows taskbar is back.
+    /// Ends them and makes sure the Windows taskbar is back.
     pub fn stop(&self) -> Result<(), WidgetError> {
-        if self.process().is_some() {
-            run(&self.any_copy()?, "--quit")?.wait(millis(QUIT_TIME));
-            if !wait_until(QUIT_TIME, || self.process().is_none()) {
+        if self.running().is_some() {
+            self.run(&["--quit"])?.wait(millis(QUIT_TIME));
+            if !wait_until(QUIT_TIME, || self.running().is_none()) {
                 return Err(desktop_error(
-                    "Smooth doesn't answer; end it in Task Manager",
+                    "the widgets don't answer; end them in Task Manager",
                 ));
             }
         }
-        // Smooth and its guard both put the taskbar back; this is the third net.
+        // They and their guard both put the taskbar back; this is the third net.
         if self.taskbar_hidden() && !wait_until(TASKBAR_TIME, || !self.taskbar_hidden()) {
-            self.restore_taskbar()?;
-        }
-        Ok(())
-    }
-
-    fn restore_taskbar(&self) -> Result<(), WidgetError> {
-        run(&self.any_copy()?, "--restore")?.wait(millis(QUIT_TIME));
-        if self.taskbar_hidden() {
-            return Err(desktop_error(
-                "the Windows taskbar didn't come back yet; restart Windows Explorer in Task Manager",
-            ));
-        }
-        Ok(())
-    }
-
-    /// A copy that can talk to the running one, wherever that was started from.
-    fn any_copy(&self) -> Result<PathBuf, WidgetError> {
-        if self.is_installed() {
-            return Ok(self.installed.clone());
-        }
-        if self.is_downloaded() {
-            return Ok(self.download.clone());
-        }
-        self.process()
-            .and_then(imp::program_of)
-            .ok_or_else(|| desktop_error("Smooth's program file is missing"))
-    }
-
-    /// Opens the settings window of the running copy.
-    pub fn open_settings(&self) -> Result<(), WidgetError> {
-        if self.process().is_none() {
-            return Err(desktop_error("turn it on first"));
-        }
-        user_process::spawn(&self.any_copy()?, &[])
-            .map(drop)
-            .map_err(cannot_start)
-    }
-
-    /// Changes settings. Smooth reads them only when it starts and saves its
-    /// own on the way out, so a running copy is stopped first and started
-    /// again after, also when the change fails.
-    pub fn configure(&self, patch: &Map<String, Json>) -> Result<(), WidgetError> {
-        let mode = self.process().map(|pid| {
-            if self.is_trial(pid) {
-                Mode::Trial
-            } else {
-                Mode::Full
+            self.run(&["--restore"])?.wait(millis(QUIT_TIME));
+            if self.taskbar_hidden() {
+                return Err(desktop_error(
+                    "the Windows taskbar didn't come back yet; restart Windows Explorer in Task Manager",
+                ));
             }
-        });
-        if mode == Some(Mode::Full) && !self.is_installed() {
-            return Err(desktop_error(
-                "this copy of Smooth wasn't installed by the app; change it in its own settings",
-            ));
         }
-        self.stop()?;
-        let written = options::write(&self.settings_file(), patch);
-        if let Some(mode) = mode {
-            self.start(mode)?;
-        }
-        written
+        Ok(())
     }
 
-    /// Whether Windows starts it at sign-in. Turning it off keeps the entry
+    fn run(&self, switches: &[&str]) -> Result<UserProcess, WidgetError> {
+        user_process::spawn(&self.program, switches)
+            .map_err(|error| desktop_error(format!("couldn't start the widgets: {error}")))
+    }
+
+    /// Opens the settings window of the running widgets.
+    pub fn open_settings(&self) -> Result<(), WidgetError> {
+        if self.running().is_none() {
+            return Err(desktop_error("turn the widgets on first"));
+        }
+        self.run(&[]).map(drop)
+    }
+
+    /// Changes settings. Running widgets take them over at once.
+    pub fn configure(&self, patch: &Map<String, Json>) -> Result<(), WidgetError> {
+        let file = self.settings_file();
+        let Some((pid, mode)) = self.running() else {
+            return options::write(&file, patch);
+        };
+        if !self.is_current(pid) {
+            // An older copy can't reload, and saves its own settings on the way out.
+            self.stop()?;
+            let written = options::write(&file, patch);
+            self.start(mode)?;
+            return written;
+        }
+        // Something just changed in its own settings window may be saved over
+        // ours; then once more is enough.
+        for _ in 0..2 {
+            options::write(&file, patch)?;
+            if self.run(&["--reload"])?.wait(millis(START_TIME)) != Some(0) {
+                return Err(desktop_error("the widgets don't answer"));
+            }
+            std::thread::sleep(SAVE_TIME);
+            let now = options::read(&file)?;
+            if patch
+                .iter()
+                .all(|(name, value)| options::same(now.get(name), value))
+            {
+                return Ok(());
+            }
+        }
+        Err(desktop_error("the widgets didn't take over the change"))
+    }
+
+    /// Whether Windows starts them at sign-in. Turning it off keeps the entry
     /// and only marks it disabled, as Task Manager does.
     pub fn set_start_with_windows(&self, on: bool) -> Result<(), WidgetError> {
         let startup = StartupManager::new();
-        let entry = startup.user_entry_enabled(STARTUP_NAME);
-        if on && !self.is_installed() {
-            return Err(desktop_error("it isn't installed yet"));
-        }
-        let result = match (on, entry) {
-            (true, None) => startup
-                .add(STARTUP_NAME, &format!("\"{}\"", self.installed.display()))
-                .map(drop),
-            (false, None) => Ok(()),
-            (on, Some(_)) => startup.set_enabled(&format!("hkcu-run:{STARTUP_NAME}"), on),
+        let result = if on {
+            self.check()?;
+            startup
+                .add(STARTUP_NAME, &format!("\"{}\"", self.program.display()))
+                .map(drop)
+        } else if startup.user_entry_enabled(STARTUP_NAME).is_some() {
+            startup.set_enabled(&format!("hkcu-run:{STARTUP_NAME}"), false)
+        } else {
+            Ok(())
         };
         result.map_err(|error| desktop_error(error.to_string()))
     }
 
-    /// Opens Smooth's own uninstaller. It asks before it removes anything and
-    /// whether to delete its notes and lists too.
-    pub fn uninstall(&self) -> Result<(), WidgetError> {
-        if !self.is_installed() {
-            return Err(desktop_error("it isn't installed"));
+    /// At every start of the app: running widgets of an older version are
+    /// replaced by those of this one, in the same mode.
+    pub fn bring_up_to_date(&self) -> Result<bool, WidgetError> {
+        match self.running() {
+            Some((pid, mode)) if !self.is_current(pid) => {
+                // Only copies that belong to the app, not one somebody runs on their own.
+                let ours = imp::program_of(pid).is_some_and(|path| {
+                    path.parent() == self.program.parent() || path.starts_with(&self.downloaded)
+                });
+                if !ours {
+                    return Ok(false);
+                }
+                self.start(mode).map(|()| true)
+            }
+            _ => Ok(false),
         }
-        run(&self.installed, "--uninstall").map(drop)
+    }
+
+    /// Version 1.4.0 downloaded the original Smooth and installed it. Removes
+    /// that copy and carries on with the built-in one; settings, notes and
+    /// lists stay. `cache` is the folder the download was kept in, and the
+    /// sign that the app did it. True when there was something to remove.
+    pub fn replace_downloaded(&self, cache: &Path) -> Result<bool, WidgetError> {
+        if !cache.join("smooth-0.5.0.exe").is_file() {
+            return Ok(false);
+        }
+        self.check()?;
+        let failed = |error: std::io::Error| {
+            desktop_error(format!("couldn't remove the downloaded Smooth: {error}"))
+        };
+        // The original doesn't say how it runs, but a trial ran from the download.
+        let mode = self.running().map(|(pid, mode)| {
+            let trial = imp::program_of(pid).is_some_and(|path| path.starts_with(cache));
+            if trial { Mode::Trial } else { mode }
+        });
+        self.stop()?;
+
+        let at_sign_in = StartupManager::new().user_entry_enabled(STARTUP_NAME);
+        if self.downloaded.join("smooth.exe").is_file() {
+            // Its guard process ends a few seconds after it and holds the file.
+            for name in ["smooth.exe", "smooth.old.exe", "smooth.new.exe"] {
+                let file = self.downloaded.join(name);
+                if !wait_until(QUIT_TIME, || {
+                    !file.exists() || std::fs::remove_file(&file).is_ok()
+                }) {
+                    std::fs::remove_file(&file).map_err(failed)?;
+                }
+            }
+            // Goes only when nothing else is in it.
+            let _ = std::fs::remove_dir(&self.downloaded);
+            imp::forget_installation();
+        }
+        if at_sign_in.is_some() {
+            self.set_start_with_windows(true)?;
+            if at_sign_in == Some(false) {
+                self.set_start_with_windows(false)?;
+            }
+        }
+        std::fs::remove_dir_all(cache).map_err(failed)?;
+        if let Some(mode) = mode {
+            self.start(mode)?;
+        }
+        Ok(true)
     }
 }
 
@@ -349,12 +361,13 @@ fn desktop_error(text: impl Into<String>) -> WidgetError {
     WidgetError::Desktop(text.into())
 }
 
-fn cannot_start(error: String) -> WidgetError {
-    desktop_error(format!("couldn't start Smooth: {error}"))
-}
-
-fn run(exe: &Path, switch: &str) -> Result<UserProcess, WidgetError> {
-    user_process::spawn(exe, &[switch]).map_err(cannot_start)
+/// Whether both are the same file, however the path is written.
+fn same(a: &Path, b: &Path) -> bool {
+    if let (Ok(a), Ok(b)) = (a.canonicalize(), b.canonicalize()) {
+        return a == b;
+    }
+    a.to_string_lossy()
+        .eq_ignore_ascii_case(&b.to_string_lossy())
 }
 
 fn millis(time: Duration) -> u32 {
@@ -382,15 +395,21 @@ mod imp {
     use windows_sys::Win32::System::Threading::{
         OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
     };
-    use windows_sys::Win32::UI::Shell::{FOLDERID_LocalAppData, SHGetKnownFolderPath};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId};
+    use windows_sys::Win32::UI::Shell::{
+        FOLDERID_LocalAppData, FOLDERID_Programs, SHGetKnownFolderPath,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, GWLP_USERDATA, GetWindowLongPtrW, GetWindowThreadProcessId,
+    };
+    use windows_sys::core::GUID;
+
+    use super::Mode;
 
     /// Asked of Windows, not of an environment variable.
-    pub fn local_app_data() -> Option<PathBuf> {
+    fn known_folder(id: &GUID) -> Option<PathBuf> {
         unsafe {
             let mut text = std::ptr::null_mut();
-            let result =
-                SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, std::ptr::null_mut(), &mut text);
+            let result = SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &mut text);
             let path = (result >= 0 && !text.is_null()).then(|| {
                 let length = (0..).take_while(|&at| *text.add(at) != 0).count();
                 std::ffi::OsString::from_wide(std::slice::from_raw_parts(text, length)).into()
@@ -400,8 +419,23 @@ mod imp {
         }
     }
 
-    /// Smooth has one hidden window, titled with its data folder.
-    pub fn process_of(data: &Path) -> Option<u32> {
+    pub fn local_app_data() -> Option<PathBuf> {
+        known_folder(&FOLDERID_LocalAppData)
+    }
+
+    /// The Start menu shortcut and the entry in Installed apps that the
+    /// downloaded original made for itself.
+    pub fn forget_installation() {
+        if let Some(programs) = known_folder(&FOLDERID_Programs) {
+            let _ = std::fs::remove_file(programs.join("Smooth.lnk"));
+        }
+        let _ = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+            .delete_subkey_all(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Smooth");
+    }
+
+    /// The program has one hidden window, titled with its data folder. Its
+    /// user data is 1 for a trial.
+    pub fn running(data: &Path) -> Option<(u32, Mode)> {
         let class: Vec<u16> = "SmoothShellHost\0".encode_utf16().collect();
         let title: Vec<u16> = data.as_os_str().encode_wide().chain([0]).collect();
         let mut pid = 0;
@@ -411,8 +445,13 @@ mod imp {
                 return None;
             }
             GetWindowThreadProcessId(window, &mut pid);
+            let mode = if GetWindowLongPtrW(window, GWLP_USERDATA) == 1 {
+                Mode::Trial
+            } else {
+                Mode::Full
+            };
+            (pid != 0).then_some((pid, mode))
         }
-        (pid != 0).then_some(pid)
     }
 
     pub fn program_of(pid: u32) -> Option<PathBuf> {
@@ -434,10 +473,13 @@ mod imp {
 mod imp {
     use std::path::{Path, PathBuf};
 
+    use super::Mode;
+
     pub fn local_app_data() -> Option<PathBuf> {
         None
     }
-    pub fn process_of(_data: &Path) -> Option<u32> {
+    pub fn forget_installation() {}
+    pub fn running(_data: &Path) -> Option<(u32, Mode)> {
         None
     }
     pub fn program_of(_pid: u32) -> Option<PathBuf> {
@@ -449,36 +491,48 @@ mod imp {
 mod tests {
     use super::*;
 
-    /// Nothing is installed or running in an empty folder.
-    fn empty() -> Desktop {
-        let folder = std::env::temp_dir().join(format!("aio-desktop-{}", std::process::id()));
+    /// Nothing is there or running in an empty folder.
+    fn empty(name: &str) -> Desktop {
+        let folder =
+            std::env::temp_dir().join(format!("aio-desktop-{name}-{}", std::process::id()));
         Desktop {
-            installed: folder.join("installed.exe"),
-            download: folder.join("download.exe"),
+            program: folder.join("utility-widgets.exe"),
+            downloaded: folder.join("Programs"),
             data: folder,
         }
     }
 
     #[test]
-    fn reports_a_pc_without_it() {
-        let status = empty().status();
-        assert!(!status.installed && !status.running && !status.trial);
-        assert!(!status.taskbar_hidden && !status.start_with_windows);
+    fn reports_a_pc_where_nothing_runs() {
+        let status = empty("status").status();
+        assert!(!status.available && !status.running && !status.trial && !status.taskbar_hidden);
         assert_eq!(status.options.unwrap()["replaceTaskbar"], true);
     }
 
     #[test]
-    fn never_runs_a_file_that_is_missing_or_not_the_published_one() {
-        let desktop = empty();
-        assert!(desktop.start(Mode::Full).is_err());
-        assert!(matches!(
-            desktop.start(Mode::Trial),
-            Err(WidgetError::Checksum)
-        ));
-        assert!(matches!(desktop.install(), Err(WidgetError::Checksum)));
+    fn a_missing_program_is_an_error_that_says_what_to_do() {
+        let desktop = empty("missing");
+        let error = desktop.start(Mode::Full).unwrap_err().to_string();
+        assert!(error.contains("install the app again"), "{error}");
         assert!(desktop.set_start_with_windows(true).is_err());
-        assert!(desktop.uninstall().is_err());
+        assert!(desktop.open_settings().is_err());
         assert!(desktop.stop().is_ok(), "nothing to stop");
+        assert!(!desktop.bring_up_to_date().unwrap());
+    }
+
+    #[test]
+    fn a_smooth_the_app_did_not_download_is_left_alone() {
+        let desktop = empty("foreign");
+        std::fs::create_dir_all(&desktop.downloaded).unwrap();
+        let program = desktop.downloaded.join("smooth.exe");
+        std::fs::write(&program, "somebody's own").unwrap();
+        assert!(
+            !desktop
+                .replace_downloaded(&desktop.data.join("widgets"))
+                .unwrap()
+        );
+        assert!(program.exists());
+        std::fs::remove_dir_all(&desktop.data).unwrap();
     }
 
     #[test]

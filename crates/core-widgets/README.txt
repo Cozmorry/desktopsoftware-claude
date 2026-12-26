@@ -1,5 +1,4 @@
 The Widgets section: a floating bar, home panel, Start and quick settings in
-place of the Windows taskbar. They come from Smooth
-(https://github.com/fursonek/smooth, GPL-3.0), which this crate downloads,
-verifies, starts, stops and configures as a separate program. None of its code
-is part of this app. Design: docs/widgets.md.
+place of the Windows taskbar. They are a program of their own, built from
+vendor/smooth (GPL-3.0) and shipped next to the app; this crate starts, stops,
+configures and shows it, and contains none of its code. See docs/widgets.md.

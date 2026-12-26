@@ -28,7 +28,6 @@ export interface WidgetOptions {
   altTab: boolean;
   clipboardKey: boolean;
   clipboardHistory: boolean;
-  updateChecks: boolean;
 }
 
 export interface WidgetStatus {
@@ -36,14 +35,11 @@ export interface WidgetStatus {
   windowsBuild: number | null;
   /** A laptop or tablet. */
   hasBattery: boolean;
-  /** The program is here, so its real widgets can be shown. */
-  downloaded: boolean;
-  installed: boolean;
-  version: string | null;
-  offeredVersion: string;
-  downloadBytes: number;
+  /** False only when the app's folder is incomplete. */
+  available: boolean;
+  smoothVersion: string;
   running: boolean;
-  /** Running beside the Windows taskbar, not installed. */
+  /** Running beside the Windows taskbar. */
   trial: boolean;
   taskbarHidden: boolean;
   startWithWindows: boolean;

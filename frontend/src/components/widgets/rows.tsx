@@ -9,7 +9,7 @@ import { Switch } from '../ui/Switch';
 type KeysOf<V> = { [K in keyof WidgetOptions]: WidgetOptions[K] extends V ? K : never }[keyof WidgetOptions];
 
 /** One setting: name and explanation on the left, its control on the right. */
-export function Row({ title, hint, icon: Icon, children }: { title: string; hint?: string; icon?: LucideIcon; children: ReactNode }) {
+export function Row({ title, hint, icon: Icon, children }: { title: string; hint?: string; icon?: LucideIcon; children?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
       {Icon && <Icon size={17} className="shrink-0 text-muted" aria-hidden />}

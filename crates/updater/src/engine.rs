@@ -147,13 +147,28 @@ pub fn apply_portable(
             std::fs::rename(&target, &old)
                 .map_err(|e| format!("Can't replace the updater: {e}"))?;
         }
-        let mut out = std::fs::File::create(&target)
+        let mut out = create_or_replace(&target)
             .map_err(|e| format!("Can't write {}: {e}", relative.display()))?;
         std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
         written += 1;
     }
     progress(archive.len(), archive.len());
     Ok(written)
+}
+
+/// Creates `target`. When it is a program that runs, such as the widgets, it
+/// can't be overwritten but renamed: it goes on under `<name>.old.exe`, and the
+/// app restarts it in the new version.
+fn create_or_replace(target: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::File::create(target).or_else(|error| {
+        if !target.is_file() {
+            return Err(error);
+        }
+        let old = target.with_extension("old.exe");
+        let _ = std::fs::remove_file(&old);
+        std::fs::rename(target, &old)?;
+        std::fs::File::create(target)
+    })
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
@@ -313,6 +328,33 @@ pub fn megabytes(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_running_program_makes_room_for_its_new_version() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("aio-updater-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let program = dir.join("utility-widgets.exe");
+        let ping = Path::new(&std::env::var("SystemRoot").unwrap()).join(r"System32\PING.EXE");
+        std::fs::copy(ping, &program).unwrap();
+        let mut running = std::process::Command::new(&program)
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        assert!(std::fs::File::create(&program).is_err(), "it is in use");
+        create_or_replace(&program)
+            .unwrap()
+            .write_all(b"new")
+            .unwrap();
+        assert_eq!(std::fs::read(&program).unwrap(), b"new");
+        assert!(dir.join("utility-widgets.old.exe").is_file());
+        assert!(running.try_wait().unwrap().is_none(), "it goes on");
+        running.kill().unwrap();
+        running.wait().unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn parses_arguments() {

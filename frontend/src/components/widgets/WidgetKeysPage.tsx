@@ -1,5 +1,5 @@
 import { GlassCard } from '../ui/GlassCard';
-import { Rows, SwitchRow } from './rows';
+import { Row, Rows, SwitchRow } from './rows';
 import { WidgetsFrame } from './WidgetsFrame';
 
 const KEYS: [string, string][] = [
@@ -30,7 +30,7 @@ export function WidgetKeysPage() {
                 options={options} name="clipboardHistory" title="Remember what you copy"
                 hint="Texts and pictures you copy are kept in a folder on this PC. Passwords that password managers mark as private are left out."
               />
-              <SwitchRow options={options} name="updateChecks" title="Look for new versions" hint="Asks GitHub a few times a day. Nothing is installed without your click." />
+              <Row title="Weather, calendars and GitHub activity" hint="They use the internet, and only once you set them up under All settings. New versions of the widgets come with this app." />
             </Rows>
           </GlassCard>
           <GlassCard title="Keys to know" className="lg:col-span-2">

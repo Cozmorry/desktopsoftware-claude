@@ -82,9 +82,10 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
 - Start and search, quick settings, a clipboard list and a window switcher.
 - Theme, accent, contents and keys are set in the app with a live preview. Try
   them beside your taskbar first; it comes back when you turn them off.
-- They are the open-source program [Smooth](https://github.com/fursonek/smooth)
-  (GPL-3.0), downloaded and verified when you ask for it. Made for Windows 11,
-  limited on Windows 10. See [docs/widgets.md](docs/widgets.md).
+- They are made from the open-source program
+  [Smooth](https://github.com/fursonek/smooth) (GPL-3.0), whose source is in
+  [`vendor/smooth`](vendor/smooth). Made for Windows 11, limited on Windows 10.
+  See [docs/widgets.md](docs/widgets.md).
 
 <table>
   <tr>
@@ -145,9 +146,9 @@ System tools should be careful. These rules apply to every feature:
 - Every privileged action is written to an audit log you can read in the app.
 - Updates are verified with an Ed25519 signature before they run. Unsigned
   builds are never installed automatically.
-- No telemetry leaves the PC. The only network requests are the update check,
-  Windows Update in Driver Booster, and the download of the widgets when you
-  turn them on. The widgets themselves can look for updates on GitHub.
+- No telemetry leaves the PC. The only network requests are the update check and,
+  in Driver Booster, Windows Update. Weather, calendars and GitHub activity in
+  the widgets use the internet once you set them up.
 
 ## Updates
 
@@ -168,7 +169,9 @@ git clone https://github.com/rafatahmed210907/desktopsoftware-claude.git
 cd desktopsoftware-claude\frontend
 npm install
 npm run build
-cd ..
+cd ..\vendor\smooth
+cargo build --release -p smooth-shell   # the widgets
+cd ..\..
 cargo build --release --features custom-protocol
 ```
 
@@ -205,7 +208,9 @@ Maintained by [rafatahmed210907](https://github.com/rafatahmed210907) and
 contributors.
 
 Released under the [Apache 2.0 license](LICENSE). Third-party notices are in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Not affiliated with
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The widgets
+(`utility-widgets.exe`, source in `vendor/smooth`) are a separate program under
+the GPL-3.0. Not affiliated with
 Microsoft; Windows is a trademark of Microsoft Corporation.
 
 <p align="center"><sub>Vibe coded with Rust. If it helps you, a star helps others find it.</sub></p>

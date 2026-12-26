@@ -91,22 +91,28 @@ fn load(folder: &Path) -> Result<Rendering, WidgetError> {
     Ok(Rendering { layers, pictures })
 }
 
-/// Paints the widgets with `exe`, the verified download. The last look stays
-/// in `folder`, so opening the page again takes no time.
-pub(crate) fn render(
-    exe: &Path,
-    folder: &Path,
-    dark: bool,
-    accent: &str,
-) -> Result<Rendering, WidgetError> {
-    let hex = accent.strip_prefix('#').unwrap_or_default();
+/// What the pictures depend on.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Look<'a> {
+    pub dark: bool,
+    /// `#rrggbb`.
+    pub accent: &'a str,
+    /// Show the battery of the sample data.
+    pub battery: bool,
+}
+
+/// Paints the widgets with `exe`. The last look stays in `folder`, so opening
+/// the page again takes no time.
+pub(crate) fn render(exe: &Path, folder: &Path, look: Look) -> Result<Rendering, WidgetError> {
+    let hex = look.accent.strip_prefix('#').unwrap_or_default();
     if hex.len() != 6 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(failed("invalid accent colour"));
     }
     let key = format!(
-        "{} {} {}",
-        crate::release::VERSION,
-        if dark { "dark" } else { "light" },
+        "{} {} {} {}",
+        env!("CARGO_PKG_VERSION"),
+        if look.dark { "dark" } else { "light" },
+        if look.battery { "battery" } else { "desktop" },
         hex.to_ascii_lowercase()
     );
     let key_file = folder.join("key.txt");
@@ -125,8 +131,11 @@ pub(crate) fn render(
     let mut args = vec!["--render", "layers", folder_text];
     args.extend(VIEWS);
     args.extend([accent.as_str(), SCALE]);
-    if !dark {
+    if !look.dark {
         args.push("light");
+    }
+    if !look.battery {
+        args.push("desktop");
     }
     match user_process::spawn(exe, &args)
         .map_err(failed)?
@@ -173,7 +182,12 @@ mod tests {
     fn checks_the_accent_before_it_runs_anything() {
         let missing = Path::new("C:/none/smooth.exe");
         for accent in ["", "red", "#12345", "#12345g", "#8c7bff light"] {
-            assert!(render(missing, Path::new("C:/none"), true, accent).is_err());
+            let look = Look {
+                dark: true,
+                accent,
+                battery: false,
+            };
+            assert!(render(missing, Path::new("C:/none"), look).is_err());
         }
     }
 }

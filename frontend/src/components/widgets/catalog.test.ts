@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ISLANDS, countChanges, islandInfo, moveIsland, toggleIsland } from './catalog';
+import { ISLANDS, islandInfo, moveIsland, partsFor, toggleIsland } from './catalog';
 
 describe('widget catalog', () => {
   it('adds and removes islands without touching the rest', () => {
@@ -19,8 +19,9 @@ describe('widget catalog', () => {
     expect(islandInfo('moon').label).toBe('moon');
   });
 
-  it('counts changes', () => {
-    expect(countChanges({ theme: 'dark' })).toBe('1 change');
-    expect(countChanges({ theme: 'dark', edge: 'top' })).toBe('2 changes');
+  it('mentions battery and power saving on laptops only', () => {
+    const quick = (battery: boolean) => partsFor(battery).find((part) => part.view === 'quick')?.what;
+    expect(quick(true)).toMatch(/battery and power saving/);
+    expect(quick(false)).not.toMatch(/battery|power/);
   });
 });

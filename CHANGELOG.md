@@ -4,6 +4,25 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- An **All settings** button in the Widgets sidebar opens every setting of the
+  widgets.
+- The preview also shows the network and screen time parts of the bar.
+
+### Changed
+
+- The widgets are part of the app now. Their source is in this project and is
+  built with it; nothing is downloaded any more. The Smooth that version 1.4.0
+  downloaded is removed the first time this version starts, and your widget
+  settings, notes and lists are kept.
+- Changes to the widgets show on the desktop right away. There is no Apply
+  button and the bar no longer restarts.
+- Desktop PCs without a battery have no Power tile in quick settings.
+- New versions of the widgets come with app updates, not on their own.
+
 ## [1.4.0] - 2026-12-26
 
 ### Added

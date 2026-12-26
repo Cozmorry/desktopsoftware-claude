@@ -1,0 +1,18 @@
+Changes to Smooth 0.5.0 for Windows All-in-One Utility
+======================================================
+
+2026-12-27
+- It no longer looks for or installs new versions of itself; they come with the
+  app (update.rs, app.rs, views/settings.rs).
+- --install and --uninstall are gone; the app brings and removes it
+  (install.rs, main.rs).
+- --reload: the running copy takes over a changed settings file without a
+  restart (win.rs, app.rs, main.rs).
+- The hidden window says whether the program runs as a trial (win.rs, app.rs).
+- --forget: no longer start with Windows, and disconnect from Claude Code, for
+  the app's uninstaller (install.rs, main.rs).
+- Quick settings have no Power tile on a computer without a battery; the Sound
+  tile takes the whole row (views/quick.rs).
+- --render: "desktop" paints a computer without a battery, and "layers" also
+  has the network and screen time islands (render.rs).
+- The name of the program in Windows (build.rs).

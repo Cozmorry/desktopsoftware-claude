@@ -6,7 +6,7 @@ const REFRESH_MS = 4000;
 
 /**
  * Keeps the state fresh while a Widgets page is open: the widgets can also be
- * turned off, changed or removed from their own menus.
+ * turned off or changed from their own menus.
  */
 export function useWidgetRefresh() {
   const refresh = useWidgetsStore((s) => s.refresh);
@@ -19,9 +19,9 @@ export function useWidgetRefresh() {
   }, [refresh]);
 }
 
-/** Saved settings with the pending choices on top. */
+/** The settings, with choices that are still on their way. */
 export function useWidgetOptions(): WidgetOptions | null {
   const saved = useWidgetsStore((s) => s.status?.options ?? null);
-  const draft = useWidgetsStore((s) => s.draft);
-  return useMemo(() => (saved ? { ...saved, ...draft } : null), [saved, draft]);
+  const pending = useWidgetsStore((s) => s.pending);
+  return useMemo(() => (saved ? { ...saved, ...pending } : null), [saved, pending]);
 }

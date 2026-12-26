@@ -19,7 +19,7 @@ import {
   Timer,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { WidgetOptions, WidgetStatus } from '../../types/widgets';
+import type { WidgetStatus } from '../../types/widgets';
 
 export interface IslandInfo {
   id: string;
@@ -40,7 +40,7 @@ export const ISLANDS: IslandInfo[] = [
   { id: 'disk', label: 'Disks', hint: 'Free space', icon: HardDrive },
   { id: 'network', label: 'Network', hint: 'Download and upload speed', icon: Network },
   { id: 'ai', label: 'AI limits', hint: 'What is left of your Claude or Codex plan', icon: Bot },
-  { id: 'github', label: 'GitHub activity', hint: 'Needs your user name in the widget settings', icon: GitBranch },
+  { id: 'github', label: 'GitHub activity', hint: 'Needs your user name, under All settings', icon: GitBranch },
   { id: 'screen-time', label: 'Screen time', hint: 'Time spent in apps today', icon: Smartphone },
   { id: 'wallpaper', label: 'Wallpaper', hint: 'Change it from the bar', icon: Image },
   { id: 'tray', label: 'Tray icons', hint: 'Background apps you pin in quick settings', icon: Pin },
@@ -58,14 +58,14 @@ export const PANELS: { key: PanelKey; label: string; hint: string; icon: LucideI
   { key: 'calendar', label: 'Calendar', hint: 'The week and your events', icon: CalendarDays },
 ];
 
-/** The widgets by the name Smooth paints them under. */
+/** The widgets by the name they are painted under. */
 export function partsFor(battery: boolean): { view: string; name: string; what: string }[] {
   return [
     { view: 'home', name: 'Home panel', what: 'Opens from the pill: music, timer, copied things, to-do list, notifications and calendar.' },
     { view: 'start', name: 'Start and search', what: 'Apps, files, settings, sums and the web, on the Windows key.' },
     {
       view: 'quick', name: 'Quick settings',
-      what: battery ? 'Wi-Fi, Bluetooth, sound, brightness, battery and power saving.' : 'Network, Bluetooth, sound, power plan and the brightness of your monitor.',
+      what: battery ? 'Wi-Fi, Bluetooth, sound, brightness, battery and power saving.' : 'Network, Bluetooth, sound and the brightness of your monitor.',
     },
     { view: 'clips', name: 'Clipboard', what: 'Texts, links, colours and pictures you copied, on Win + V.' },
     { view: 'weather', name: 'Weather', what: 'Now, the next hours and the week, once you set your town.' },
@@ -93,12 +93,6 @@ export function moveIsland(order: string[], index: number, step: -1 | 1): string
   const [item] = next.splice(index, 1);
   if (item !== undefined) next.splice(target, 0, item);
   return next;
-}
-
-/** "3 changes" for the apply bar. */
-export function countChanges(draft: Partial<WidgetOptions>): string {
-  const count = Object.keys(draft).length;
-  return `${count} change${count === 1 ? '' : 's'}`;
 }
 
 /** What to say about this version of Windows, or null when all is well. */

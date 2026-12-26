@@ -56,6 +56,12 @@ jobs:
         run: npm run build
         working-directory: frontend
 
+      - name: Build and test the widgets
+        working-directory: vendor/smooth
+        run: |
+          cargo build --release --locked -p smooth-shell
+          cargo test --workspace --locked
+
       - name: Verify Rust
         run: |
           cargo fmt --all -- --check
@@ -105,6 +111,7 @@ jobs:
           $exe = Get-ChildItem smoke -Recurse -Filter 'windows-all-in-one-utility.exe' | Select-Object -First 1
           if (-not (Test-Path (Join-Path $exe.DirectoryName 'portable.flag'))) { throw 'portable.flag missing from the zip.' }
           if (-not (Test-Path (Join-Path $exe.DirectoryName 'utility-updater.exe'))) { throw 'utility-updater.exe missing from the zip.' }
+          if (-not (Test-Path (Join-Path $exe.DirectoryName 'utility-widgets.exe'))) { throw 'utility-widgets.exe missing from the zip.' }
           $process = Start-Process $exe.FullName -PassThru
           Start-Sleep -Seconds 5
           if ($process.HasExited) { throw "Portable app exited early: $($process.ExitCode)" }

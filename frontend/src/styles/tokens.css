@@ -82,13 +82,9 @@
   --hud-cyan: #5ce1ff;
   --hud-yellow: #ffd84d;
 
-  /* Widgets preview: the glass of the desktop it shows, in that desktop's own
-   * dark or light theme, so independent of the mode of this app. */
-  --widget-dark-rgb: 18 18 26;
-  --widget-dark-text: #f4f4f8;
-  --widget-light-rgb: 247 247 251;
-  --widget-light-text: #1b1b20;
+  /* Widgets preview: the Windows taskbar, when it stays. */
   --widget-taskbar-rgb: 32 34 42;
+  --widget-taskbar-icon: rgb(255 255 255 / 0.22);
 
   /* Glass intensity: blur radius and the alpha of the two glass layers. */
   --blur-glass: 28px;

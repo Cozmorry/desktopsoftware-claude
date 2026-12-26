@@ -1,4 +1,4 @@
-import { ChevronDown, Gauge, HardDrive, History, LayoutGrid, LayoutPanelLeft, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, Rocket, ShieldCheck, SlidersHorizontal, Trash2, Wrench } from 'lucide-react';
+import { ChevronDown, Gauge, HardDrive, History, LayoutGrid, LayoutPanelLeft, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, Rocket, Settings2, ShieldCheck, SlidersHorizontal, SquareArrowOutUpRight, Trash2, Wrench } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '../../lib/cn';
@@ -318,6 +318,41 @@ function WidgetsCard({ expanded }: { expanded: boolean }) {
   );
 }
 
+/**
+ * Opens the complete settings window of the widgets. It belongs to the running
+ * widgets; while they are off this leads to the page that turns them on.
+ */
+function AllWidgetSettings({ expanded }: { expanded: boolean }) {
+  const running = useWidgetsStore((s) => s.status?.running ?? false);
+  const openSettings = useWidgetsStore((s) => s.openSettings);
+  const navigate = useUiStore((s) => s.navigate);
+  const hint = running ? 'Open all widget settings' : 'All settings: turn the widgets on first';
+  const button = (
+    <button
+      type="button"
+      onClick={() => (running ? void openSettings() : navigate('widgets'))}
+      aria-disabled={!running}
+      aria-label={hint}
+      className={cn(
+        'flex h-9 w-full items-center gap-3 rounded-[12px] text-left text-[13px] font-medium text-muted outline-none transition-colors',
+        running ? 'hover:bg-[var(--hover)] hover:text-text' : 'opacity-55',
+        expanded ? 'px-3' : 'justify-center px-0',
+      )}
+    >
+      <Settings2 size={17} strokeWidth={1.8} className="shrink-0" aria-hidden />
+      <Label show={expanded} className="flex-1">
+        All settings
+      </Label>
+      {expanded && <SquareArrowOutUpRight size={13} className="shrink-0 text-faint" aria-hidden />}
+    </button>
+  );
+  return (
+    <Tooltip content={hint} side="right">
+      {button}
+    </Tooltip>
+  );
+}
+
 /** Which way a section slides in: from the side of its button. */
 const slideOf = (mode: AppMode) => (mode === 'utility' ? -14 : 14);
 
@@ -451,6 +486,7 @@ export function Sidebar() {
               </div>
             );
           })}
+          {mode === 'widgets' && <AllWidgetSettings expanded={expanded} />}
           </motion.div>
         </AnimatePresence>
 

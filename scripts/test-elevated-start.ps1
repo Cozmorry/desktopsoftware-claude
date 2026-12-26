@@ -9,7 +9,7 @@ $work = Join-Path $env:RUNNER_TEMP 'elevated-start'
 New-Item -ItemType Directory -Force $work | Out-Null
 $setup = Join-Path $work 'setup.exe'
 & makensis /V2 /DVERSION=0.0.1 "/DSOURCE_EXE=$root\target\debug\windows-all-in-one-utility.exe" `
-  "/DUPDATER_EXE=$root\target\debug\utility-updater.exe" "/DROOT=$root" "/DOUT_FILE=$setup" "$root\scripts\installer.nsi"
+  "/DUPDATER_EXE=$root\target\debug\utility-updater.exe" "/DWIDGETS_EXE=$root\vendor\smooth\target\release\smooth.exe" "/DROOT=$root" "/DOUT_FILE=$setup" "$root\scripts\installer.nsi"
 if ($LASTEXITCODE -ne 0) { throw "makensis failed with $LASTEXITCODE" }
 
 $home_ = Join-Path $env:LOCALAPPDATA 'Programs\WindowsAllInOneUtility'
@@ -29,6 +29,15 @@ function Wait-Until([scriptblock]$check, $seconds = 40) {
 
 Start-Process $setup '/S' -Wait
 Assert (Test-Path "$home_\windows-all-in-one-utility.exe") 'the app is installed'
+Assert (Test-Path "$home_\utility-widgets.exe") 'the widgets are installed'
+
+# Widgets on screen survive a second setup: the old file makes room for the new.
+$widgets = Start-Process "$home_\utility-widgets.exe" '--try' -PassThru
+Start-Sleep -Seconds 3
+Assert (-not $widgets.HasExited) 'the widgets run'
+Start-Process $setup '/S' -Wait
+Assert (-not $widgets.HasExited) 'an update leaves running widgets alone'
+Assert (Test-Path "$home_\utility-widgets.exe") 'an update brings the new widgets'
 
 # Both settings on, and the Run key as the installer writes it.
 $config = Join-Path $env:APPDATA 'com.rafatahmed210907.windowsallinoneutility'
@@ -55,3 +64,5 @@ Assert (-not (Test-Path $marker)) 'uninstalling removes the task file'
 Assert (-not (Get-ScheduledTask -TaskPath '\WindowsAllInOneUtility\' -ErrorAction SilentlyContinue)) 'uninstalling removes the task'
 Assert (-not (Test-Path $safe)) 'uninstalling removes the protected copy'
 Assert (-not (Test-Path "$home_\windows-all-in-one-utility.exe")) 'uninstalling removes the app'
+Assert (-not (Get-Process utility-widgets* -ErrorAction SilentlyContinue)) 'uninstalling ends the widgets'
+Assert (-not (Test-Path "$home_\utility-widgets.exe")) 'uninstalling removes the widgets'

@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import type { WidgetOptions } from '../../types/widgets';
-import { css, homeBands, u } from './rendering';
+import { css, homeBands, islandLayer, u } from './rendering';
 import type { Layer, Rendering } from './rendering';
 
 interface CropProps {
@@ -23,7 +23,7 @@ function Crop({ image, size, part = [0, 0, ...size] }: CropProps) {
   );
 }
 
-/** Glass in the exact colours Smooth uses for this theme and accent. */
+/** Glass in the exact colours the widgets use for this theme and accent. */
 export function RealGlass({ rendering, options, radius, style, children }: { rendering: Rendering; options: WidgetOptions; radius: number; style?: CSSProperties; children: ReactNode }) {
   const { top, bottom, rim } = rendering.layers.palette;
   const solid = options.glass === 'solid';
@@ -72,57 +72,28 @@ function HomePanel({ rendering, options }: { rendering: Rendering; options: Widg
   return <div style={{ paddingBottom: options.calendar ? 0 : u(12) }}>{bands}</div>;
 }
 
-/**
- * One painted panel. Smooth's sample data has a battery; on a PC without one
- * that part is left out, as Smooth does there.
- */
-export function RealPanel({ rendering, options, name, battery }: { rendering: Rendering; options: WidgetOptions; name: string; battery: boolean }) {
+/** One painted panel on its glass. */
+export function RealPanel({ rendering, options, name }: { rendering: Rendering; options: WidgetOptions; name: string }) {
   const layer = rendering.layers[name];
   if (!layer) return null;
-  const lock = name === 'quick' && !battery ? layer.spots.find((spot) => spot.name === 'Lock')?.at : undefined;
-  const clip = lock && `polygon(0 0, 100% 0, 100% 100%, ${u(lock[0])} 100%, ${u(lock[0])} ${u(lock[1])}, 0 ${u(lock[1])})`;
   return (
     <RealGlass rendering={rendering} options={options} radius={layer.radius} style={{ width: u(layer.at[2]), flexShrink: 0 }}>
-      {name === 'home' ? (
-        <HomePanel rendering={rendering} options={options} />
-      ) : (
-        <div style={{ clipPath: clip }}>
-          <Crop image={rendering.images[layer.file]} size={sizeOf(layer)} />
-        </div>
-      )}
+      {name === 'home' ? <HomePanel rendering={rendering} options={options} /> : <Crop image={rendering.images[layer.file]} size={sizeOf(layer)} />}
     </RealGlass>
   );
 }
 
-/** Width of the wifi and volume symbols; the battery comes right after them. */
-const BEFORE_BATTERY = 57;
-
-/** What is inside an island of the bar, for those Smooth has painted. */
-export function IslandPicture({ rendering, options, id, battery }: { rendering: Rendering; options: WidgetOptions; id: string; battery: boolean }) {
-  const layer = rendering.layers[`bar/${id}`];
+/** What is inside an island of the bar. Apps are placed one by one, for their size. */
+export function IslandPicture({ rendering, options, id }: { rendering: Rendering; options: WidgetOptions; id: string }) {
+  const layer = islandLayer(rendering, id);
   if (!layer) return null;
-  const image = rendering.images[layer.file];
-  const size = sizeOf(layer);
-  if (id === 'apps') {
-    const icons = layer.sprites.filter((sprite) => !sprite.key.startsWith('dot:'));
-    return (
-      <div style={{ display: 'flex', alignItems: 'center', height: u(size[1]), gap: u(16), padding: `0 ${u(14)}` }}>
-        {icons.map((icon) => (
-          <img key={icon.key} src={rendering.images[icon.file]} alt="" draggable={false} style={{ width: u(options.iconSize), height: u(options.iconSize) }} />
-        ))}
-      </div>
-    );
-  }
-  const quick = layer.spots.find((spot) => spot.name === 'Quick settings')?.at;
-  if (id === 'status' && quick && !battery) {
-    const from = quick[0] + BEFORE_BATTERY;
-    const to = quick[0] + quick[2] - 2;
-    return (
-      <div style={{ display: 'flex' }}>
-        <Crop image={image} size={size} part={[0, 0, from, size[1]]} />
-        <Crop image={image} size={size} part={[to, 0, size[0] - to, size[1]]} />
-      </div>
-    );
-  }
-  return <Crop image={image} size={size} />;
+  if (id !== 'apps') return <Crop image={rendering.images[layer.file]} size={sizeOf(layer)} />;
+  const icons = layer.sprites.filter((sprite) => !sprite.key.startsWith('dot:'));
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', height: u(layer.at[3]), gap: u(16), padding: `0 ${u(14)}` }}>
+      {icons.map((icon) => (
+        <img key={icon.key} src={rendering.images[icon.file]} alt="" draggable={false} style={{ width: u(options.iconSize), height: u(options.iconSize) }} />
+      ))}
+    </div>
+  );
 }

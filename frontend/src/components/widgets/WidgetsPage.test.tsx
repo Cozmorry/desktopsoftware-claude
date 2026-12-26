@@ -10,72 +10,80 @@ vi.mock('../../lib/bridge', () => ({ invoke: vi.fn(), insideTauri: false, bridge
 const call = vi.mocked(invoke);
 
 const base: WidgetStatus = {
-  support: 'full', windowsBuild: 26100, hasBattery: false, downloaded: false, installed: false, version: null, offeredVersion: '0.5.0', downloadBytes: 3_563_520,
+  support: 'full', windowsBuild: 26100, hasBattery: false, available: true, smoothVersion: '0.5.0',
   running: false, trial: false, taskbarHidden: false, startWithWindows: false, optionsError: null,
   options: {
     theme: 'dark', glass: 'live', accent: '', motion: 'springy', size: 'normal', edge: 'bottom', hide: 'never', iconSize: 26,
     allScreens: true, floatingPanels: false, magnify: true, islands: ['cpu', 'status', 'pill', 'apps'],
     music: true, timer: true, stash: true, todo: true, notifications: true, calendar: true,
-    replaceTaskbar: true, winKey: true, altTab: true, clipboardKey: true, clipboardHistory: true, updateChecks: true,
+    replaceTaskbar: true, winKey: true, altTab: true, clipboardKey: true, clipboardHistory: true,
   },
 };
 
 function open(change: Partial<WidgetStatus> = {}) {
   const status = { ...base, ...change };
   call.mockImplementation(async (command) => {
-    if (command === 'widgets_status') return status;
-    if (command === 'widgets_start') return { ...status, running: true, installed: true };
+    if (command === 'widgets_start') return { ...status, running: true };
     if (command === 'window_wallpaper') return { image: null, color: null };
+    if (command === 'widgets_render') throw new Error('not in this test');
     return status;
   });
-  useWidgetsStore.setState({ status, draft: {}, busy: null, error: null });
+  useWidgetsStore.setState({ status, pending: {}, busy: null, error: null });
   render(<WidgetsPage />);
 }
 const started = () => call.mock.calls.filter(([command]) => command === 'widgets_start');
+const press = (name: string, within: ParentNode = document) =>
+  fireEvent.click(Array.from(within.querySelectorAll('button')).find((button) => button.textContent === name)!);
 
 describe('WidgetsPage', () => {
   beforeEach(() => {
     window.matchMedia ??= vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
     call.mockReset();
+    localStorage.clear();
   });
 
-  it('asks before it replaces the taskbar for the first time', async () => {
+  it('asks once before it replaces the taskbar', async () => {
     open();
-    fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+    press('Turn on');
     expect(started()).toEqual([]);
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('Smooth 0.5.0');
-    fireEvent.click(Array.from(dialog.querySelectorAll('button')).find((button) => button.textContent === 'Turn on')!);
+    press('Turn on', await screen.findByRole('dialog'));
     await waitFor(() => expect(started()).toEqual([['widgets_start', { trial: false }]]));
     expect(await screen.findByText('Widgets are on')).toBeInTheDocument();
+    cleanup();
+    call.mockReset();
+    open();
+    press('Turn on');
+    await waitFor(() => expect(started()).toHaveLength(1));
   });
 
-  it('starts a trial without a question, since it changes nothing', async () => {
+  it('starts a trial without a question, since it replaces nothing', async () => {
     open();
-    fireEvent.click(screen.getByRole('button', { name: 'Try first' }));
+    press('Try beside the taskbar');
     await waitFor(() => expect(started()).toEqual([['widgets_start', { trial: true }]]));
   });
 
   it('can always bring back a hidden taskbar', async () => {
-    open({ installed: true, taskbarHidden: true });
-    fireEvent.click(screen.getByRole('button', { name: 'Bring it back' }));
+    open({ taskbarHidden: true });
+    press('Bring it back');
     await waitFor(() => expect(call).toHaveBeenCalledWith('widgets_stop'));
   });
 
-  it('names the battery only on a laptop', () => {
+  it('says what the widgets leave out on a desktop PC', () => {
     open();
-    expect(screen.getByText(/It has no battery/)).toBeInTheDocument();
-    expect(screen.queryByText(/battery and power saving\.$/)).toBeNull();
+    expect(screen.getByText(/leave battery and power saving out/)).toBeInTheDocument();
     cleanup();
     open({ hasBattery: true });
-    expect(screen.getByText(/The bar shows its battery/)).toBeInTheDocument();
-    expect(screen.getByText(/brightness, battery and power saving/)).toBeInTheDocument();
+    expect(screen.getByText(/show its battery and power saving/)).toBeInTheDocument();
   });
 
-  it('warns on Windows 10 and blocks only where it cannot run', () => {
+  it('warns on Windows 10 and blocks where it cannot run', () => {
     expect(supportWarning({ support: 'full' })).toBeNull();
     expect(supportWarning({ support: 'windows10' })).toContain('Windows 11');
     open({ support: 'none' });
     expect(screen.getByRole('button', { name: 'Turn on' })).toBeDisabled();
+    cleanup();
+    open({ available: false });
+    expect(screen.getByRole('button', { name: 'Turn on' })).toBeDisabled();
+    expect(screen.getByText(/missing from the app’s folder/)).toBeInTheDocument();
   });
 });

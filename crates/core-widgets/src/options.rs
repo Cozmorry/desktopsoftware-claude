@@ -13,7 +13,6 @@ use serde_json::{Map, Value as Json, json};
 use toml_edit::{Array, DocumentMut, Item, Table, value};
 
 use crate::WidgetError;
-use crate::release::store;
 
 /// What a setting may hold, with Smooth's own default.
 enum Kind {
@@ -102,7 +101,6 @@ const FIELDS: &[Field] = &[
     field("altTab", "general", "alt_tab", Kind::Switch(true)),
     field("clipboardKey", "general", "clips_key", Kind::Switch(true)),
     field("clipboardHistory", "feeds", "clipboard", Kind::Switch(true)),
-    field("updateChecks", "general", "updates", Kind::Switch(true)),
 ];
 
 const ISLANDS: &[&str] = &[
@@ -201,6 +199,49 @@ impl Kind {
             }
         })
     }
+}
+
+/// Writes next to `path` and swaps it in, so it is never half written.
+fn store(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let partial = path.with_extension("part");
+    std::fs::write(&partial, bytes)?;
+    std::fs::rename(&partial, path)
+}
+
+/// Whether a setting has the value it was given. Numbers count as equal
+/// however they are written.
+pub fn same(now: Option<&Json>, given: &Json) -> bool {
+    match (now, given) {
+        (Some(Json::Number(a)), Json::Number(b)) => {
+            a.as_f64().map(f64::round) == b.as_f64().map(f64::round)
+        }
+        (now, given) => now == Some(given),
+    }
+}
+
+/// Marks the first-run window as seen.
+pub fn skip_welcome(path: &Path) -> Result<(), WidgetError> {
+    let mut file = load(path)?;
+    let seen = |file: &DocumentMut| {
+        file.get("general")
+            .and_then(|section| section.get("welcomed"))
+            .and_then(Item::as_bool)
+    };
+    if seen(&file) == Some(true) {
+        return Ok(());
+    }
+    if let Some(section) = file
+        .entry("general")
+        .or_insert_with(|| Item::Table(Table::new()))
+        .as_table_like_mut()
+    {
+        section.insert("welcomed", value(true));
+    }
+    store(path, file.to_string().as_bytes())
+        .map_err(|error| WidgetError::Settings(error.to_string()))
 }
 
 fn load(path: &Path) -> Result<DocumentMut, WidgetError> {
@@ -370,6 +411,27 @@ mod tests {
             read(&scratch.file()).unwrap()["islands"],
             json!(["cpu", "status", "pill", "moon", "apps"])
         );
+    }
+
+    #[test]
+    fn the_first_run_window_is_skipped_and_the_rest_kept() {
+        let scratch = Scratch::new("welcome", Some("[general]\nname = \"Ada\"\n"));
+        skip_welcome(&scratch.file()).unwrap();
+        assert_eq!(
+            scratch.text(),
+            "[general]\nname = \"Ada\"\nwelcomed = true\n"
+        );
+        let missing = Scratch::new("welcome-new", None);
+        skip_welcome(&missing.file()).unwrap();
+        assert_eq!(missing.text(), "[general]\nwelcomed = true\n");
+    }
+
+    #[test]
+    fn compares_values_as_the_program_writes_them() {
+        assert!(same(Some(&json!(24.0)), &json!(24)));
+        assert!(!same(Some(&json!(26.0)), &json!(24)));
+        assert!(same(Some(&json!(["cpu"])), &json!(["cpu"])));
+        assert!(!same(None, &json!(true)));
     }
 
     #[test]

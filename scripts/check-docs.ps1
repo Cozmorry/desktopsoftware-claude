@@ -6,7 +6,8 @@
 # Usage: ./scripts/check-docs.ps1
 $ErrorActionPreference = 'Stop'
 
-$files = git ls-files '*.md'
+# Other projects' own texts are left as they are.
+$files = git ls-files '*.md' | Where-Object { $_ -notlike 'vendor/*' }
 $broken = @()
 
 foreach ($file in $files) {

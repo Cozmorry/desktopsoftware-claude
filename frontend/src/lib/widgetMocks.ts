@@ -1,18 +1,16 @@
 import type { WidgetOptions, WidgetStatus } from '../types/widgets';
 
-// A made-up Smooth for the browser preview, which can't start programs.
+// Made-up widgets for the browser preview, which can't start programs.
 // `&windows=10` shows the page as Windows 10 does, `&laptop=1` as a laptop.
-// The real widgets show when public/widget-preview/{dark,light} hold the output
-// of `smooth --render layers` (git-ignored); otherwise the drawn preview does.
+// The pictures come from public/widget-preview/{dark,light}, the output of
+// `smooth --render layers` (git-ignored); without them the preview stays empty.
+const query = new URLSearchParams(window.location.search);
 const status: WidgetStatus = {
-  support: new URLSearchParams(window.location.search).get('windows') === '10' ? 'windows10' : 'full',
-  windowsBuild: new URLSearchParams(window.location.search).get('windows') === '10' ? 19045 : 26100,
-  installed: false,
-  version: null,
-  hasBattery: new URLSearchParams(window.location.search).has('laptop'),
-  downloaded: false,
-  offeredVersion: '0.5.0',
-  downloadBytes: 3_563_520,
+  support: query.get('windows') === '10' ? 'windows10' : 'full',
+  windowsBuild: query.get('windows') === '10' ? 19045 : 26100,
+  hasBattery: query.has('laptop'),
+  available: true,
+  smoothVersion: '0.5.0',
   running: false,
   trial: false,
   taskbarHidden: false,
@@ -21,7 +19,7 @@ const status: WidgetStatus = {
     theme: 'auto', glass: 'live', accent: '', motion: 'springy', size: 'normal', edge: 'bottom', hide: 'never', iconSize: 26,
     allScreens: true, floatingPanels: false, magnify: true, islands: ['disk', 'memory', 'cpu', 'status', 'pill', 'apps', 'ai'],
     music: true, timer: true, stash: true, todo: true, notifications: true, calendar: true,
-    replaceTaskbar: true, winKey: true, altTab: true, clipboardKey: true, clipboardHistory: true, updateChecks: true,
+    replaceTaskbar: true, winKey: true, altTab: true, clipboardKey: true, clipboardHistory: true,
   },
   optionsError: null,
 };
@@ -34,18 +32,12 @@ async function mockRender(dark: boolean): Promise<unknown> {
 }
 
 export async function mockWidgets(command: string, args?: Record<string, unknown>): Promise<unknown> {
-  if (command !== 'widgets_status') await new Promise((resolve) => window.setTimeout(resolve, 700));
+  if (command !== 'widgets_status') await new Promise((resolve) => window.setTimeout(resolve, 400));
   switch (command) {
     case 'widgets_render':
       return mockRender(args?.dark === true);
-    case 'widgets_download':
-      status.downloaded = true;
-      break;
     case 'widgets_start':
-      status.downloaded = true;
-      status.running = true;
-      status.trial = args?.trial === true;
-      if (!status.trial) Object.assign(status, { installed: true, version: '0.5.0', taskbarHidden: true });
+      Object.assign(status, { running: true, trial: args?.trial === true, taskbarHidden: args?.trial !== true });
       break;
     case 'widgets_stop':
       Object.assign(status, { running: false, trial: false, taskbarHidden: false });
@@ -55,9 +47,6 @@ export async function mockWidgets(command: string, args?: Record<string, unknown
       break;
     case 'widgets_autostart':
       status.startWithWindows = args?.enabled === true;
-      break;
-    case 'widgets_uninstall':
-      Object.assign(status, { installed: false, version: null, running: false, taskbarHidden: false, startWithWindows: false });
       break;
   }
   return { ...status };

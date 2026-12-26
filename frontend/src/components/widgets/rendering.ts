@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '../../lib/bridge';
 import { useSystemDark } from '../../lib/appearance';
-import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions } from '../../types/widgets';
 import { useWallpaper } from './useWallpaper';
 
 type Box = [x: number, y: number, width: number, height: number];
 
-/** One widget as Smooth painted it, in the pixels of a 1920 × 1080 screen. */
+/** One widget as the program painted it, in the pixels of a 1920 × 1080 screen. */
 export interface Layer {
   file: string;
   at: Box;
@@ -39,33 +38,31 @@ function render(dark: boolean, accent: string): Promise<Rendering> {
 }
 
 /**
- * The real widgets in the chosen theme and accent, painted by Smooth itself.
- * Null until it has been downloaded, or when it can't draw. While a new look
- * is painted (about two seconds) the last one stays.
+ * The widgets in the chosen theme and accent, painted by the program itself.
+ * While a new look is painted (about two seconds) the last one stays.
  */
-export function useRendering(options: WidgetOptions): Rendering | null {
-  const downloaded = useWidgetsStore((s) => s.status?.downloaded ?? false);
+export function useRendering(options: WidgetOptions): { rendering: Rendering | null; failed: boolean } {
   const systemDark = useSystemDark();
   const wallpaper = useWallpaper();
-  const [rendering, setRendering] = useState<Rendering | null>(null);
+  const [state, setState] = useState<{ rendering: Rendering | null; failed: boolean }>({ rendering: null, failed: false });
   const dark = options.theme === 'auto' ? systemDark : options.theme === 'dark';
   const accent = options.accent || wallpaper.accent || 'windows';
-  const ready = downloaded && (options.accent !== '' || wallpaper.ready);
+  const ready = options.accent !== '' || wallpaper.ready;
   useEffect(() => {
     if (!ready) return;
     let cancelled = false;
     render(dark, accent)
-      .then((value) => {
-        if (!cancelled) setRendering(value);
+      .then((rendering) => {
+        if (!cancelled) setState({ rendering, failed: false });
       })
       .catch(() => {
-        if (!cancelled) setRendering(null);
+        if (!cancelled) setState((last) => ({ ...last, failed: true }));
       });
     return () => {
       cancelled = true;
     };
   }, [ready, dark, accent]);
-  return rendering;
+  return state;
 }
 
 export function css([r, g, b, a]: Rgba): string {
@@ -118,7 +115,12 @@ export function homeBands(layers: Rendering['layers'], options: WidgetOptions): 
 /** `n` pixels of the painted screen. `--u` is set by whoever shows it. */
 export const u = (n: number) => `calc(var(--u) * ${n})`;
 
+/** The picture of an island, for those the program has painted. */
+export function islandLayer(rendering: Rendering, id: string): Layer | undefined {
+  return rendering.layers[`bar/${id.replace('-', '')}`];
+}
+
 /** Width of the painted bar with these islands. */
 export function realBarWidth(rendering: Rendering, islands: string[]): number {
-  return islands.reduce((sum, id) => sum + (rendering.layers[`bar/${id}`]?.at[2] ?? 46) + 8, 0);
+  return islands.reduce((sum, id) => sum + (islandLayer(rendering, id)?.at[2] ?? 46) + 8, 0);
 }

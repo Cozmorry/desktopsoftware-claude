@@ -4,80 +4,100 @@ The third section of the app, next to Utility and Driver Booster: a floating
 glass bar, home panel, Start and search, quick settings, clipboard list and
 window switcher in place of the Windows ones.
 
-## Where they come from
+## What they are
 
-The widgets are [Smooth](https://github.com/fursonek/smooth), an open-source
-desktop shell written in Rust by its own authors. It is licensed under the
-GPL-3.0, while this app is Apache-2.0. Copying Smooth's code into the app would
-put the whole app under the GPL, so it is not copied: the app downloads the
-official program from its GitHub release and controls it from the outside,
-through its documented command line and settings file. Only the pages that
-control it are ours.
+The widgets are a program of their own, `utility-widgets.exe`, which comes with
+the app. It is built from the source in `vendor/smooth`:
+[Smooth](https://github.com/fursonek/smooth) 0.5.0, an open-source desktop shell
+by its own authors, with a few changes (`vendor/smooth/CHANGES.txt`).
 
-The widgets shown in those pages are the real ones too. After the download the
-app asks Smooth to paint them (`--render layers`, which opens no window) in the
-chosen theme and accent, and lays the pictures out on your wallpaper
-(`preview.rs`, `frontend/src/components/widgets/rendering.ts`). The names,
-events and numbers in them are sample data that comes with Smooth. Before the
-download a simple drawing stands in.
+Smooth is licensed under the GPL-3.0, this app under the Apache License 2.0.
+Both can be shipped together as separate programs. Linking Smooth's code into
+the app would put the whole app under the GPL, so that must not be done: the app
+starts the program and talks to it through its command line and settings file.
+The installer and the portable zip carry Smooth's license as
+`WIDGETS-LICENSE.txt`.
+
+The pictures in the Widgets pages are the real widgets too. The program paints
+them into files, without opening a window, in the chosen theme and accent
+(`crates/core-widgets/src/preview.rs`), and the page lays them out on your
+wallpaper. The names, events and numbers in them are sample data.
 
 ## Windows versions
 
 | Windows | Works | Notes |
 |---|---|---|
 | 11 (x64) | Yes | What Smooth is made for. Its authors have tested it mainly on build 26300 |
-| 10 (x64) | Partly | It starts, but the glass is a still picture of the wallpaper instead of live blur. Not supported by its authors; the app says so and suggests a trial |
+| 10 (x64) | Partly | It starts, but the glass is a still picture of the wallpaper instead of live blur. Not supported by its authors; the app says so |
 | on ARM | Unknown | Never tried by its authors; the app says so |
 
 ## Laptops and desktop PCs
 
-The app asks Windows whether there is a battery, by the same rule as Smooth.
-On a laptop or tablet the bar and quick settings show the charge, the time left
-and power saving. On a desktop PC the battery is left out, in the widgets and in
-their preview. The Power tile in quick settings stays on both: it switches the
-Windows power plan, and Smooth has no setting to hide it.
+The app and the widgets ask Windows whether there is a battery. On a laptop or
+tablet the bar and quick settings show the charge, the time left and power
+saving. On a desktop PC all of that is left out, including the Power tile.
 
-## What each button does
+## What each control does
 
-| Button | Effect |
+| Control | Effect |
 |---|---|
-| Show the real widgets | Downloads Smooth and paints the preview with it. Nothing else runs |
-| Try first | Downloads Smooth and runs it with `--try`: beside the taskbar, no keys taken, nothing installed |
-| Turn on | After a confirmation, runs `--install`: a copy in `%LOCALAPPDATA%\Programs\Smooth`, a Start menu shortcut and an entry in Installed apps. It hides the taskbar and takes the Windows key, Alt+Tab, Win+A, Win+B and Win+V |
+| Try beside the taskbar | Runs the program with `--try`: no keys taken, nothing hidden |
+| Turn on | After asking once, runs it in place of the taskbar. It takes the Windows key, Alt+Tab, Win+A, Win+B and Win+V |
 | Turn off, Bring it back | `--quit`. If the taskbar is still hidden a few seconds later, `--restore` |
-| Apply | Changes only the chosen values in `%LOCALAPPDATA%\Smooth\config.toml`; comments and other settings stay. The file as it was before the first change is kept as `config.before-utility.toml`. Smooth reads the file when it starts, so it restarts |
-| Start with Windows | The same Run entry that Smooth's own setting uses. Turning it off only marks the entry disabled, as Task Manager does |
-| Uninstall | Opens Smooth's own uninstaller, which asks first and offers to keep your notes and lists |
+| Look, Bar, Home panel, Keys & privacy | Change only the chosen value in `%LOCALAPPDATA%\Smooth\config.toml`, then `--reload`: running widgets show it at once. The file as it was before the first change is kept as `config.before-utility.toml` |
+| All settings (sidebar) | Opens the complete settings window of the running widgets |
+| Start with Windows | A Run entry named Smooth. Turning it off only marks the entry disabled, as Task Manager does |
 
 ## Safety
 
-- **The taskbar comes back.** Smooth notes the taskbar's state before it hides
-  it, and a second small process of Smooth restores it when the first one ends
-  or crashes. The app checks after every stop and has its own button for it.
-- **Verified download.** Smooth's files are not signed. The version and its
-  SHA-256 are therefore fixed in `crates/core-widgets/src/release.rs`, and a
-  file that differs is discarded. The downloaded copy is checked again before
-  each use.
-- **Never as administrator.** Smooth's program file lies in a folder that any
-  program of the user can change. Started by the elevated app it would inherit
-  administrator rights, which would be a way around UAC. The app therefore
-  creates it as a child of Explorer (`core-system/src/user_process.rs`), and
-  closes it again if it turns out to be elevated anyway.
-- **Audit log.** Starting, stopping, changing and uninstalling are recorded.
+- **The taskbar comes back.** The program notes the taskbar's state before it
+  hides it, and a second small process restores it when the first one ends or
+  crashes. The app checks after every stop and has its own button for it.
+- **Never as administrator.** The program file lies in the folder of the
+  installed app, which any program of the user can change. Started by the
+  elevated app it would inherit administrator rights, which would be a way
+  around UAC. The app therefore creates it as a child of Explorer
+  (`core-system/src/user_process.rs`), and closes it again if it turns out to be
+  elevated anyway.
+- **Audit log.** Starting, stopping and changing are recorded.
 
 ## Privacy
 
-Smooth has no account and no telemetry. It remembers what you copy in a folder
-on the PC and asks GitHub for new versions a few times a day; both can be
-switched off under Keys & privacy. Weather, calendars and GitHub activity use
-the network only once you set them up in Smooth's own settings.
+There is no account and no telemetry. What you copy is remembered in a folder on
+the PC, which can be switched off under Keys & privacy. Weather, calendars and
+GitHub activity use the network only once you set them up. The program does not
+look for new versions of itself.
 
-After it is installed, Smooth updates itself when you agree to it in the pill.
-Those later versions are checked by Smooth, not by this app.
+## Updating and removing
 
-## Moving to a newer version
+New versions come with the app. Windows does not let a running program be
+overwritten, so the setup and Utility Updater rename the old file; the app then
+restarts the widgets from the new one, in the mode they were in.
 
-Read the changes between the two versions, then update `VERSION`, `SIZE`,
-`SHA256` and `URL` in `release.rs` together, compare the names and defaults in
-`options.rs` with Smooth's `crates/core/src/config.rs`, and let the live test
-run on CI (`crates/core-widgets/tests/smooth_live.rs`).
+Version 1.4.0 of the app downloaded the original Smooth and installed it. The
+first start of a later version removes that copy, its shortcut and its entry in
+Installed apps, and carries on with the built-in program. Settings, notes and
+lists stay, because both use the same folder. A Smooth that you installed
+yourself is left alone.
+
+The app's uninstaller ends the widgets, brings the taskbar back and removes the
+program and its Run entry. Settings, notes and the clipboard list stay unless
+you choose to delete them.
+
+## Moving to a newer Smooth
+
+1. Compare the new source with the one in `vendor/smooth` and read what changed.
+2. Replace it, apply what `CHANGES.txt` lists again, and note the new commit and
+   date in `README.txt` and `CHANGES.txt`.
+3. Update `SMOOTH_VERSION` in `crates/core-widgets/src/lib.rs`, and compare the
+   names and defaults in `options.rs` with `vendor/smooth/crates/core/src/config.rs`.
+4. Let the live test run on CI (`crates/core-widgets/tests/widgets_live.rs`).
+
+## Building
+
+```
+cd vendor/smooth
+cargo build --release -p smooth-shell
+```
+
+A development build of the app uses that file directly.
