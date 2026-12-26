@@ -17,6 +17,7 @@ Privilege levels:
 | Count a game's frames (overlay FPS) | L1 | n/a | Listens to Windows' own DirectX and graphics-kernel events (ETW), which Windows limits to administrators; never opens or injects into the game |
 | Read disk predictive-failure flag | L0 | n/a | WMI `MSStorageDriver_FailurePredictStatus`; not a wear percentage |
 | Read full SMART attributes | L1 | n/a | Requires admin/vendor tooling; not implemented |
+| Install, start, stop and configure the widgets (Smooth) | L0 | Yes | Never started elevated, also when the app is; Smooth has its own uninstaller. See [widgets.md](widgets.md) |
 | Clean user `%TEMP%` | L0 | Quarantine | Preview + confirm |
 | Empty Recycle Bin | L0 | No | Typed confirmation |
 | Clean `C:\Windows\Temp` | L1 | No | Elevated helper |

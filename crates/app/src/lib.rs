@@ -193,6 +193,7 @@ pub fn run() {
             app.manage(ipc::updater::UpdaterState::new());
             app.manage(ipc::files::ScanState::new());
             app.manage(ipc::drivers::DriverState::new(&data));
+            app.manage(ipc::widgets::WidgetState::default());
             let store = app.state::<settings::SettingsStore>();
 
             let autostarted =
@@ -318,6 +319,13 @@ pub fn run() {
             ipc::drivers::drivers_ghosts_remove,
             ipc::drivers::drivers_display_status,
             ipc::drivers::drivers_export_report,
+            ipc::widgets::widgets_status,
+            ipc::widgets::widgets_start,
+            ipc::widgets::widgets_stop,
+            ipc::widgets::widgets_configure,
+            ipc::widgets::widgets_autostart,
+            ipc::widgets::widgets_open_settings,
+            ipc::widgets::widgets_uninstall,
             ipc::debloat::debloat_list,
             ipc::debloat::debloat_applied,
             ipc::debloat::debloat_status,

@@ -43,6 +43,19 @@ impl StartupManager {
         }
     }
 
+    /// Whether the current user's Run entry `name` is on; `None` without one.
+    pub fn user_entry_enabled(&self, name: &str) -> Option<bool> {
+        #[cfg(windows)]
+        {
+            registry::user_entry_enabled(name)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = name;
+            None
+        }
+    }
+
     /// Enables or disables an entry, keeping it recoverable.
     pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<(), StartupError> {
         #[cfg(windows)]
@@ -289,6 +302,15 @@ mod registry {
         {
             let _ = key.delete_value(name);
         }
+    }
+
+    pub fn user_entry_enabled(name: &str) -> Option<bool> {
+        RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey_with_flags(RUN, KEY_READ)
+            .ok()?
+            .get_raw_value(name)
+            .ok()?;
+        Some(approved_state(HKEY_CURRENT_USER, "Run", name).unwrap_or(true))
     }
 
     pub fn list() -> Result<Vec<StartupEntry>, StartupError> {

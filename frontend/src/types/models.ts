@@ -54,4 +54,9 @@ export type ViewId =
   | 'driverBackup'
   | 'driverTools'
   | 'driverHistory'
+  | 'widgets'
+  | 'widgetLook'
+  | 'widgetBar'
+  | 'widgetPanels'
+  | 'widgetKeys'
   | 'settings';

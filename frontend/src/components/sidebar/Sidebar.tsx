@@ -1,4 +1,4 @@
-import { ChevronDown, Gauge, HardDrive, History, LayoutGrid, PanelLeftClose, PanelLeftOpen, Rocket, ShieldCheck, SlidersHorizontal, Trash2, Wrench } from 'lucide-react';
+import { ChevronDown, Gauge, HardDrive, History, LayoutGrid, LayoutPanelLeft, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, Rocket, ShieldCheck, SlidersHorizontal, Trash2, Wrench } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '../../lib/cn';
@@ -11,10 +11,11 @@ import { useUnreadCount } from '../../stores/notificationStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { issueCount, updateCount, useDriverStore } from '../../stores/driverStore';
 import { useUiStore } from '../../stores/uiStore';
+import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { ViewId } from '../../types/models';
-import { DRIVER_GROUP_ORDER, GROUP_LABEL, GROUP_ORDER, ROUTES, routeFor } from '../app-shell/routes';
+import { GROUP_LABEL, GROUP_ORDER, ROUTES, routeFor } from '../app-shell/routes';
 import type { AppMode, RouteDef, RouteGroup } from '../app-shell/routes';
-import { Badge } from '../ui/Display';
+import { Badge, StatusDot } from '../ui/Display';
 import { RingGauge } from '../ui/RingGauge';
 import { Tooltip } from '../ui/Tooltip';
 
@@ -108,6 +109,8 @@ const GROUP_ICON: Record<RouteGroup, typeof Gauge> = {
   activity: History,
   booster: Rocket,
   care: ShieldCheck,
+  desktop: PanelsTopLeft,
+  control: LayoutPanelLeft,
   system: Wrench,
 };
 
@@ -185,14 +188,16 @@ function HealthCard({ expanded }: { expanded: boolean }) {
   );
 }
 
-const MODES: { mode: AppMode; label: string; icon: typeof LayoutGrid }[] = [
-  { mode: 'utility', label: 'Utility', icon: LayoutGrid },
-  { mode: 'drivers', label: 'Driver Booster', icon: Rocket },
+/** `short` is what fits on the button; `label` is the full name. */
+const MODES: { mode: AppMode; label: string; short: string; icon: typeof LayoutGrid }[] = [
+  { mode: 'utility', label: 'Utility', short: 'Utility', icon: LayoutGrid },
+  { mode: 'drivers', label: 'Driver Booster', short: 'Booster', icon: Rocket },
+  { mode: 'widgets', label: 'Widgets', short: 'Widgets', icon: PanelsTopLeft },
 ];
 
 /**
- * Utility / Driver Booster switch. Wide: a pill with both labels and a
- * gliding thumb. Narrow: two stacked icon buttons with the same thumb.
+ * Utility / Driver Booster / Widgets switch. Wide: a pill with the labels and
+ * a gliding thumb. Narrow: stacked icon buttons with the same thumb.
  */
 function ModeSwitch({ expanded }: { expanded: boolean }) {
   const mode = useUiStore((s) => s.mode);
@@ -205,7 +210,7 @@ function ModeSwitch({ expanded }: { expanded: boolean }) {
       className={cn('relative mb-1 flex gap-1 rounded-[14px] p-1', expanded ? 'flex-row' : 'flex-col')}
       style={{ background: 'var(--surface-sunken)' }}
     >
-      {MODES.map(({ mode: value, label, icon: Icon }) => {
+      {MODES.map(({ mode: value, label, short, icon: Icon }) => {
         const active = mode === value;
         const button = (
           <button
@@ -213,10 +218,11 @@ function ModeSwitch({ expanded }: { expanded: boolean }) {
             type="button"
             role="radio"
             aria-checked={active}
-            aria-label={expanded ? undefined : label}
+            aria-label={label}
+            title={expanded && short !== label ? label : undefined}
             onClick={() => switchMode(value)}
             className={cn(
-              'relative flex items-center justify-center gap-1.5 rounded-[10px] text-[12px] font-semibold outline-none transition-colors',
+              'relative flex min-w-0 items-center justify-center gap-1 rounded-[10px] text-[11.5px] font-semibold outline-none transition-colors',
               // Row (wide): share the width. Column (collapsed rail): a fixed
               // full-width button; flex-1 there would zero its height.
               expanded ? 'h-8 flex-1' : 'h-9 w-full shrink-0',
@@ -232,8 +238,8 @@ function ModeSwitch({ expanded }: { expanded: boolean }) {
                 aria-hidden
               />
             )}
-            <Icon size={15} strokeWidth={active ? 2.2 : 1.9} className={cn('relative shrink-0', active && 'text-accent')} aria-hidden />
-            {expanded && <span className="relative truncate">{label}</span>}
+            <Icon size={14} strokeWidth={active ? 2.2 : 1.9} className={cn('relative shrink-0', active && 'text-accent')} aria-hidden />
+            {expanded && <span className="relative truncate">{short}</span>}
             {value === 'drivers' && driverIssues > 0 && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />}
           </button>
         );
@@ -284,6 +290,36 @@ function DriverCard({ expanded }: { expanded: boolean }) {
     </button>
   );
 }
+
+/** Bottom card in Widgets mode: whether they are on. */
+function WidgetsCard({ expanded }: { expanded: boolean }) {
+  const navigate = useUiStore((s) => s.navigate);
+  const status = useWidgetsStore((s) => s.status);
+  const text = !status ? 'Checking…' : status.trial ? 'Trying them' : status.running ? 'On' : 'Off';
+  return (
+    <button
+      type="button"
+      onClick={() => navigate('widgets')}
+      aria-label={`Widgets: ${text}`}
+      className={cn('flex w-full items-center gap-3 rounded-[16px] p-2 text-left transition-colors hover:bg-[var(--hover)]', !expanded && 'justify-center')}
+      style={{ background: expanded ? 'var(--surface-sunken)' : undefined }}
+    >
+      <span className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full text-accent" style={{ background: 'rgb(var(--accent-rgb) / 0.14)' }}>
+        <PanelsTopLeft size={17} aria-hidden />
+      </span>
+      <Label show={expanded} className="flex min-w-0 flex-col">
+        <span className="text-[12px] font-semibold text-text">Widgets</span>
+        <span className="flex items-center gap-1.5 text-[11px] text-muted">
+          {status?.running && <StatusDot tone={status.trial ? 'accent' : 'good'} />}
+          {text}
+        </span>
+      </Label>
+    </button>
+  );
+}
+
+/** Which way a section slides in: from the side of its button. */
+const slideOf = (mode: AppMode) => (mode === 'utility' ? -14 : 14);
 
 /**
  * Floating glass navigation rail. Pinned wide or narrow (Settings >
@@ -344,20 +380,20 @@ export function Sidebar() {
         style={{ borderRadius: 'var(--r-lg)' }}
       >
         <ModeSwitch expanded={expanded} />
-        {/* The two sidebars cross-fade with a short slide toward the mode. */}
+        {/* The sidebars cross-fade with a short slide toward the mode. */}
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={mode}
-            initial={{ opacity: 0, x: mode === 'drivers' ? 14 : -14, filter: 'blur(4px)' }}
+            initial={{ opacity: 0, x: slideOf(mode), filter: 'blur(4px)' }}
             animate={{ opacity: 1, x: 0, filter: 'blur(0px)', transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] } }}
-            exit={{ opacity: 0, x: mode === 'drivers' ? -14 : 14, filter: 'blur(4px)', transition: { duration: 0.14 } }}
+            exit={{ opacity: 0, x: -slideOf(mode), filter: 'blur(4px)', transition: { duration: 0.14 } }}
             className={cn(
               'flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overflow-x-hidden',
               // The narrow rail has no room for a scrollbar; it still scrolls.
               expanded ? 'pr-0.5' : '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
             )}
           >
-          {(mode === 'drivers' ? DRIVER_GROUP_ORDER : GROUP_ORDER).map((group) => {
+          {GROUP_ORDER[mode].map((group) => {
             const routes = ROUTES.filter((route) => route.group === group);
             // Top-level pages (Dashboard) and the narrow rail are flat lists.
             if (group === 'home' || !expanded) {
@@ -421,7 +457,7 @@ export function Sidebar() {
         <div className="mt-2 flex flex-col gap-1.5 border-t border-border pt-2.5">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div key={mode} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
-              {mode === 'drivers' ? <DriverCard expanded={expanded} /> : <HealthCard expanded={expanded} />}
+              {mode === 'drivers' ? <DriverCard expanded={expanded} /> : mode === 'widgets' ? <WidgetsCard expanded={expanded} /> : <HealthCard expanded={expanded} />}
             </motion.div>
           </AnimatePresence>
           <NavItem route={routeFor('settings')} expanded={expanded} active={view === 'settings'} badge={undefined} onSelect={() => select('settings')} />

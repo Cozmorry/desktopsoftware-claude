@@ -39,3 +39,13 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Smooth (not distributed with this app)
+
+- Source: https://github.com/fursonek/smooth
+- Copyright: Smooth contributors
+- License: GPL-3.0-only (its `motion`, `shapes` and `compose` crates: MIT or
+  Apache-2.0)
+- Usage in this project: the Widgets section downloads the official program
+  from its GitHub release when the user asks for it, and runs it as a separate
+  program. No Smooth code or artwork is included in this app or its installer.

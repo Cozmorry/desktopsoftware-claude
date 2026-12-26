@@ -22,6 +22,22 @@ shows live system information.
 
 The left navigation collapses to a narrow rail and expands when you hover over it.
 
+At its top you switch between **Utility**, **Booster** (Driver Booster) and **Widgets**.
+
+## Widgets
+
+Replaces the Windows taskbar and Start with a floating glass bar and panels.
+
+- **Try first** runs them beside your taskbar. Nothing is installed or replaced.
+- **Turn on** downloads and installs them for your user, after asking.
+- **Look**, **Bar**, **Home panel** and **Keys & privacy** change them. The
+  preview shows every choice right away; **Apply** uses it.
+- **Turn off** brings the Windows taskbar back. If it is ever missing, use
+  **Widgets > Overview > Bring it back**.
+
+They are the separate program Smooth and are made for Windows 11. More in
+[widgets.md](widgets.md).
+
 ## Settings
 
 - **Accent theme:** six color palettes (Midnight, Cyan, Violet, Ember, Lime, Amber).
@@ -35,7 +51,8 @@ The left navigation collapses to a narrow rail and expands when you hover over i
 
 ## Privacy
 
-The app collects no telemetry. Logs and settings stay on your computer.
+The app collects no telemetry. Logs and settings stay on your computer. What the
+widgets keep and send is listed in [widgets.md](widgets.md#privacy).
 
 ## Cleaning and restoring files
 

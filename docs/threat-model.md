@@ -26,7 +26,9 @@
 | Privilege escalation via UI input | No scripting layer; service functions validate paths, plans and confirmations |
 | Silent destructive change | Preview + tiered confirmation + audit + backups |
 | Elevated sign-in task runs a file malware replaced | The task runs a copy in Program Files, writable by administrators only; paths come from Windows, not environment variables; WebView2 override variables are ignored when elevated |
-| Data exfiltration | No telemetry; logs local; no network except update check |
+| The widgets' program file is replaced by malware and started by the elevated app | It is created as a child of Explorer, so it gets ordinary rights, and is closed if it is elevated anyway |
+| A tampered release of the widgets | The version and its SHA-256 are fixed in the app; other files are discarded |
+| Data exfiltration | No telemetry; logs local; no network except the update check, Windows Update and the widgets' download |
 
 ## Non-goals
 

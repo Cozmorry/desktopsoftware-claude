@@ -28,7 +28,9 @@ frontend.
   processes + Windows services (`core-process`), and Driver Booster
   (`core-drivers`: device inventory, Windows Update driver offers,
   pnputil backup/rollback, game components, hot fixes; see
-  `docs/driver-booster.md`).
+  `docs/driver-booster.md`), and Widgets (`core-widgets`: downloads, verifies
+  and controls the separate GPL-3.0 program Smooth; never copy its code in;
+  see `docs/widgets.md`).
 - `crates/updater` - Utility Updater (`utility-updater.exe`): downloads,
   verifies and installs releases, then relaunches the app; native GDI window.
   See `docs/utility-updater.md`.

@@ -11,4 +11,5 @@ pub mod maintenance;
 pub mod monitor;
 pub mod system;
 pub mod updater;
+pub mod widgets;
 pub mod window;

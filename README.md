@@ -33,7 +33,7 @@
 ## What it does
 
 One window replaces a cleaner, a debloat script, a disk analyzer, Task Manager
-and a driver updater. It has two modes, switched at the top of the sidebar:
+and a driver updater. It has three sections, switched at the top of the sidebar:
 
 **Utility** looks after the PC day to day.
 
@@ -74,6 +74,17 @@ and a driver updater. It has two modes, switched at the top of the sidebar:
 - **Backup and restore** every third-party driver.
 - **Fix tools**: no sound, network failure, device errors, leftover devices
   that are no longer connected, and a missing graphics driver.
+
+**Widgets** give the desktop a new look, in place of the taskbar and Start.
+
+- A floating glass bar with apps, date, weather, memory, CPU and disks, and a
+  home panel with music, timer, to-do list, notifications and calendar.
+- Start and search, quick settings, a clipboard list and a window switcher.
+- Theme, accent, contents and keys are set in the app with a live preview. Try
+  them beside your taskbar first; it comes back when you turn them off.
+- They are the open-source program [Smooth](https://github.com/fursonek/smooth)
+  (GPL-3.0), downloaded and verified when you ask for it. Made for Windows 11,
+  limited on Windows 10. See [docs/widgets.md](docs/widgets.md).
 
 <table>
   <tr>
@@ -134,8 +145,9 @@ System tools should be careful. These rules apply to every feature:
 - Every privileged action is written to an audit log you can read in the app.
 - Updates are verified with an Ed25519 signature before they run. Unsigned
   builds are never installed automatically.
-- No telemetry leaves the PC. The only network requests are the update check
-  and, in Driver Booster, Windows Update.
+- No telemetry leaves the PC. The only network requests are the update check,
+  Windows Update in Driver Booster, and the download of the widgets when you
+  turn them on. The widgets themselves can look for updates on GitHub.
 
 ## Updates
 
@@ -175,8 +187,9 @@ in the repository root. Before sending a change, run the checks in
 | Windows APIs | Service Control Manager, SetupAPI, Windows Update Agent, IFileOperation, IContextMenu |
 | Releases | GitHub Actions builds, signs and publishes the installer and portable zip |
 
-Architecture notes: [docs/architecture.md](docs/architecture.md) and
-[docs/driver-booster.md](docs/driver-booster.md).
+Architecture notes: [docs/architecture.md](docs/architecture.md),
+[docs/driver-booster.md](docs/driver-booster.md) and
+[docs/widgets.md](docs/widgets.md).
 
 ## Contributing
 

@@ -13,8 +13,13 @@ import {
   Gauge,
   HardDrive,
   History,
+  Keyboard,
   LayoutGrid,
+  LayoutPanelLeft,
   ListChecks,
+  Palette,
+  PanelBottom,
+  PanelsTopLeft,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -28,10 +33,10 @@ import type { ViewId } from '../../types/models';
 
 export type NavIcon = ComponentType<{ size?: number; className?: string; strokeWidth?: number; 'aria-hidden'?: boolean }>;
 
-export type RouteGroup = 'home' | 'monitor' | 'storage' | 'clean' | 'optimize' | 'activity' | 'booster' | 'care' | 'system';
+export type RouteGroup = 'home' | 'monitor' | 'storage' | 'clean' | 'optimize' | 'activity' | 'booster' | 'care' | 'desktop' | 'control' | 'system';
 
-/** The two halves of the app; each has its own sidebar. Settings is shared. */
-export type AppMode = 'utility' | 'drivers';
+/** The sections of the app; each has its own sidebar. Settings is shared. */
+export type AppMode = 'utility' | 'drivers' | 'widgets';
 
 export interface RouteDef {
   id: ViewId;
@@ -62,17 +67,20 @@ export const GROUP_LABEL: Record<RouteGroup, string> = {
   activity: 'Activity',
   booster: 'Driver Booster',
   care: 'Care',
+  desktop: 'Desktop',
+  control: 'Panels & keys',
   system: 'System',
 };
 
-/** Sidebar order of the groups (system = Settings, pinned to the bottom). */
-export const GROUP_ORDER: RouteGroup[] = ['home', 'monitor', 'storage', 'clean', 'optimize', 'activity'];
-
-/** Sidebar order of the Driver Booster groups. */
-export const DRIVER_GROUP_ORDER: RouteGroup[] = ['booster', 'care'];
+/** Sidebar order of the groups in each mode (system = Settings, pinned to the bottom). */
+export const GROUP_ORDER: Record<AppMode, RouteGroup[]> = {
+  utility: ['home', 'monitor', 'storage', 'clean', 'optimize', 'activity'],
+  drivers: ['booster', 'care'],
+  widgets: ['desktop', 'control'],
+};
 
 /** Page each mode opens on when you switch to it the first time. */
-export const MODE_HOME: Record<AppMode, ViewId> = { utility: 'dashboard', drivers: 'driverScan' };
+export const MODE_HOME: Record<AppMode, ViewId> = { utility: 'dashboard', drivers: 'driverScan', widgets: 'widgets' };
 
 // Pages are code-split: each loads the first time it is opened.
 const named = <K extends string>(loader: () => Promise<Record<K, ComponentType>>, key: K) =>
@@ -216,6 +224,36 @@ export const ROUTES: RouteDef[] = [
     lead: 'Driver history.', sub: 'Every update, backup and fix, with rollback.',
     keywords: 'driver update history rollback undo',
     page: named(() => import('../drivers/DriverHistoryPage'), 'DriverHistoryPage'),
+  },
+  {
+    id: 'widgets', mode: 'widgets', label: 'Overview', group: 'desktop', icon: PanelsTopLeft,
+    lead: 'Widgets.', sub: 'A new look for your desktop.',
+    keywords: 'smooth widgets bar taskbar start menu shell beautify desktop glass dock home panel',
+    page: named(() => import('../widgets/WidgetsPage'), 'WidgetsPage'),
+  },
+  {
+    id: 'widgetLook', mode: 'widgets', label: 'Look', group: 'desktop', icon: Palette,
+    lead: 'Look.', sub: 'Theme, accent, glass and movement.',
+    keywords: 'widgets theme accent colour glass blur dark light size animation',
+    page: named(() => import('../widgets/WidgetLookPage'), 'WidgetLookPage'),
+  },
+  {
+    id: 'widgetBar', mode: 'widgets', label: 'Bar', group: 'desktop', icon: PanelBottom,
+    lead: 'Bar.', sub: 'What is on it, and where it sits.',
+    keywords: 'widgets bar islands order top bottom hide icons cpu memory disk network',
+    page: named(() => import('../widgets/WidgetBarPage'), 'WidgetBarPage'),
+  },
+  {
+    id: 'widgetPanels', mode: 'widgets', label: 'Home panel', group: 'control', icon: LayoutPanelLeft,
+    lead: 'Home panel.', sub: 'What opens from the pill.',
+    keywords: 'widgets music timer stash todo notifications calendar pill',
+    page: named(() => import('../widgets/WidgetPanelsPage'), 'WidgetPanelsPage'),
+  },
+  {
+    id: 'widgetKeys', mode: 'widgets', label: 'Keys & privacy', group: 'control', icon: Keyboard,
+    lead: 'Keys & privacy.', sub: 'What the widgets take over, keep and send.',
+    keywords: 'widgets windows key alt tab win v clipboard history privacy shortcuts',
+    page: named(() => import('../widgets/WidgetKeysPage'), 'WidgetKeysPage'),
   },
   {
     id: 'settings', mode: 'shared', label: 'Settings', group: 'system', icon: Wrench,

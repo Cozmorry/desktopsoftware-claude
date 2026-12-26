@@ -4,6 +4,21 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Widgets**, a third section next to Utility and Driver Booster: a floating
+  glass bar with live islands, a home panel, Start and search, quick settings,
+  a clipboard list and a window switcher in place of the Windows ones. They are
+  the open-source program [Smooth](https://github.com/fursonek/smooth), which
+  the app downloads, verifies and controls.
+- Try the widgets beside your taskbar first, turn them on or off with one
+  click, and choose theme, accent, glass, bar contents and order, home panel
+  and keys with a live preview on your own wallpaper.
+- The Windows taskbar always comes back when you turn them off, and there is a
+  button for it in case it doesn't. Made for Windows 11; limited on Windows 10.
+
 ## [1.3.4] - 2026-12-23
 
 ### Added
