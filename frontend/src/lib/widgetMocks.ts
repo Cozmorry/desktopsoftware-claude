@@ -48,6 +48,7 @@ export async function mockWidgets(command: string, args?: Record<string, unknown
       return mockRender(args?.dark === true);
     case 'widgets_start':
       Object.assign(status, { running: true, trial: args?.trial === true, taskbarHidden: args?.trial !== true });
+      if (args?.trial !== true) status.startWithWindows = true;
       break;
     case 'widgets_stop':
       Object.assign(status, { running: false, trial: false, taskbarHidden: false });

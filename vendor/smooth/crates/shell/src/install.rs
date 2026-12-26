@@ -32,13 +32,28 @@ pub fn autostart() -> bool {
     !off && util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some()
 }
 pub fn set_autostart(on: bool) -> Done {
-    util::reg_delete(HKEY_CURRENT_USER, APPROVED, APP);
     if on {
-        util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{}\"", exe().display()))
+        util::reg_delete(HKEY_CURRENT_USER, APPROVED, APP);
+        util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &at_sign_in())
     } else {
-        util::reg_delete(HKEY_CURRENT_USER, RUN, APP);
-        Ok(())
+        // Utility: kept and marked, as Task Manager does. The app only sets it up for those who never said no.
+        util::reg_set_bytes(HKEY_CURRENT_USER, APPROVED, APP, &[3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
     }
+}
+/// Utility: what Windows runs at sign-in.
+pub const SIGN_IN: &str = "--signin";
+fn at_sign_in() -> String {
+    format!("\"{}\" {SIGN_IN}", exe().display())
+}
+/// Utility: there while the user has turned it off, so that it does not come back at the next sign-in.
+fn off_note() -> PathBuf {
+    util::data_dir().join("turned-off.txt")
+}
+pub fn turned_off() -> bool {
+    off_note().exists()
+}
+pub fn note_off(off: bool) {
+    let _ = if off { std::fs::write(off_note(), "") } else { std::fs::remove_file(off_note()) };
 }
 
 fn folder(var: &str, rest: &str) -> PathBuf {
@@ -47,9 +62,11 @@ fn folder(var: &str, rest: &str) -> PathBuf {
 
 /// Utility: take back all of the above, before the app this copy belongs to is removed.
 pub fn forget() -> Done {
-    let ours = format!("\"{}\"", exe().display());
-    if util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some_and(|line| line.eq_ignore_ascii_case(&ours)) {
-        set_autostart(false)?;
+    // Without the switch it is from before 1.5.2.
+    let ours = [at_sign_in(), format!("\"{}\"", exe().display())];
+    if util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some_and(|line| ours.iter().any(|o| line.eq_ignore_ascii_case(o))) {
+        util::reg_delete(HKEY_CURRENT_USER, RUN, APP);
+        util::reg_delete(HKEY_CURRENT_USER, APPROVED, APP);
     }
     claude_undo().map_err(wrong)?;
     // Both were only there to give the status line back.

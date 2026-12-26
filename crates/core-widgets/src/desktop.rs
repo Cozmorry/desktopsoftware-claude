@@ -21,6 +21,12 @@ use crate::{Support, WidgetError, options, support};
 
 /// Name of the startup entry, the same one the widgets' own settings use.
 const STARTUP_NAME: &str = "Smooth";
+/// Tells the program that Windows starts it: it leaves again if [`OFF_NOTE`]
+/// is there.
+const SIGN_IN: &str = "--signin";
+/// In the data folder while the user has the widgets turned off. The program
+/// removes it when it starts in place of the taskbar.
+const OFF_NOTE: &str = "turned-off.txt";
 /// The accent of Windows as it is installed.
 const DEFAULT_ACCENT: &str = "#0078d4";
 
@@ -183,6 +189,66 @@ impl Desktop {
         self.wait_for_start(&started)
     }
 
+    /// The user turns them on. In place of the taskbar they also come back at
+    /// the next sign-in, unless "Start with Windows" was switched off.
+    pub fn turn_on(&self, mode: Mode) -> Result<(), WidgetError> {
+        self.start(mode)?;
+        match mode {
+            Mode::Full => {
+                self.note_off(false)?;
+                self.come_back()
+            }
+            Mode::Trial => self.note_off(true),
+        }
+    }
+
+    /// The user turns them off, and they stay off after a restart.
+    pub fn turn_off(&self) -> Result<(), WidgetError> {
+        self.note_off(true)?;
+        self.stop()
+    }
+
+    fn note_off(&self, off: bool) -> Result<(), WidgetError> {
+        let note = self.data.join(OFF_NOTE);
+        let result = if off {
+            std::fs::create_dir_all(&self.data).and_then(|()| std::fs::write(&note, ""))
+        } else {
+            std::fs::remove_file(&note)
+        };
+        match result {
+            Err(error) if off || error.kind() != std::io::ErrorKind::NotFound => {
+                Err(desktop_error(format!(
+                    "couldn't remember whether the widgets are on: {error}"
+                )))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Has Windows start them at sign-in, unless the user said no to that.
+    fn come_back(&self) -> Result<(), WidgetError> {
+        match StartupManager::new().user_entry_enabled(STARTUP_NAME) {
+            Some(false) => Ok(()),
+            _ => self.set_start_with_windows(true),
+        }
+    }
+
+    /// At every start of the app: widgets that were turned on before they
+    /// could come back by themselves do so from now on. True when that is new.
+    pub fn keep_on(&self) -> Result<bool, WidgetError> {
+        let on = self
+            .running()
+            .is_some_and(|(pid, mode)| mode == Mode::Full && self.is_current(pid));
+        if !on
+            || StartupManager::new()
+                .user_entry_enabled(STARTUP_NAME)
+                .is_some()
+        {
+            return Ok(false);
+        }
+        self.come_back().map(|()| true)
+    }
+
     fn wait_for_start(&self, started: &UserProcess) -> Result<(), WidgetError> {
         let since = Instant::now();
         loop {
@@ -274,14 +340,17 @@ impl Desktop {
         Err(desktop_error("the widgets didn't take over the change"))
     }
 
-    /// Whether Windows starts them at sign-in. Turning it off keeps the entry
+    /// Whether Windows starts them at sign-in, if they were on. Turning it off keeps the entry
     /// and only marks it disabled, as Task Manager does.
     pub fn set_start_with_windows(&self, on: bool) -> Result<(), WidgetError> {
         let startup = StartupManager::new();
         let result = if on {
             self.check()?;
             startup
-                .add(STARTUP_NAME, &format!("\"{}\"", self.program.display()))
+                .add(
+                    STARTUP_NAME,
+                    &format!("\"{}\" {SIGN_IN}", self.program.display()),
+                )
                 .map(drop)
         } else if startup.user_entry_enabled(STARTUP_NAME).is_some() {
             startup.set_enabled(&format!("hkcu-run:{STARTUP_NAME}"), false)
@@ -523,6 +592,21 @@ mod tests {
         assert!(desktop.open_settings().is_err());
         assert!(desktop.stop().is_ok(), "nothing to stop");
         assert!(!desktop.bring_up_to_date().unwrap());
+        assert!(!desktop.keep_on().unwrap(), "nothing runs");
+        assert!(desktop.turn_on(Mode::Full).is_err());
+    }
+
+    #[test]
+    fn remembers_that_they_were_turned_off() {
+        let desktop = empty("off");
+        let note = desktop.data.join(OFF_NOTE);
+        assert!(!note.exists());
+        desktop.turn_off().unwrap();
+        assert!(note.exists(), "they stay off after a restart");
+        desktop.note_off(false).unwrap();
+        assert!(!note.exists());
+        desktop.note_off(false).unwrap();
+        std::fs::remove_dir_all(&desktop.data).unwrap();
     }
 
     #[test]

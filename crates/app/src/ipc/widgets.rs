@@ -104,6 +104,11 @@ pub fn take_over(app: &AppHandle) {
                 "Restarted the widgets in their new version",
                 desktop.bring_up_to_date(),
             ),
+            (
+                "widgets.autostart",
+                "The widgets are on, so they come back at sign-in",
+                desktop.keep_on(),
+            ),
         ] {
             match result {
                 Ok(false) => {}
@@ -159,12 +164,12 @@ pub async fn widgets_start(app: AppHandle, trial: bool) -> Result<Status, String
     } else {
         (
             "widgets.start",
-            "Started the widgets in place of the taskbar",
+            "Started the widgets in place of the taskbar; they come back at sign-in unless that is switched off",
             Mode::Full,
         )
     };
     change(app, operation, detail.to_owned(), move |desktop| {
-        desktop.start(mode)
+        desktop.turn_on(mode)
     })
     .await
 }
@@ -173,7 +178,7 @@ pub async fn widgets_start(app: AppHandle, trial: bool) -> Result<Status, String
 #[tauri::command]
 pub async fn widgets_stop(app: AppHandle) -> Result<Status, String> {
     let detail = "Stopped the widgets and restored the taskbar";
-    change(app, "widgets.stop", detail.to_owned(), Desktop::stop).await
+    change(app, "widgets.stop", detail.to_owned(), Desktop::turn_off).await
 }
 
 /// Changes settings. Running widgets show them at once.

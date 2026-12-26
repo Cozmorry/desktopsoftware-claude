@@ -44,6 +44,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The widgets come back after a restart or shutdown if they were on. Turned off,
+  they stay off. **Start with Windows** in Widgets switches this off.
 - Start opens above the apps now, wherever they are on the bar, and the bar stays
   in place. It used to grow out of the clock pill.
 - The apps are in the middle of the bar. Switch **Keep the apps in the middle** off

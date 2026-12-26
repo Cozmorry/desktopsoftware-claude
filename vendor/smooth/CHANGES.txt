@@ -35,6 +35,9 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
 - Shutting down and restarting follow the fast startup setting, have a second way
   to ask Windows, and say why when it refuses (util.rs, jobs.rs, acts.rs, app.rs,
   input.rs, render.rs).
+- It comes back at sign-in if it was on when the computer was turned off: --signin,
+  and a note when the user turns it off. Switching "Start with Windows" off marks the
+  entry instead of removing it (install.rs, main.rs, acts.rs, util.rs).
 - --session: a short-lived copy sleeps, restarts or shuts down where the running one
   may not, because a program with administrator rights started it (util.rs, main.rs).
 - The name of the program in Windows (build.rs).

@@ -108,7 +108,7 @@ function Controls({ status }: { status: WidgetStatus }) {
     <GlassCard>
       <div className="grid grid-cols-1 gap-x-10 lg:grid-cols-2">
         <Rows>
-          <Row title="Start with Windows" hint="The bar is there right after you sign in.">
+          <Row title="Start with Windows" hint="If the widgets are on when you shut down or restart, they come back after you sign in.">
             <Switch label="Start with Windows" checked={status.startWithWindows} disabled={!status.available || busy !== null} onChange={() => void setAutostart(!status.startWithWindows)} />
           </Row>
           <Row title="Taskbar missing?" hint="Ends the widgets and brings the Windows taskbar back. It normally returns by itself.">

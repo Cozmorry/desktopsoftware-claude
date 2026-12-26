@@ -51,7 +51,7 @@ saving. On a desktop PC all of that is left out, including the Power tile.
 | Glass behind the whole bar (Bar) | A sheet of glass under the islands across the screen, in the strip that maximised windows leave free. While a window on that screen is maximised (default), always or never. Not over full-screen programs; clicks go through it |
 | Keep the apps in the middle (Bar) | The app icons stay in the middle of the screen while the rest grows outwards, panels included. Only when one side has no room left does the row move. Off: the row is centred as a whole, as in the original |
 | All settings (sidebar) | A page with every setting of `config.toml` and a search (`allSettings.tsx`, `options.rs`). It works while the widgets are off. Which tray icons are pinned, connecting Claude Code and the place of each AI account need the widgets themselves; a button opens their own settings window |
-| Start with Windows | A Run entry named Smooth. Turning it off only marks the entry disabled, as Task Manager does |
+| Start with Windows | A Run entry named Smooth, set up when the widgets are turned on. It runs `--signin`, which starts them only if they were on when the PC was turned off: turning them off leaves `turned-off.txt` in their folder. Switching it off only marks the entry disabled, as Task Manager does, and turning the widgets on again leaves it off |
 
 ## Safety
 

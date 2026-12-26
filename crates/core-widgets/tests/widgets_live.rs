@@ -69,6 +69,34 @@ fn replaces_the_taskbar_and_gives_it_back() {
     desktop.set_start_with_windows(false).unwrap();
     assert!(!desktop.status().start_with_windows);
 
+    // On at shutdown, back at sign-in; turned off, they stay off.
+    let sign_in = || {
+        std::process::Command::new(&program)
+            .arg("--signin")
+            .spawn()
+            .unwrap()
+    };
+    let up = |wanted: bool| {
+        let since = std::time::Instant::now();
+        while desktop.status().running != wanted && since.elapsed().as_secs() < 15 {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        desktop.status().running == wanted
+    };
+    desktop.stop().unwrap();
+    let mut back = sign_in();
+    assert!(up(true), "they were on, so they come back");
+    assert!(sign_in().wait().unwrap().success(), "a second one leaves");
+    desktop.turn_off().unwrap();
+    back.wait().unwrap();
+    assert!(sign_in().wait().unwrap().success());
+    assert!(!desktop.status().running, "they were turned off");
+    desktop.turn_on(Mode::Full).unwrap();
+    assert!(desktop.status().running);
+    assert!(!desktop.status().start_with_windows, "the user said no");
+    desktop.set_start_with_windows(true).unwrap();
+    assert!(!desktop.keep_on().unwrap(), "already set up");
+
     // An update renames the running file and puts the new one in its place.
     std::fs::rename(&program, folder.join("utility-widgets.old.exe")).unwrap();
     std::fs::copy(&built, &program).unwrap();

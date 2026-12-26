@@ -139,6 +139,10 @@ fn explorer_gets_glass_and_is_put_back() {
         eprintln!("skipped: this test opens windows and replaces the taskbar, so only on CI");
         return;
     }
+    if core_system::os::windows_build().is_none_or(|build| build < 22000) {
+        eprintln!("skipped: the glass needs Windows 11");
+        return;
+    }
     report::failures();
     // Windows Server has the transparency effects off.
     let (themes, _) = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
