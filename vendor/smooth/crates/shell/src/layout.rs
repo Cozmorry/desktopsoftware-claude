@@ -187,6 +187,14 @@ mod tests {
         }
     }
     #[test]
+    fn start_can_open_at_the_left_in_the_middle_and_at_the_right() {
+        let (ctx, st) = screen(1920.0, 1080.0);
+        let at = |x: f32| popover(&st, ctx, rect(x, 0.0, 0.0, 0.0), (640.0, 615.0));
+        assert_eq!(at(0.0).x, MARGIN);
+        assert_eq!(at(ctx.w / 2.0).cx(), ctx.w / 2.0);
+        assert_eq!(at(ctx.w).right(), ctx.w - MARGIN);
+    }
+    #[test]
     fn a_full_bar_gives_up_widgets_before_apps() {
         let sh = shared();
         let mut st = screen(0.0, 0.0).1;

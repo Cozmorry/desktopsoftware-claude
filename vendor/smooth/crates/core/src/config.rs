@@ -22,6 +22,10 @@ choice!(
     AppsOn { Everywhere, MainAndOwn, Own }
 );
 choice!(
+    /// Utility: where Start opens: above its button, out of the pill, or at a place of the screen.
+    StartAt { Apps, Pill, Left, Middle, Right }
+);
+choice!(
     /// When the bar leaves by itself.
     Hide { Never, Covered, Always }
 );
@@ -164,6 +168,10 @@ pub struct Look {
     pub speed: MotionSpeed,
     pub marquee: bool,
     pub album_colour: bool,
+    /// Utility: glass behind the windows of File Explorer. Windows 11 only.
+    pub explorer: bool,
+    /// Utility: and new ones come up with a spring.
+    pub explorer_motion: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -176,6 +184,7 @@ pub struct Bar {
     pub apps_on: AppsOn,
     /// Open panels beside the bar without moving its islands.
     pub floating_panels: bool,
+    pub start_at: StartAt,
     pub hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
@@ -316,6 +325,8 @@ impl Default for Look {
             speed: MotionSpeed::Normal,
             marquee: true,
             album_colour: true,
+            explorer: false,
+            explorer_motion: true,
         }
     }
 }
@@ -328,6 +339,7 @@ impl Default for Bar {
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
+            start_at: StartAt::Apps,
             hide: Hide::Never,
             reserve_space: true,
             icon_size: 26.0,

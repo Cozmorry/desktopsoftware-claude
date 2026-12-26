@@ -15,4 +15,11 @@ Changes to Smooth 0.5.0 for Windows All-in-One Utility
   tile takes the whole row (views/quick.rs).
 - --render: "desktop" paints a computer without a battery, and "layers" also
   has the network and screen time islands (render.rs).
+- Glass behind the windows of File Explorer, off by default: a window of its own
+  behind each of them, and a Windows style that lets it show through. --restore,
+  the guard and the next start put them back (explorer.rs, pane.rs, sheets.rs,
+  win.rs, app.rs, guard.rs, main.rs, config.rs, views/settings.rs, pl.txt).
+- New windows of File Explorer with that glass come up with a spring.
+- Start opens above its button, or at a chosen place; growing out of the pill is
+  a choice now (config.rs, overlay.rs, app.rs, acts.rs, views/settings.rs).
 - The name of the program in Windows (build.rs).

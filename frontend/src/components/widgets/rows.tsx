@@ -35,7 +35,7 @@ export function SwitchRow({ options, name, title, hint, icon }: { options: Widge
   );
 }
 
-export function ChoiceRow<K extends 'theme' | 'glass' | 'motion' | 'size' | 'edge' | 'hide'>({
+export function ChoiceRow<K extends 'theme' | 'glass' | 'motion' | 'size' | 'edge' | 'startAt' | 'hide'>({
   options, name, title, hint, choices,
 }: {
   options: WidgetOptions;

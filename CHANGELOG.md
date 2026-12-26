@@ -4,6 +4,24 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Glass for File Explorer** in Widgets > Look: its windows get the same blurred
+  glass background as the widgets. Nothing is loaded into Explorer, and it is
+  back to normal when you turn this or the widgets off. Windows 11 only, and off
+  until you switch it on.
+- New File Explorer windows with glass fade in and spring up like the panels of
+  the bar. It can be switched off on its own.
+- **Start opens** in Widgets > Bar and in All settings > Bar: above the apps, out
+  of the clock pill, or at the left, middle or right of the screen.
+
+### Changed
+
+- Start opens above the apps now, wherever they are on the bar, and the bar stays
+  in place. It used to grow out of the clock pill.
+
 ## [1.5.1] - 2026-12-27
 
 ### Added

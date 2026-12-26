@@ -13,7 +13,7 @@ const base: WidgetStatus = {
   support: 'full', windowsBuild: 26100, hasBattery: false, available: true, smoothVersion: '0.5.0',
   running: false, trial: false, taskbarHidden: false, startWithWindows: false, optionsError: null,
   options: {
-    theme: 'dark', glass: 'live', accent: '', motion: 'springy', size: 'normal', edge: 'bottom', hide: 'never', iconSize: 26,
+    theme: 'dark', glass: 'live', accent: '', explorerGlass: false, explorerMotion: true, motion: 'springy', size: 'normal', edge: 'bottom', startAt: 'apps', hide: 'never', iconSize: 26,
     allScreens: true, floatingPanels: false, magnify: true, islands: ['cpu', 'status', 'pill', 'apps'],
     music: true, timer: true, stash: true, todo: true, notifications: true, calendar: true,
     replaceTaskbar: true, winKey: true, altTab: true, clipboardKey: true, clipboardHistory: true,

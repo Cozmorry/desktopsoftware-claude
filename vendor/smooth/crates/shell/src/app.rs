@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, StartAt, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
@@ -39,6 +39,8 @@ pub enum Tick {
     Minute,
     Second,
     Stats,
+    /// Utility: is the glass behind Explorer's windows still in its place?
+    Sheets,
     /// Something the pill shows has run out.
     Pill,
     Windows,
@@ -313,6 +315,10 @@ impl App {
         };
         a.tidy();
         a.look();
+        if !run.trial {
+            // What a copy that ended badly left behind. The glass comes back below if it is wanted.
+            os::explorer::restore();
+        }
         a.windows();
         a.build()?;
         a.take_over();
@@ -651,6 +657,7 @@ impl App {
             Tick::Clean => crate::update::clean(),
             Tick::Save => self.save(),
             Tick::Restyle => self.restyle(),
+            Tick::Sheets => self.sheets(false),
             Tick::Display => self.rebuild(),
             Tick::Trim => {
                 if self.shown.panel.is_none() {
@@ -1109,7 +1116,20 @@ impl App {
     fn wallpaper_glass(&self) -> bool {
         self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
     }
+    /// Utility: glass behind the windows of File Explorer.
+    fn sheets(&mut self, restyle: bool) {
+        let look = &self.st.cfg.look;
+        let on = look.explorer && !self.solid() && util::win11();
+        let (dark, from_below) = (self.st.pal.dark, self.st.cfg.bar.edge == Edge::Bottom);
+        let spring = self.motion.panel().filter(|_| look.explorer_motion);
+        let look = crate::sheets::Look { cover: os::explorer::cover(look.tint), dark, spring, from_below };
+        // Most changes are heard of. This is for the others, and costs nothing while no such window is open.
+        if crate::sheets::sync(&self.gfx, on.then_some(look), restyle) {
+            self.later(Tick::Sheets, 1500);
+        }
+    }
     pub fn restyle(&mut self) {
+        self.sheets(true);
         let solid = self.solid();
         let use_wall = self.wallpaper_glass();
         for s in &mut self.screens {
@@ -1300,6 +1320,7 @@ impl App {
         }
         st.attention.retain(|h| owner.contains_key(h));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
+        self.sheets(false);
         self.activated();
         if let Some(p) = &self.passing {
             if let Some(h) = self.st.wins.iter().find(|w| !w.minimized && !p.known.contains(&w.hwnd)).map(|w| w.hwnd) {
@@ -1480,13 +1501,23 @@ impl App {
         let island = match &what {
             What::Widget(i) => *i,
             What::Weather | What::Quick(_) => Island::Status,
-            What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
+            What::Start if crate::overlay::floats(&self.st, &what) => Island::Apps,
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,
         };
-        let from = from.or_else(|| {
+        // Utility: Start may have a place of its own.
+        let set = self.screen(monitor).filter(|_| what == What::Start).and_then(|s| {
+            let x = match self.st.cfg.bar.start_at {
+                StartAt::Apps | StartAt::Pill => return None,
+                StartAt::Left => 0.0,
+                StartAt::Middle => s.ctx.w / 2.0,
+                StartAt::Right => s.ctx.w,
+            };
+            Some(rect(x, 0.0, 0.0, 0.0))
+        });
+        let from = set.or(from).or_else(|| {
             let s = self.screen(monitor)?;
-            if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
+            if !crate::overlay::floats(&self.st, &what) {
                 return s.island(island).or_else(|| s.island(Island::Pill));
             }
             // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
@@ -2032,6 +2063,7 @@ impl App {
         keys::stop();
         tray::stop();
         self.screens.clear();
+        crate::sheets::clear();
         if !self.run.trial {
             taskbar::give_back(Duration::from_secs(2));
         }

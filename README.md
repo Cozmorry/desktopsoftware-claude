@@ -85,7 +85,8 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
   them off.
 - They are made from the open-source program
   [Smooth](https://github.com/fursonek/smooth) (GPL-3.0), whose source is in
-  [`vendor/smooth`](vendor/smooth). Made for Windows 11, limited on Windows 10.
+  [`vendor/smooth`](vendor/smooth). File Explorer can have the same glass
+  background. Made for Windows 11, limited on Windows 10.
   See [docs/widgets.md](docs/widgets.md).
 
 <p align="center">

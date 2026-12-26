@@ -73,6 +73,11 @@ function Controls({ options }: { options: WidgetOptions }) {
         <Rows>
           <ChoiceRow options={options} name="edge" title="Place on the screen" choices={[{ value: 'bottom', label: 'Bottom' }, { value: 'top', label: 'Top' }]} />
           <ChoiceRow
+            options={options} name="startAt" title="Start opens"
+            hint={{ apps: 'Above the app icons.', pill: 'Out of the clock pill, wherever that is on the bar.', left: 'At the left of the screen.', middle: 'In the middle of the screen.', right: 'At the right of the screen.' }[options.startAt]}
+            choices={[{ value: 'apps', label: 'Apps' }, { value: 'pill', label: 'Pill' }, { value: 'left', label: 'Left' }, { value: 'middle', label: 'Middle' }, { value: 'right', label: 'Right' }]}
+          />
+          <ChoiceRow
             options={options} name="hide" title="Hide by itself" hint="Touch the edge of the screen to bring it back."
             choices={[{ value: 'never', label: 'Never' }, { value: 'covered', label: 'When covered' }, { value: 'always', label: 'Always' }]}
           />

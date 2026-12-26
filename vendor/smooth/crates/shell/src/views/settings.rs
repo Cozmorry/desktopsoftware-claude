@@ -212,6 +212,12 @@ fn rows(l: &mut List, p: Page) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                 l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
             }
+            if smooth_platform::util::win11() {
+                l.toggle(tr("Glass for File Explorer"), tr("Its windows let a little of what is behind them through"), cfg.look.explorer, |c| c.look.explorer ^= true);
+                if cfg.look.explorer {
+                    l.toggle(tr("File Explorer opens with a spring"), "", cfg.look.explorer_motion, |c| c.look.explorer_motion ^= true);
+                }
+            }
             accent(l);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
             l.section(tr("Motion"));
@@ -234,6 +240,11 @@ fn rows(l: &mut List, p: Page) {
                     picks!(cfg.bar.apps_on, bar.apps_on; tr("All") => AppsOn::Everywhere, tr("All on main") => AppsOn::MainAndOwn, tr("Only its own") => AppsOn::Own),
                 );
             }
+            l.pick(
+                tr("Start opens"),
+                tr("Above the apps, out of the pill, or at a place on the screen"),
+                picks!(cfg.bar.start_at, bar.start_at; tr("Apps") => StartAt::Apps, tr("Pill") => StartAt::Pill, tr("Left") => StartAt::Left, tr("Middle") => StartAt::Middle, tr("Right") => StartAt::Right),
+            );
             l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
             l.pick(
                 tr("Hide by itself"),

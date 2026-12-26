@@ -17,7 +17,7 @@ const status: WidgetStatus = {
   taskbarHidden: false,
   startWithWindows: false,
   options: {
-    theme: 'auto', glass: 'live', accent: '', motion: 'springy', size: 'normal', edge: 'bottom', hide: 'never', iconSize: 26,
+    theme: 'auto', glass: 'live', accent: '', explorerGlass: false, explorerMotion: true, motion: 'springy', size: 'normal', edge: 'bottom', startAt: 'apps', hide: 'never', iconSize: 26,
     allScreens: true, floatingPanels: false, magnify: true, islands: ['disk', 'memory', 'cpu', 'status', 'pill', 'apps', 'ai'],
     music: true, timer: true, stash: true, todo: true, notifications: true, calendar: true,
     replaceTaskbar: true, winKey: true, altTab: true, clipboardKey: true, clipboardHistory: true,

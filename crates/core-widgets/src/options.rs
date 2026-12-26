@@ -56,6 +56,14 @@ const FIELDS: &[Field] = &[
         Kind::Choice(&["live", "wallpaper", "solid"]),
     ),
     field("accent", "look", "accent", Kind::Accent),
+    // Ours; the original Smooth ignores it.
+    field("explorerGlass", "look", "explorer", Kind::Switch(false)),
+    field(
+        "explorerMotion",
+        "look",
+        "explorer_motion",
+        Kind::Switch(true),
+    ),
     field(
         "motion",
         "look",
@@ -69,6 +77,13 @@ const FIELDS: &[Field] = &[
         Kind::Choice(&["normal", "small", "large", "larger"]),
     ),
     field("edge", "bar", "edge", Kind::Choice(&["bottom", "top"])),
+    // Ours, too.
+    field(
+        "startAt",
+        "bar",
+        "start_at",
+        Kind::Choice(&["apps", "pill", "left", "middle", "right"]),
+    ),
     field(
         "hide",
         "bar",

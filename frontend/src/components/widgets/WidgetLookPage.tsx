@@ -1,10 +1,11 @@
-import { Check, Image, Monitor } from 'lucide-react';
+import { Check, FolderOpen, Image, Monitor } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { cn } from '../../lib/cn';
 import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions } from '../../types/widgets';
 import { GlassCard } from '../ui/GlassCard';
-import { ChoiceRow, Row, Rows } from './rows';
+import { Switch } from '../ui/Switch';
+import { ChoiceRow, Row, Rows, SwitchRow } from './rows';
 import { WidgetSettings } from './WidgetsFrame';
 
 const SWATCHES = { midnight: 'Green', cyan: 'Cyan', blue: 'Blue', violet: 'Violet', ember: 'Red', amber: 'Amber', lime: 'Lime' };
@@ -65,6 +66,31 @@ function AccentPicker({ value }: { value: string }) {
   );
 }
 
+/** Why File Explorer can't have glass now, or what it does. */
+function explorerHint(options: WidgetOptions, windows10: boolean, running: boolean): string {
+  if (windows10) return 'Needs Windows 11.';
+  if (options.glass === 'solid') return 'Choose Live or Wallpaper above to use it.';
+  const what = 'Its windows get the same blurred glass as the widgets. File Explorer itself is not changed, and it is back to normal when you turn this or the widgets off.';
+  return running ? what : `${what} It shows while the widgets are on.`;
+}
+
+function ExplorerGlass({ options }: { options: WidgetOptions }) {
+  const set = useWidgetsStore((s) => s.set);
+  const running = useWidgetsStore((s) => s.status?.running ?? false);
+  const windows10 = useWidgetsStore((s) => s.status?.support === 'windows10');
+  const possible = !windows10 && options.glass !== 'solid';
+  return (
+    <GlassCard title="File Explorer">
+      <Rows>
+        <Row icon={FolderOpen} title="Glass background" hint={explorerHint(options, windows10, running)}>
+          <Switch label="Glass background for File Explorer" checked={options.explorerGlass && possible} disabled={!possible} onChange={() => set('explorerGlass', !options.explorerGlass)} />
+        </Row>
+        {options.explorerGlass && possible && <SwitchRow options={options} name="explorerMotion" title="Springy opening" hint="New windows fade in and spring up like the panels of the bar." />}
+      </Rows>
+    </GlassCard>
+  );
+}
+
 function Controls({ options }: { options: WidgetOptions }) {
   const battery = useWidgetsStore((s) => s.status?.hasBattery ?? false);
   return (
@@ -87,6 +113,7 @@ function Controls({ options }: { options: WidgetOptions }) {
           />
         </Rows>
       </GlassCard>
+      <ExplorerGlass options={options} />
       <GlassCard title="Size and movement">
         <Rows>
           <ChoiceRow

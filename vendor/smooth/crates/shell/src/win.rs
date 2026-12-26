@@ -279,6 +279,32 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
         Ok((id(show), id(input)))
     }
 }
+/// Utility: a window for the glass behind one of another program. Clicks go through it.
+pub fn behind() -> Result<isize> {
+    use windows::Win32::Graphics::Dwm::*;
+    unsafe {
+        let hi = GetModuleHandleW(None)?;
+        let style = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED;
+        let h = CreateWindowExW(style, CLASS, w!(""), WS_POPUP, 0, 0, 1, 1, None, None, Some(hi.into()), None)?;
+        let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
+        let (on, none) = (BOOL(1), DWMWA_COLOR_NONE);
+        let _ = DwmSetWindowAttribute(h, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4);
+        let _ = DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED, &on as *const _ as _, 4);
+        let _ = DwmSetWindowAttribute(h, DWMWA_BORDER_COLOR, &none as *const _ as _, 4);
+        Ok(id(h))
+    }
+}
+/// Show it right behind that window. `corners`: they may have changed.
+pub fn lay_behind(h: isize, front: isize, p: smooth_platform::explorer::Place, corners: bool) {
+    use windows::Win32::Graphics::Dwm::*;
+    unsafe {
+        if corners {
+            let c = if p.square { DWMWCP_DONOTROUND } else { DWMWCP_ROUND };
+            let _ = DwmSetWindowAttribute(hwnd(h), DWMWA_WINDOW_CORNER_PREFERENCE, &c as *const _ as _, 4);
+        }
+        let _ = SetWindowPos(hwnd(h), Some(hwnd(front)), p.x, p.y, p.w, p.h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER);
+    }
+}
 /// Let the window take clicks in these rounded boxes (`left, top, right, bottom, radius`) only.
 pub fn region(input: isize, boxes: &[(i32, i32, i32, i32, i32)]) {
     unsafe {
