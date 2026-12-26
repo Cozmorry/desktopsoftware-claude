@@ -11,6 +11,7 @@ import { version as appVersion } from '../../../package.json';
 import { Button } from '../ui/Button';
 import { Switch } from '../common/Switch';
 import { SegmentedControl } from '../ui/SegmentedControl';
+import { Credits } from './Credits';
 
 const THEMES: { id: ThemeName; label: string }[] = [
   { id: 'midnight', label: 'Neon mint' },
@@ -374,6 +375,10 @@ export function SettingsPage() {
             }
           />
         </Row>
+      </Section>
+
+      <Section title="Credits" hint="The people whose open source work is part of this app.">
+        <Credits />
       </Section>
     </div>
   );

@@ -6,8 +6,16 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Credits** in Settings: thanks to fursonek for
+  [Smooth](https://github.com/fursonek/smooth), which the widgets are made of, to
+  Raphire for Win11Debloat and to phenomenal911 for the original idea.
+
 ### Fixed
 
+- **Vendor drivers** in Driver Booster opens the vendor's page in your browser.
+  In the installed app the button did nothing.
 - The preview of the widgets has the same accent colour as the widgets on the
   desktop. It was too dark with some wallpapers.
 

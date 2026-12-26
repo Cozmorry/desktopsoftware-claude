@@ -1,6 +1,6 @@
 import { ExternalLink, Laptop, Monitor, Play, Power, Settings2, Undo2 } from 'lucide-react';
 import { useState } from 'react';
-import { invoke } from '../../lib/bridge';
+import { openLink } from '../../lib/links';
 import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions, WidgetStatus } from '../../types/widgets';
 import { Button } from '../ui/Button';
@@ -121,9 +121,12 @@ function Controls({ status }: { status: WidgetStatus }) {
             title={`This ${status.hasBattery ? 'laptop' : 'desktop PC'} has ${windows}${status.windowsBuild ? `, build ${status.windowsBuild}` : ''}`}
             hint={status.hasBattery ? 'The widgets show its battery and power saving.' : 'It has no battery, so the widgets leave battery and power saving out.'}
           />
-          <Row title={`Made with Smooth ${status.smoothVersion}`} hint="Open source by its own authors under the GPL-3.0. Its source comes with this app’s.">
-            <Button size="sm" variant="ghost" icon={ExternalLink} onClick={() => void invoke('file_open', { path: SOURCE }).catch(() => {})}>
-              Source
+          <Row title={`Made with Smooth ${status.smoothVersion} by fursonek`} hint="Thank you, fursonek, for making it open source (GPL-3.0). The source used here comes with this app’s.">
+            <Button size="sm" variant="ghost" icon={ExternalLink} onClick={() => openLink('https://github.com/fursonek/smooth')}>
+              Smooth on GitHub
+            </Button>
+            <Button size="sm" variant="ghost" icon={ExternalLink} onClick={() => openLink(SOURCE)}>
+              Source used here
             </Button>
           </Row>
         </Rows>

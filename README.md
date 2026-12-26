@@ -216,7 +216,16 @@ reporting security issues privately.
 
 ## Credits and license
 
-Original creator: [phenomenal911](https://github.com/phenomenal911).
+**Thank you, [fursonek](https://github.com/fursonek)**, for making the source of
+[Smooth](https://github.com/fursonek/smooth) public. The widgets and their smooth
+motion are that work.
+
+| Part | By | License |
+| --- | --- | --- |
+| Widgets: [Smooth](https://github.com/fursonek/smooth) | [fursonek](https://github.com/fursonek) | GPL-3.0 |
+| Debloat list: [Win11Debloat](https://github.com/Raphire/Win11Debloat) | [Raphire](https://github.com/Raphire) | MIT |
+| Original idea | [phenomenal911](https://github.com/phenomenal911) | |
+
 Maintained by [rafatahmed210907](https://github.com/rafatahmed210907) and
 contributors.
 

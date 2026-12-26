@@ -79,6 +79,12 @@ mode) over a native Mica/Acrylic window backdrop, laid out in bento grids.
 - Anything requiring elevation is marked and fails with a readable error.
 - Every privileged action is written to the audit log.
 
+## Credits
+
+Every GitHub project whose code, data or design is used gets credit with a link
+and a thank-you: an entry in `frontend/src/lib/credits.ts` (shown in Settings),
+in the README's credits table and in `THIRD_PARTY_NOTICES.md` with its license.
+
 ## Verification before finishing
 
 `cargo fmt --check`, `cargo clippy --workspace --all-targets`, `cargo test

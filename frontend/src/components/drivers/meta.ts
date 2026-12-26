@@ -76,7 +76,7 @@ export function vendorOf(device: Pick<DeviceDriver, 'name' | 'manufacturer' | 'p
 }
 
 /** Vendor driver pages for GPUs, where vendors often ship newer drivers than Windows Update. */
-export function vendorDriverUrl(name: string, manufacturer: string): string | null {
+export function vendorDriverUrl(name: string, manufacturer: string): `https://${string}` | null {
   const vendor = vendorOf({ name, manufacturer, provider: '' });
   if (vendor === 'NVIDIA') return 'https://www.nvidia.com/en-us/drivers/';
   if (vendor === 'AMD') return 'https://www.amd.com/en/support/download/drivers.html';

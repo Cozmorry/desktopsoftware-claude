@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useState } from 'react';
 import { cn } from '../../lib/cn';
 import { formatBytes } from '../../lib/format';
+import { openLink } from '../../lib/links';
 import { springSoft } from '../../lib/motion';
 import type { ScanItem } from '../../types/drivers';
 import { Button } from '../ui/Button';
@@ -129,9 +130,9 @@ export function DriverRow({
                   </Button>
                 )}
                 {vendor && (
-                  <a href={vendor} target="_blank" rel="noreferrer" className="btn btn-ghost btn-sm">
-                    <ExternalLink size={13} aria-hidden /> Vendor drivers
-                  </a>
+                  <Button size="sm" variant="ghost" icon={ExternalLink} onClick={() => openLink(vendor)}>
+                    Vendor drivers
+                  </Button>
                 )}
               </div>
             </div>
