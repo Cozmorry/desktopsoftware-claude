@@ -136,7 +136,7 @@ or [GitHub Releases](https://github.com/rafatahmed210907/desktopsoftware-claude/
 | Remove it | Settings > Apps > Installed apps | Delete the folder |
 
 Requirements: Windows 10 or 11 (64-bit) with the WebView2 runtime, which is
-part of Windows 11 and current Windows 10. The installer is about 6 MB.
+part of Windows 11 and current Windows 10. The installer is about 5 MB.
 
 To check a download, compare its hash with `SHA256SUMS` on the release page:
 
