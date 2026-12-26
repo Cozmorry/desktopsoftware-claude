@@ -4,7 +4,7 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.4.0] - 2026-12-26
 
 ### Added
 
@@ -18,8 +18,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
   and keys with a live preview of the real widgets on your own wallpaper.
 - The widgets show battery and power saving on laptops and leave the battery
   out on desktop PCs.
-- The Windows taskbar always comes back when you turn them off, and there is a
-  button for it in case it doesn't. Made for Windows 11; limited on Windows 10.
+- The Windows taskbar comes back when you turn them off, also after a crash,
+  and a button brings it back by hand. Made for Windows 11; limited on
+  Windows 10.
 
 ## [1.3.4] - 2026-12-23
 
