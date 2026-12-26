@@ -2,8 +2,8 @@ vendor/smooth
 =============
 
 The source of the widgets: Smooth, a desktop shell by its own authors
-(https://github.com/fursonek/smooth), version 0.5.0, commit
-42bcc18a8b64c7e0c5b82c5d0191aff53a04daea.
+(https://github.com/fursonek/smooth), version 0.6.0, commit
+f8599a83c7216d11eca02cb884f4af203839281f.
 
 It is a separate program under the GNU GPL, version 3 (LICENSE), and is built
 on its own, with its own Cargo.toml and Cargo.lock. The app starts it and talks

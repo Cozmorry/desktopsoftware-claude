@@ -100,7 +100,7 @@ fn explorer_gets_glass_and_is_put_back() {
     std::fs::copy(built, &program).expect("build vendor/smooth first");
     let desktop = Desktop::new(program).unwrap();
     let glass = |on: bool| {
-        let patch = json!({ "explorerGlass": on, "glass": "live" });
+        let patch = json!({ "glassApps": if on { json!(["explorer"]) } else { json!([]) }, "glass": "live" });
         desktop.configure(patch.as_object().unwrap()).unwrap();
     };
 

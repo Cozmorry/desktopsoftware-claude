@@ -7,10 +7,10 @@ export interface WidgetOptions {
   glass: 'live' | 'wallpaper' | 'solid';
   /** `#rrggbb`, `windows`, or empty for the colours of the wallpaper. */
   accent: string;
-  /** Glass behind the windows of File Explorer. Windows 11 only. */
-  explorerGlass: boolean;
-  /** New File Explorer windows come up with a spring. Only with the glass. */
-  explorerMotion: boolean;
+  /** Programs whose windows have glass behind them (GLASS_APPS). Windows 11 only. */
+  glassApps: string[];
+  /** New windows with glass come up with a spring. */
+  glassMotion: boolean;
   motion: 'springy' | 'calm';
   size: 'small' | 'normal' | 'large' | 'larger';
   edge: 'bottom' | 'top';

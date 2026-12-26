@@ -42,7 +42,7 @@ SOFTWARE.
 
 ## Smooth
 
-- Source: https://github.com/fursonek/smooth, version 0.5.0
+- Source: https://github.com/fursonek/smooth, version 0.6.0
 - By fursonek (https://github.com/fursonek) and Smooth contributors. Thank you
   for making the source public.
 - License: GPL-3.0-only (its `motion`, `shapes` and `compose` crates: MIT or

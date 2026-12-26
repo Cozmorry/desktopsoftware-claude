@@ -8,7 +8,7 @@ window switcher in place of the Windows ones.
 
 The widgets are a program of their own, `utility-widgets.exe`, which comes with
 the app. It is built from the source in `vendor/smooth`:
-[Smooth](https://github.com/fursonek/smooth) 0.5.0, an open-source desktop shell
+[Smooth](https://github.com/fursonek/smooth) 0.6.0, an open-source desktop shell
 by [fursonek](https://github.com/fursonek), with a few changes (`vendor/smooth/CHANGES.txt`).
 
 Smooth is licensed under the GPL-3.0, this app under the Apache License 2.0.
@@ -45,8 +45,8 @@ saving. On a desktop PC all of that is left out, including the Power tile.
 | Turn on | After asking once, runs it in place of the taskbar. It takes the Windows key, Alt+Tab, Win+A, Win+B and Win+V |
 | Turn off, Bring it back | `--quit`. If the taskbar is still hidden a few seconds later, `--restore` |
 | Look, Bar, Home panel, Keys & privacy | Change only the chosen value in `%LOCALAPPDATA%\Smooth\config.toml`, then `--reload`: running widgets show it at once. The file as it was before the first change is kept as `config.before-utility.toml` |
-| Glass background (Look, File Explorer) | Puts a window with live blur behind every File Explorer window and makes that window slightly see-through, as much as Tint in All settings says. Windows 11 only; off by default |
-| Springy opening (Look, File Explorer) | Moves a new window up to its place with the spring of the panels while it fades in. Lets go as soon as you or Explorer move the window. Closing is not animated: Windows removes the window first |
+| Windows with glass (Look) | File Explorer, Settings, Notepad, Calculator, Terminal and every other app, each with its own switch. Puts a window with live blur behind each of their windows and makes that window slightly see-through, as much as Tint in All settings says. Never games, anything full screen or a program that runs as administrator. Windows 11 only; off by default |
+| Springy opening (Look) | Moves a new window up to its place with the spring of the panels while it fades in. Lets go as soon as you or the program move the window. Closing is not animated: Windows removes the window first |
 | Start opens (Bar) | Above the apps, out of the clock pill (as in the original), or at the left, middle or right |
 | All settings (sidebar) | Opens the complete settings window of the running widgets |
 | Start with Windows | A Run entry named Smooth. Turning it off only marks the entry disabled, as Task Manager does |
@@ -56,7 +56,7 @@ saving. On a desktop PC all of that is left out, including the Power tile.
 - **The taskbar comes back.** The program notes the taskbar's state before it
   hides it, and a second small process restores it when the first one ends or
   crashes. The app checks after every stop and has its own button for it.
-- **File Explorer stays as it is.** Nothing is loaded into Explorer. Its windows
+- **Other programs stay as they are.** Nothing is loaded into them. Their windows
   get a standard Windows style from outside and a mark, by which the program, the
   second process or the next start puts them back. A window that another program
   already made transparent, or that does not respond, is left alone.

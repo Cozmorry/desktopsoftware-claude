@@ -2,20 +2,27 @@ import {
   AppWindow,
   Bell,
   Bot,
+  Calculator,
   CalendarDays,
   CloudSun,
   Cpu,
+  FolderOpen,
   GitBranch,
   HardDrive,
   Image,
   Inbox,
+  LayoutGrid,
   ListTodo,
   MemoryStick,
+  Monitor,
   Music,
   Network,
+  NotebookPen,
   Pin,
   RectangleEllipsis,
+  Settings,
   Smartphone,
+  SquareTerminal,
   Timer,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -44,6 +51,17 @@ export const ISLANDS: IslandInfo[] = [
   { id: 'screen-time', label: 'Screen time', hint: 'Time spent in apps today', icon: Smartphone },
   { id: 'wallpaper', label: 'Wallpaper', hint: 'Change it from the bar', icon: Image },
   { id: 'tray', label: 'Tray icons', hint: 'Background apps you pin in quick settings', icon: Pin },
+  { id: 'show-desktop', label: 'Show desktop', hint: 'Hides all windows and brings them back', icon: Monitor },
+];
+
+/** Programs whose windows can have the glass of the widgets behind them. */
+export const GLASS_APPS: { id: string; label: string; hint?: string; icon: LucideIcon }[] = [
+  { id: 'explorer', label: 'File Explorer', hint: 'With its dialogs, such as Properties and Run', icon: FolderOpen },
+  { id: 'settings', label: 'Windows Settings', icon: Settings },
+  { id: 'notepad', label: 'Notepad', icon: NotebookPen },
+  { id: 'calculator', label: 'Calculator', icon: Calculator },
+  { id: 'terminal', label: 'Terminal', hint: 'And other console windows', icon: SquareTerminal },
+  { id: 'others', label: 'Every other app', hint: 'Such as Discord or your browser. Pictures and videos let the background through as well, unless they are full screen', icon: LayoutGrid },
 ];
 
 export type PanelKey = 'music' | 'timer' | 'stash' | 'todo' | 'notifications' | 'calendar';
@@ -80,9 +98,10 @@ export function islandInfo(id: string): IslandInfo {
   return ISLANDS.find((island) => island.id === id) ?? { id, label: id, hint: 'Added by a newer version', icon: RectangleEllipsis };
 }
 
-/** Puts an island on the bar next to the others, or takes it off. */
+/** Puts an island on the bar next to the others, or takes it off. The desktop button has its place in the corner. */
 export function toggleIsland(order: string[], id: string): string[] {
-  return order.includes(id) ? order.filter((item) => item !== id) : [id, ...order];
+  if (order.includes(id)) return order.filter((item) => item !== id);
+  return id === 'show-desktop' ? [...order, id] : [id, ...order];
 }
 
 /** Moves the item at `index` by `step` places, staying inside the list. */

@@ -18,7 +18,7 @@ use serde::Serialize;
 /// File name of the widgets program, in the folder of the app.
 pub const PROGRAM: &str = "utility-widgets.exe";
 /// Version of Smooth it is made from.
-pub const SMOOTH_VERSION: &str = "0.5.0";
+pub const SMOOTH_VERSION: &str = "0.6.0";
 
 #[derive(Debug, thiserror::Error)]
 pub enum WidgetError {

@@ -6,7 +6,7 @@ import { vividColour } from './useWallpaper';
 
 vi.mock('../../lib/bridge', () => ({ invoke: vi.fn() }));
 
-// The places Smooth 0.5.0 reports for its home panel.
+// The places Smooth reports for its home panel.
 const layers = {
   home: {
     file: '1.png', at: [0, 0, 456, 796], radius: 28, sprites: [],

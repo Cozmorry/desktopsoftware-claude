@@ -1,8 +1,10 @@
-//! Utility: makes the windows of File Explorer let through a little of the glass that is laid behind them.
+//! Utility: makes windows of other programs let through a little of the glass that is laid behind them.
 //!
-//! Nothing is loaded into Explorer. Its windows only get a Windows style from outside, and a mark, so that whoever
-//! comes later knows which ones to put back: this program, its guard, or its next start.
+//! Nothing is loaded into those programs. Their windows only get a Windows style from outside, and a mark, so that
+//! whoever comes later knows which ones to put back: this program, its guard, or its next start.
 use crate::util::{hwnd, id};
+use crate::wins;
+use smooth_core::config::GlassApp;
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -14,17 +16,65 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 const MARK: PCWSTR = w!("UtilityGlass");
 
-/// All open windows with folders in them.
-pub fn windows() -> Vec<isize> {
-    let mut out = vec![];
-    let mut after = None;
+/// Which windows are to have glass.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Which {
+    pub apps: Vec<GlassApp>,
+    /// Programs that are games, though Windows does not know it.
+    pub games: Vec<String>,
+}
+
+/// All windows on the desktop, front to back.
+fn all() -> Vec<HWND> {
+    unsafe extern "system" fn add(h: HWND, l: LPARAM) -> BOOL {
+        unsafe { (*(l.0 as *mut Vec<HWND>)).push(h) };
+        true.into()
+    }
+    let mut out: Vec<HWND> = Vec::with_capacity(256);
     unsafe {
-        while let Ok(h) = FindWindowExW(None, after, w!("CabinetWClass"), None) {
-            out.push(id(h));
-            after = Some(h);
-        }
+        let _ = EnumWindows(Some(add), LPARAM(&mut out as *mut _ as isize));
     }
     out
+}
+
+fn app(class: &str, exe: &str) -> Option<GlassApp> {
+    let file = exe.rsplit('\\').next().unwrap_or_default();
+    Some(match (class, file) {
+        // Folders, their properties, questions and progress. The rest of Explorer is the desktop and the taskbar.
+        ("CabinetWClass", _) | ("OperationStatusWindow" | "#32770", "explorer.exe") => GlassApp::Explorer,
+        (_, "explorer.exe") => return None,
+        ("CASCADIA_HOSTING_WINDOW_CLASS" | "ConsoleWindowClass", _) => GlassApp::Terminal,
+        (_, "systemsettings.exe") => GlassApp::Settings,
+        (_, "notepad.exe") => GlassApp::Notepad,
+        (_, "calculatorapp.exe") => GlassApp::Calculator,
+        // The frame of a store app that is still starting: which one, is known a little later.
+        (_, "" | "applicationframehost.exe") => return None,
+        // The app these widgets belong to has glass of its own.
+        (_, "windows-all-in-one-utility.exe" | "utility-updater.exe" | "utility-widgets.exe") => return None,
+        _ => GlassApp::Others,
+    })
+}
+
+impl Which {
+    pub fn has(&self, h: isize) -> bool {
+        let h = hwnd(h);
+        let style = WINDOW_STYLE(unsafe { GetWindowLongW(h, GWL_STYLE) } as u32);
+        let framed = style.contains(WS_CAPTION) || style.contains(WS_THICKFRAME);
+        if self.apps.is_empty() || !framed || style.contains(WS_CHILD) || !unsafe { IsWindowVisible(h) }.as_bool() {
+            return false;
+        }
+        let class = wins::class(h);
+        let exe = wins::owner_of(h).exe.to_lowercase();
+        let Some(app) = app(&class, &exe) else { return false };
+        // Dialogs belong to their window and are not on the taskbar.
+        let own = app == GlassApp::Explorer || wins::on_taskbar(h);
+        let game = || app == GlassApp::Others && (exe.contains("\\steamapps\\common\\") || self.games.iter().any(|g| exe.ends_with(&g.to_lowercase())) || wins::listed_game(&exe));
+        self.apps.contains(&app) && own && !game()
+    }
+    /// The windows that are open now.
+    pub fn windows(&self) -> Vec<isize> {
+        all().into_iter().map(id).filter(|h| self.has(*h)).collect()
+    }
 }
 
 /// How much of a window stays, 0–255, for the strength of the glass tint, 0.3–0.95. Text must stay easy to read.
@@ -32,10 +82,8 @@ pub fn cover(tint: f32) -> u8 {
     ((0.62 + 0.36 * tint.clamp(0.3, 0.95)) * 255.0).round() as u8
 }
 
-pub fn is_one(h: isize) -> bool {
-    let mut b = [0u16; 32];
-    let n = unsafe { GetClassNameW(hwnd(h), &mut b) }.max(0) as usize;
-    String::from_utf16_lossy(&b[..n]) == "CabinetWClass"
+pub fn exists(h: isize) -> bool {
+    unsafe { IsWindow(Some(hwnd(h))) }.as_bool()
 }
 
 fn marked(h: HWND) -> bool {
@@ -84,7 +132,7 @@ pub fn give_back(h: isize) {
 }
 /// Put back every window that still has the mark. Safe at any time and from any process.
 pub fn restore() {
-    windows().into_iter().for_each(give_back);
+    all().into_iter().map(id).for_each(give_back);
 }
 
 /// Where a window is, in pixels of the screen.
@@ -145,7 +193,7 @@ pub fn rise(h: isize, cover: u8, far: f32, time: f32, left: impl Fn(f32) -> f32 
             let far = far * GetDpiForWindow(h) as f32 / 96.0;
             let thread = GetWindowThreadProcessId(h, None);
             let start = Instant::now();
-            // Explorer moves its windows itself, a little later than asked.
+            // A program moves its windows itself, a little later than asked.
             let mut asked = std::collections::VecDeque::from([r.top]);
             loop {
                 let t = start.elapsed().as_secs_f32();
@@ -218,6 +266,23 @@ mod tests {
         assert!(cover(0.3) < cover(0.62) && cover(0.62) < cover(0.95));
         assert!(cover(-1.0) >= 180, "text stays readable");
         assert!(cover(9.0) < 255);
+    }
+    #[test]
+    fn knows_the_programs_by_their_windows() {
+        let of = |class, exe| app(class, exe);
+        assert_eq!(of("CabinetWClass", r"c:\windows\explorer.exe"), Some(GlassApp::Explorer));
+        assert_eq!(of("#32770", r"c:\windows\explorer.exe"), Some(GlassApp::Explorer), "properties of a file");
+        assert_eq!(of("Progman", r"c:\windows\explorer.exe"), None, "the desktop");
+        assert_eq!(of("#32770", r"c:\tools\setup.exe"), Some(GlassApp::Others));
+        assert_eq!(of("ConsoleWindowClass", r"c:\windows\system32\cmd.exe"), Some(GlassApp::Terminal));
+        assert_eq!(of("ApplicationFrameWindow", r"c:\windows\immersivecontrolpanel\systemsettings.exe"), Some(GlassApp::Settings));
+        assert_eq!(of("ApplicationFrameWindow", r"c:\windows\system32\applicationframehost.exe"), None, "not known yet");
+        assert_eq!(of("Tauri Window", r"c:\x\windows-all-in-one-utility.exe"), None);
+        assert_eq!(of("Any", ""), None, "it runs with more rights than we have");
+    }
+    #[test]
+    fn nothing_is_chosen_unless_asked_for() {
+        assert!(Which::default().windows().is_empty());
     }
     #[test]
     fn windows_that_were_not_changed_are_left_alone() {

@@ -8,19 +8,34 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **Glass for File Explorer** in Widgets > Look: its windows get the same blurred
-  glass background as the widgets. Nothing is loaded into Explorer, and it is
-  back to normal when you turn this or the widgets off. Windows 11 only, and off
-  until you switch it on.
-- New File Explorer windows with glass fade in and spring up like the panels of
-  the bar. It can be switched off on its own.
+- **Windows with glass** in Widgets > Look: File Explorer, Settings, Notepad,
+  Calculator, Terminal or every other app get the blurred glass of the widgets as
+  their background, and new windows fade in and spring up like the panels of the
+  bar. Nothing is loaded into those programs, and they are back to normal when you
+  turn this or the widgets off. Windows 11 only, and off until you switch it on.
 - **Start opens** in Widgets > Bar and in All settings > Bar: above the apps, out
   of the clock pill, or at the left, middle or right of the screen.
+- The widgets are based on [Smooth 0.6.0](https://github.com/fursonek/smooth/releases/tag/v0.6.0)
+  now. Thank you, fursonek, and everyone who worked on it! Among what is new:
+  - a **Show desktop** button for the bar;
+  - Win and Alt+Tab open the widgets in full-screen games too;
+  - Win+N opens the notifications, Win+Ctrl+V the volume of each app and Ctrl+Esc
+    opens Start;
+  - 16 languages, following Windows or chosen in All settings;
+  - Alt+Tab shows pictures of minimised windows, and the clipboard list can be
+    cleared.
 
 ### Changed
 
 - Start opens above the apps now, wherever they are on the bar, and the bar stays
   in place. It used to grow out of the clock pill.
+
+### Fixed
+
+- The Start menu of Windows no longer opens together with the one of the widgets
+  on a busy PC or next to games.
+- Much more from Smooth 0.6.0: brightness on battery, joining WPA3 networks,
+  menus of tray icons, notification sounds, login codes and calendars.
 
 ## [1.5.1] - 2026-12-27
 

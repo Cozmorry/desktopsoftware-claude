@@ -23,6 +23,7 @@ enum Kind {
     Accent,
     IconSize,
     Islands,
+    GlassApps,
 }
 
 struct Field {
@@ -57,13 +58,8 @@ const FIELDS: &[Field] = &[
     ),
     field("accent", "look", "accent", Kind::Accent),
     // Ours; the original Smooth ignores it.
-    field("explorerGlass", "look", "explorer", Kind::Switch(false)),
-    field(
-        "explorerMotion",
-        "look",
-        "explorer_motion",
-        Kind::Switch(true),
-    ),
+    field("glassApps", "look", "glass_apps", Kind::GlassApps),
+    field("glassMotion", "look", "glass_motion", Kind::Switch(true)),
     field(
         "motion",
         "look",
@@ -131,6 +127,16 @@ const ISLANDS: &[&str] = &[
     "screen-time",
     "wallpaper",
     "tray",
+    "show-desktop",
+];
+/// Programs whose windows can have glass; `others` is everything else.
+const GLASS_APPS: &[&str] = &[
+    "explorer",
+    "settings",
+    "notepad",
+    "calculator",
+    "terminal",
+    "others",
 ];
 const DEFAULT_ISLANDS: &[&str] = &["disk", "memory", "cpu", "status", "pill", "apps", "ai"];
 /// Smooth puts these back by itself when they are missing.
@@ -154,6 +160,7 @@ impl Kind {
             Kind::Accent => json!(""),
             Kind::IconSize => json!(DEFAULT_ICON_SIZE),
             Kind::Islands => json!(DEFAULT_ISLANDS),
+            Kind::GlassApps => json!([]),
         }
     }
 
@@ -171,8 +178,8 @@ impl Kind {
                 .or_else(|| item.as_integer().map(|size| size as f64))
                 .filter(|size| ICON_SIZES.contains(size))
                 .map(Json::from),
-            // Islands of a newer version are passed on as they are.
-            Kind::Islands => item
+            // What a newer version added is passed on as it is.
+            Kind::Islands | Kind::GlassApps => item
                 .as_array()?
                 .iter()
                 .map(|island| island.as_str().map(Json::from))
@@ -211,6 +218,16 @@ impl Kind {
                     return None;
                 }
                 value(order.into_iter().collect::<Array>())
+            }
+            Kind::GlassApps => {
+                let mut apps: Vec<&str> = Vec::new();
+                for app in new.as_array()? {
+                    let app = app.as_str().filter(|name| GLASS_APPS.contains(name))?;
+                    if !apps.contains(&app) {
+                        apps.push(app);
+                    }
+                }
+                value(apps.into_iter().collect::<Array>())
             }
         })
     }
@@ -403,6 +420,8 @@ mod tests {
             json!({"accent": "#12345"}),
             json!({"iconSize": 99}),
             json!({"winKey": "yes"}),
+            json!({"glassApps": ["explorer", "browser"]}),
+            json!({"glassApps": "explorer"}),
             json!({"islands": ["pill", "apps"]}),
             json!({"islands": ["pill", "apps", "status", "nonsense"]}),
         ] {
@@ -425,6 +444,21 @@ mod tests {
         assert_eq!(
             read(&scratch.file()).unwrap()["islands"],
             json!(["cpu", "status", "pill", "moon", "apps"])
+        );
+    }
+
+    #[test]
+    fn programs_with_glass_are_written_as_the_widgets_read_them() {
+        let scratch = Scratch::new("glass", None);
+        assert_eq!(read(&scratch.file()).unwrap()["glassApps"], json!([]));
+        let apps = json!(["explorer", "terminal", "explorer"]);
+        write(&scratch.file(), &patch(json!({ "glassApps": apps }))).unwrap();
+        assert!(
+            scratch
+                .text()
+                .contains("glass_apps = [\"explorer\", \"terminal\"]"),
+            "{}",
+            scratch.text()
         );
     }
 

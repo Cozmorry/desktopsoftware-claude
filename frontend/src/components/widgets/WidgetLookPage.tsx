@@ -1,10 +1,11 @@
-import { Check, FolderOpen, Image, Monitor } from 'lucide-react';
+import { Check, Image, Monitor } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { cn } from '../../lib/cn';
 import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions } from '../../types/widgets';
 import { GlassCard } from '../ui/GlassCard';
 import { Switch } from '../ui/Switch';
+import { GLASS_APPS } from './catalog';
 import { ChoiceRow, Row, Rows, SwitchRow } from './rows';
 import { WidgetSettings } from './WidgetsFrame';
 
@@ -66,26 +67,30 @@ function AccentPicker({ value }: { value: string }) {
   );
 }
 
-/** Why File Explorer can't have glass now, or what it does. */
-function explorerHint(options: WidgetOptions, windows10: boolean, running: boolean): string {
+/** What the glass behind other windows does, or why there can be none now. */
+function glassNote(options: WidgetOptions, windows10: boolean, running: boolean): string {
   if (windows10) return 'Needs Windows 11.';
   if (options.glass === 'solid') return 'Choose Live or Wallpaper above to use it.';
-  const what = 'Its windows get the same blurred glass as the widgets. File Explorer itself is not changed, and it is back to normal when you turn this or the widgets off.';
+  const what = 'The blurred glass of the widgets as the background of other windows. Nothing in those programs is changed. Games, full-screen windows and programs running as administrator are left alone.';
   return running ? what : `${what} It shows while the widgets are on.`;
 }
 
-function ExplorerGlass({ options }: { options: WidgetOptions }) {
+function GlassWindows({ options }: { options: WidgetOptions }) {
   const set = useWidgetsStore((s) => s.set);
   const running = useWidgetsStore((s) => s.status?.running ?? false);
   const windows10 = useWidgetsStore((s) => s.status?.support === 'windows10');
   const possible = !windows10 && options.glass !== 'solid';
+  const chosen = options.glassApps;
+  const toggle = (id: string) => set('glassApps', chosen.includes(id) ? chosen.filter((app) => app !== id) : [...chosen, id]);
   return (
-    <GlassCard title="File Explorer">
+    <GlassCard title="Windows with glass" subtitle={glassNote(options, windows10, running)}>
       <Rows>
-        <Row icon={FolderOpen} title="Glass background" hint={explorerHint(options, windows10, running)}>
-          <Switch label="Glass background for File Explorer" checked={options.explorerGlass && possible} disabled={!possible} onChange={() => set('explorerGlass', !options.explorerGlass)} />
-        </Row>
-        {options.explorerGlass && possible && <SwitchRow options={options} name="explorerMotion" title="Springy opening" hint="New windows fade in and spring up like the panels of the bar." />}
+        {GLASS_APPS.map(({ id, label, hint, icon }) => (
+          <Row key={id} icon={icon} title={label} {...(hint ? { hint } : {})}>
+            <Switch label={`Glass for ${label}`} checked={possible && chosen.includes(id)} disabled={!possible} onChange={() => toggle(id)} />
+          </Row>
+        ))}
+        {possible && chosen.length > 0 && <SwitchRow options={options} name="glassMotion" title="Springy opening" hint="New windows fade in and spring up like the panels of the bar." />}
       </Rows>
     </GlassCard>
   );
@@ -113,7 +118,7 @@ function Controls({ options }: { options: WidgetOptions }) {
           />
         </Rows>
       </GlassCard>
-      <ExplorerGlass options={options} />
+      <GlassWindows options={options} />
       <GlassCard title="Size and movement">
         <Rows>
           <ChoiceRow
