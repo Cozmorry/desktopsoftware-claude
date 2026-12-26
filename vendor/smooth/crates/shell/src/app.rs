@@ -342,7 +342,7 @@ impl App {
         a.look();
         if !run.trial {
             // What a copy that ended badly left behind. The glass comes back below if it is wanted.
-            os::glassed::restore();
+            os::glassed::put_back_soon(os::glassed::marked_windows());
         }
         a.windows();
         a.build()?;

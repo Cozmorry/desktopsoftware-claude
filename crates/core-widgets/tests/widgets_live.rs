@@ -6,6 +6,8 @@
 //! It replaces the taskbar, so it only runs on CI.
 #![cfg(windows)]
 
+mod report;
+
 use std::path::PathBuf;
 
 use core_widgets::desktop::{Desktop, Mode};
@@ -17,6 +19,7 @@ fn replaces_the_taskbar_and_gives_it_back() {
         eprintln!("skipped: this test replaces the taskbar, so it only runs on CI");
         return;
     }
+    report::failures();
     let built = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../vendor/smooth/target/release/smooth.exe");
     // Under its shipped name, in a folder with a space in it.

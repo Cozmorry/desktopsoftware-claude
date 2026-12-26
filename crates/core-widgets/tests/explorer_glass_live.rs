@@ -6,6 +6,8 @@
 //! are killed. It opens windows and replaces the taskbar, so only on CI.
 #![cfg(windows)]
 
+mod report;
+
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -137,6 +139,7 @@ fn explorer_gets_glass_and_is_put_back() {
         eprintln!("skipped: this test opens windows and replaces the taskbar, so only on CI");
         return;
     }
+    report::failures();
     // Windows Server has the transparency effects off.
     let (themes, _) = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
         .create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")

@@ -112,7 +112,7 @@ impl Sheets {
                 }
             }
             // Without glass behind it, it would only be hard to read.
-            Err(_) => glassed::give_back(h),
+            Err(_) => glassed::put_back_soon(vec![h]),
         }
     }
 }
@@ -168,13 +168,15 @@ pub fn sync(gfx: &Rc<Gfx>, look: Option<Look>, restyle: bool) -> bool {
         s.look = look.clone();
         let open = look.which.windows();
         s.refused.retain(|h| !restyle && glassed::exists(*h));
+        let mut gone = vec![];
         s.all.retain(|x| {
             let stays = open.contains(&x.front) || !restyle && glassed::exists(x.front);
             if !stays {
-                glassed::give_back(x.front);
+                gone.push(x.front);
             }
             stays
         });
+        glassed::put_back_soon(gone);
         for h in open {
             s.add(h, false);
         }
@@ -194,6 +196,6 @@ pub fn sync(gfx: &Rc<Gfx>, look: Option<Look>, restyle: bool) -> bool {
 /// Take the glass away and leave everything as it was.
 pub fn clear() {
     if let Some(s) = SHEETS.take() {
-        s.all.into_iter().for_each(|s| glassed::give_back(s.front));
+        glassed::put_back_soon(s.all.into_iter().map(|s| s.front).collect());
     }
 }

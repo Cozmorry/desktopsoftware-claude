@@ -5,6 +5,8 @@
 use crate::util::{hwnd, id};
 use crate::wins;
 use smooth_core::config::GlassApp;
+use std::collections::BTreeSet;
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -151,8 +153,11 @@ pub const LONG: Duration = Duration::from_secs(2);
 pub fn claim(h: isize) -> bool {
     // Windows fades menus in and makes them transparent for that long itself.
     let free = is_menu(h) || !layered(hwnd(h));
-    let h = hwnd(h);
-    marked(h) || free && unsafe { SetPropW(h, MARK, Some(HANDLE(1 as _))) }.is_ok()
+    let ours = marked(hwnd(h)) || free && unsafe { SetPropW(hwnd(h), MARK, Some(HANDLE(1 as _))) }.is_ok();
+    if ours {
+        wanted().insert(h);
+    }
+    ours
 }
 /// Does it let anything through yet?
 pub fn thinned(h: isize) -> bool {
@@ -190,28 +195,61 @@ pub fn thin_menu(h: isize, cover: u8) {
         }
     });
 }
-/// As it was before `thin`.
-pub fn give_back(h: isize) {
+/// As it was before `thin`. `false`: it did not answer in time and is only solid again so far.
+pub fn give_back(h: isize, patience: Duration) -> bool {
     let h = hwnd(h);
     unsafe {
         if !marked(h) {
-            return;
+            return true;
         }
         if layered(h) {
             // Needs no answer, so this much is done in any case.
             let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
-            if !answers(h, SHORT) {
-                return;
+            if !answers(h, patience) {
+                return false;
             }
             SetWindowLongPtrW(h, GWL_EXSTYLE, GetWindowLongPtrW(h, GWL_EXSTYLE) & !(WS_EX_LAYERED.0 as isize));
             let _ = RedrawWindow(Some(h), None, None, RDW_ERASE | RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
         }
         let _ = RemovePropW(h, MARK);
     }
+    true
 }
-/// Put back every window that still has the mark. Safe at any time and from any process.
+/// Windows that are to have glass now, so that whoever still puts one back notices that it is wanted again.
+static WANTED: Mutex<BTreeSet<isize>> = Mutex::new(BTreeSet::new());
+fn wanted() -> MutexGuard<'static, BTreeSet<isize>> {
+    WANTED.lock().unwrap_or_else(|held| held.into_inner())
+}
+/// How often a window that is busy is asked again.
+const TRIES: u32 = 10;
+
+/// Put these back, those that are busy a little later. For a thread that may wait.
+fn put_back(windows: Vec<isize>) {
+    let mut left = windows;
+    for _ in 0..TRIES {
+        left.retain(|h| !wanted().contains(h) && exists(*h) && !give_back(*h, LONG));
+        if left.is_empty() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+}
+/// Put these back without waiting for any of them.
+pub fn put_back_soon(windows: Vec<isize>) {
+    wanted().retain(|h| !windows.contains(h));
+    let busy: Vec<isize> = windows.into_iter().filter(|h| !give_back(*h, SHORT)).collect();
+    if !busy.is_empty() {
+        crate::util::thread("put back", move || put_back(busy));
+    }
+}
+/// Put back every window that still has the mark, and wait for those that are busy. Safe at any time and from any
+/// process, but not for the thread of the interface.
 pub fn restore() {
-    all().into_iter().map(id).for_each(give_back);
+    put_back(marked_windows());
+}
+/// Those with the mark, whoever gave it to them.
+pub fn marked_windows() -> Vec<isize> {
+    all().into_iter().filter(|h| marked(*h)).map(id).collect()
 }
 
 /// Where a window is, in pixels of the screen.
@@ -354,6 +392,7 @@ impl Drop for Ear {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::Ordering::Relaxed;
 
     #[test]
     fn a_clearer_glass_shows_more_but_never_too_much() {
@@ -407,7 +446,7 @@ mod tests {
             // As while Windows fades it in.
             SetWindowLongPtrW(h, GWL_EXSTYLE, was | WS_EX_LAYERED.0 as isize);
             assert!(claim(id(h)) && thin(id(h), 200, SHORT));
-            give_back(id(h));
+            give_back(id(h), SHORT);
             assert_eq!(GetWindowLongPtrW(h, GWL_EXSTYLE), was);
             let _ = DestroyWindow(h);
         }
@@ -417,7 +456,7 @@ mod tests {
         unsafe {
             let h = CreateWindowExW(WS_EX_LAYERED, w!("STATIC"), w!(""), WS_POPUP, 0, 0, 10, 10, None, None, None, None).unwrap();
             assert!(!claim(id(h)) && !thin(id(h), 200, SHORT), "it was transparent before");
-            give_back(id(h));
+            give_back(id(h), SHORT);
             assert!(GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_LAYERED.0 as isize != 0);
             assert_eq!(place(id(h)), None, "it is hidden");
             let _ = DestroyWindow(h);
@@ -428,13 +467,15 @@ mod tests {
         // Its thread looks at no messages until it is told to, as a program that is still starting.
         let (tell, told) = std::sync::mpsc::channel::<()>();
         let (send, got) = std::sync::mpsc::channel::<isize>();
+        let busy = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stuck = busy.clone();
         let t = std::thread::spawn(move || unsafe {
             let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WS_POPUP, 0, 0, 10, 10, None, None, None, None).unwrap();
             send.send(id(h)).unwrap();
             told.recv().unwrap();
             let mut m = MSG::default();
-            while !told.try_recv().is_ok() {
-                while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+            while told.try_recv().is_err() {
+                while !stuck.load(Relaxed) && PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
                     DispatchMessageW(&m);
                 }
                 std::thread::sleep(Duration::from_millis(1));
@@ -448,8 +489,20 @@ mod tests {
         assert!(!thin(h, 200, SHORT) && !thinned(h), "it is busy");
         tell.send(()).unwrap();
         assert!(thin(h, 200, LONG) && thinned(h), "now it answers");
-        give_back(h);
-        assert!(!thinned(h) && !marked(hwnd(h)));
+        // Busy again when it is to be put back.
+        busy.store(true, Relaxed);
+        std::thread::sleep(Duration::from_millis(30));
+        put_back(vec![h]);
+        assert!(thinned(h), "not while it is wanted");
+        assert!(!give_back(h, SHORT) && thinned(h) && marked(hwnd(h)), "not yet");
+        let calm = busy.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(2500));
+            calm.store(false, Relaxed);
+        });
+        wanted().remove(&h);
+        put_back(vec![h]);
+        assert!(!thinned(h) && !marked(hwnd(h)), "it is asked until it answers");
         tell.send(()).unwrap();
         t.join().unwrap();
     }
@@ -466,7 +519,7 @@ mod tests {
             let mut a = 0;
             GetLayeredWindowAttributes(h, None, Some(&mut a), None).unwrap();
             assert_eq!(a, 210);
-            give_back(id(h));
+            give_back(id(h), SHORT);
             assert_eq!(style(), was);
             assert!(!marked(h));
             let _ = DestroyWindow(h);
