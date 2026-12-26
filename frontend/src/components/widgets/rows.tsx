@@ -6,7 +6,7 @@ import { SegmentedControl } from '../ui/SegmentedControl';
 import type { SegmentOption } from '../ui/SegmentedControl';
 import { Switch } from '../ui/Switch';
 
-type KeysOf<V> = { [K in keyof WidgetOptions]: WidgetOptions[K] extends V ? K : never }[keyof WidgetOptions];
+export type KeysOf<V> = { [K in keyof WidgetOptions]: WidgetOptions[K] extends V ? K : never }[keyof WidgetOptions];
 
 /** One setting: name and explanation on the left, its control on the right. */
 export function Row({ title, hint, icon: Icon, children }: { title: string; hint?: string; icon?: LucideIcon; children?: ReactNode }) {
@@ -35,7 +35,7 @@ export function SwitchRow({ options, name, title, hint, icon }: { options: Widge
   );
 }
 
-export function ChoiceRow<K extends 'theme' | 'glass' | 'motion' | 'size' | 'edge' | 'startAt' | 'hide'>({
+export function ChoiceRow<K extends 'theme' | 'glass' | 'motion' | 'size' | 'edge' | 'barGlass' | 'startAt' | 'hide'>({
   options, name, title, hint, choices,
 }: {
   options: WidgetOptions;

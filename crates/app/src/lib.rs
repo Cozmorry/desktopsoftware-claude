@@ -327,6 +327,8 @@ pub fn run() {
             ipc::widgets::widgets_configure,
             ipc::widgets::widgets_autostart,
             ipc::widgets::widgets_open_settings,
+            ipc::widgets::widgets_programs,
+            ipc::widgets::widgets_towns,
             ipc::debloat::debloat_list,
             ipc::debloat::debloat_applied,
             ipc::debloat::debloat_status,

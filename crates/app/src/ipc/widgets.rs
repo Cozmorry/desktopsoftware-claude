@@ -200,6 +200,19 @@ pub async fn widgets_autostart(app: AppHandle, enabled: bool) -> Result<Status, 
     .await
 }
 
+/// The programs with a window open now, games left out.
+#[tauri::command]
+pub async fn widgets_programs() -> Result<Vec<core_widgets::programs::Program>, String> {
+    jobs::blocking(|| Ok(core_widgets::programs::open())).await
+}
+
+/// Towns of that name, for the weather. Asks Open-Meteo.
+#[tauri::command]
+pub async fn widgets_towns(name: String) -> Result<Vec<core_widgets::towns::Town>, String> {
+    jobs::blocking(move || core_widgets::towns::find(&name).map_err(|error| error.to_string()))
+        .await
+}
+
 /// Opens the widgets' own settings window.
 #[tauri::command]
 pub async fn widgets_open_settings() -> Result<(), String> {

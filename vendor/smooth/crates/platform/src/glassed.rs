@@ -15,11 +15,17 @@ use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const MARK: PCWSTR = w!("UtilityGlass");
+/// What store apps, and the settings of Windows, are shown in. It belongs to Explorer or to a program of its own.
+const FRAME: &str = "ApplicationFrameWindow";
+/// A classic menu, such as the one behind "Show more options". The newer menus are drawn by the programs themselves.
+const MENU: &str = "#32768";
 
 /// Which windows are to have glass.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Which {
     pub apps: Vec<GlassApp>,
+    /// File names of programs that are to stay as they are.
+    pub except: Vec<String>,
     /// Programs that are games, though Windows does not know it.
     pub games: Vec<String>,
 }
@@ -35,6 +41,29 @@ fn all() -> Vec<HWND> {
         let _ = EnumWindows(Some(add), LPARAM(&mut out as *mut _ as isize));
     }
     out
+}
+
+/// The file name of a program, in small letters.
+pub fn file_of(exe: &str) -> String {
+    exe.rsplit('\\').next().unwrap_or_default().to_lowercase()
+}
+/// Does a program with a window on the taskbar count among the others?
+pub fn is_other(exe: &str) -> bool {
+    app("", &exe.to_lowercase()) == Some(GlassApp::Others)
+}
+
+/// Where the shops for games put them.
+const GAMES: [&str; 9] =
+    ["\\steamapps\\common\\", "\\epic games\\", "\\riot games\\", "\\ea games\\", "\\origin games\\", "\\ubisoft game launcher\\games\\", "\\gog games\\", "\\gog galaxy\\games\\", "\\xboxgames\\"];
+/// The windows of what most games are made with: Unreal, Unity, Source, GTA and FiveM, Minecraft.
+const ENGINES: [&str; 8] = ["UnrealWindow", "UnityWndClass", "Valve001", "SDL_app", "SDL_Window", "grcWindow", "GLFW30", "LWJGL"];
+
+/// Games are left alone: they need every frame, and some look for programs that change their windows.
+pub fn is_game(class: &str, exe: &str, known: &[String]) -> bool {
+    let exe = exe.to_lowercase();
+    // The shop itself is not a game.
+    let shop = exe.contains("\\epic games\\launcher\\") || exe.contains("\\riot games\\riot client\\");
+    ENGINES.contains(&class) || !shop && GAMES.iter().any(|g| exe.contains(g)) || known.iter().any(|g| exe.ends_with(&g.to_lowercase())) || wins::listed_game(&exe)
 }
 
 fn app(class: &str, exe: &str) -> Option<GlassApp> {
@@ -57,6 +86,9 @@ fn app(class: &str, exe: &str) -> Option<GlassApp> {
 
 impl Which {
     pub fn has(&self, h: isize) -> bool {
+        if is_menu(h) {
+            return self.apps.contains(&GlassApp::Menus) && unsafe { IsWindowVisible(hwnd(h)) }.as_bool();
+        }
         let h = hwnd(h);
         let style = WINDOW_STYLE(unsafe { GetWindowLongW(h, GWL_STYLE) } as u32);
         let framed = style.contains(WS_CAPTION) || style.contains(WS_THICKFRAME);
@@ -68,8 +100,17 @@ impl Which {
         let Some(app) = app(&class, &exe) else { return false };
         // Dialogs belong to their window and are not on the taskbar.
         let own = app == GlassApp::Explorer || wins::on_taskbar(h);
-        let game = || app == GlassApp::Others && (exe.contains("\\steamapps\\common\\") || self.games.iter().any(|g| exe.ends_with(&g.to_lowercase())) || wins::listed_game(&exe));
-        self.apps.contains(&app) && own && !game()
+        let game = || app == GlassApp::Others && is_game(&class, &exe, &self.games);
+        let left_out = || app == GlassApp::Others && self.except.iter().any(|f| *f == file_of(&exe));
+        self.apps.contains(&app) && own && !left_out() && !game()
+    }
+    /// Is there a store app of which Windows does not say yet which one it is? Its frame comes first.
+    pub fn waits(&self) -> bool {
+        let framed = [GlassApp::Settings, GlassApp::Calculator, GlassApp::Others].iter().any(|a| self.apps.contains(a));
+        framed
+            && all().into_iter().any(|h| {
+                wins::class(h) == FRAME && wins::on_taskbar(h) && app(FRAME, &wins::owner_of(h).exe.to_lowercase()).is_none()
+            })
     }
     /// The windows that are open now.
     pub fn windows(&self) -> Vec<isize> {
@@ -77,11 +118,15 @@ impl Which {
     }
 }
 
-/// How much of a window stays, 0–255, for the strength of the glass tint, 0.3–0.95. Text must stay easy to read.
+/// How much of a window stays, 0–255, for the strength of the glass tint, 0.3–0.95. Its text fades by the rest, so
+/// that is little; the glass behind it shines brighter instead.
 pub fn cover(tint: f32) -> u8 {
-    ((0.62 + 0.36 * tint.clamp(0.3, 0.95)) * 255.0).round() as u8
+    ((0.80 + 0.18 * tint.clamp(0.3, 0.95)) * 255.0).round() as u8
 }
 
+pub fn is_menu(h: isize) -> bool {
+    wins::class(hwnd(h)) == MENU
+}
 pub fn exists(h: isize) -> bool {
     unsafe { IsWindow(Some(hwnd(h))) }.as_bool()
 }
@@ -89,30 +134,61 @@ pub fn exists(h: isize) -> bool {
 fn marked(h: HWND) -> bool {
     unsafe { !GetPropW(h, MARK).is_invalid() }
 }
+fn layered(h: HWND) -> bool {
+    unsafe { GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_LAYERED.0 as isize != 0 }
+}
 /// Changing a style waits for the window's answer. One that hangs is left for later.
-fn answers(h: HWND) -> bool {
-    let time = Duration::from_millis(150).as_millis() as u32;
-    unsafe { SendMessageTimeoutW(h, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, time, None).0 != 0 }
+fn answers(h: HWND, patience: Duration) -> bool {
+    unsafe { SendMessageTimeoutW(h, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, patience.as_millis() as u32, None).0 != 0 }
 }
 
-/// Let the window show this much of itself. `false`: it is not ours to change, or did not let us.
-pub fn thin(h: isize, cover: u8) -> bool {
+/// How long the interface waits for a window, and how long a thread of its own does. A new window has a lot to do.
+pub const SHORT: Duration = Duration::from_millis(150);
+pub const LONG: Duration = Duration::from_secs(2);
+
+/// Make the window ours to change, without waiting for it. `false`: it runs with more rights than we have, or somebody
+/// else made it transparent already.
+pub fn claim(h: isize) -> bool {
+    // Windows fades menus in and makes them transparent for that long itself.
+    let free = is_menu(h) || !layered(hwnd(h));
+    let h = hwnd(h);
+    marked(h) || free && unsafe { SetPropW(h, MARK, Some(HANDLE(1 as _))) }.is_ok()
+}
+/// Does it let anything through yet?
+pub fn thinned(h: isize) -> bool {
+    layered(hwnd(h))
+}
+/// Let a claimed window show this much of itself. `false`: it did not answer in time; try again later.
+pub fn thin(h: isize, cover: u8, patience: Duration) -> bool {
     let h = hwnd(h);
     unsafe {
         if !marked(h) {
-            let style = GetWindowLongPtrW(h, GWL_EXSTYLE);
-            // Somebody else made it transparent already.
-            if style & WS_EX_LAYERED.0 as isize != 0 || !answers(h) || SetPropW(h, MARK, Some(HANDLE(1 as _))).is_err() {
+            return false;
+        }
+        if !layered(h) {
+            if !answers(h, patience) {
                 return false;
             }
-            SetWindowLongPtrW(h, GWL_EXSTYLE, style | WS_EX_LAYERED.0 as isize);
+            SetWindowLongPtrW(h, GWL_EXSTYLE, GetWindowLongPtrW(h, GWL_EXSTYLE) | WS_EX_LAYERED.0 as isize);
         }
-        let done = SetLayeredWindowAttributes(h, COLORREF(0), cover, LWA_ALPHA).is_ok();
-        if !done {
-            give_back(id(h));
-        }
-        done
+        SetLayeredWindowAttributes(h, COLORREF(0), cover, LWA_ALPHA).is_ok()
     }
+}
+/// A menu is there at once, and Windows may still be fading it in, which ends with the style it had before. So a thread
+/// of its own stays with it until that is over.
+pub fn thin_menu(h: isize, cover: u8) {
+    thin(h, cover, SHORT);
+    crate::util::thread("menu", move || {
+        for _ in 0..12 {
+            std::thread::sleep(Duration::from_millis(30));
+            if place(h).is_none() || !marked(hwnd(h)) {
+                return;
+            }
+            if !thinned(h) {
+                thin(h, cover, SHORT);
+            }
+        }
+    });
 }
 /// As it was before `thin`.
 pub fn give_back(h: isize) {
@@ -121,13 +197,16 @@ pub fn give_back(h: isize) {
         if !marked(h) {
             return;
         }
-        // Needs no answer, so this much is done in any case.
-        let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
-        if answers(h) {
+        if layered(h) {
+            // Needs no answer, so this much is done in any case.
+            let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
+            if !answers(h, SHORT) {
+                return;
+            }
             SetWindowLongPtrW(h, GWL_EXSTYLE, GetWindowLongPtrW(h, GWL_EXSTYLE) & !(WS_EX_LAYERED.0 as isize));
             let _ = RedrawWindow(Some(h), None, None, RDW_ERASE | RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
-            let _ = RemovePropW(h, MARK);
         }
+        let _ = RemovePropW(h, MARK);
     }
 }
 /// Put back every window that still has the mark. Safe at any time and from any process.
@@ -142,8 +221,15 @@ pub struct Place {
     pub y: i32,
     pub w: i32,
     pub h: i32,
-    /// Maximised windows have no round corners.
-    pub square: bool,
+    pub corners: Corners,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Corners {
+    /// Of maximised windows.
+    Square,
+    /// Of menus.
+    Small,
+    Round,
 }
 
 /// `None` while the window is not to be seen: minimised, hidden, or on another desktop.
@@ -157,10 +243,14 @@ pub fn place(h: isize) -> Option<Place> {
         }
         let mut r = RECT::default();
         DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as _, size_of::<RECT>() as u32).ok()?;
-        let square = IsZoomed(h).as_bool();
+        let corners = match () {
+            _ if IsZoomed(h).as_bool() => Corners::Square,
+            _ if is_menu(id(h)) => Corners::Small,
+            _ => Corners::Round,
+        };
         // A little smaller, so it never looks out from behind.
-        let edge = if square { 0 } else { 1 };
-        let p = Place { x: r.left + edge, y: r.top + edge, w: r.right - r.left - edge * 2, h: r.bottom - r.top - edge * 2, square };
+        let edge = if corners == Corners::Square { 0 } else { 1 };
+        let p = Place { x: r.left + edge, y: r.top + edge, w: r.right - r.left - edge * 2, h: r.bottom - r.top - edge * 2, corners };
         (p.w > 0 && p.h > 0).then_some(p)
     }
 }
@@ -187,6 +277,10 @@ pub fn under(below: isize, h: isize) -> bool {
 pub fn rise(h: isize, cover: u8, far: f32, time: f32, left: impl Fn(f32) -> f32 + Send + 'static) {
     crate::util::thread("rise", move || unsafe {
         const FADE: f32 = 0.16;
+        // If it stays busy for longer than that, it gets its glass later, without the movement.
+        if !thin(h, 0, LONG) {
+            return;
+        }
         let h = hwnd(h);
         let mut r = RECT::default();
         if GetWindowRect(h, &mut r).is_ok() {
@@ -264,7 +358,7 @@ mod tests {
     #[test]
     fn a_clearer_glass_shows_more_but_never_too_much() {
         assert!(cover(0.3) < cover(0.62) && cover(0.62) < cover(0.95));
-        assert!(cover(-1.0) >= 180, "text stays readable");
+        assert!(cover(-1.0) >= 215, "white text stays white");
         assert!(cover(9.0) < 255);
     }
     #[test]
@@ -277,18 +371,52 @@ mod tests {
         assert_eq!(of("ConsoleWindowClass", r"c:\windows\system32\cmd.exe"), Some(GlassApp::Terminal));
         assert_eq!(of("ApplicationFrameWindow", r"c:\windows\immersivecontrolpanel\systemsettings.exe"), Some(GlassApp::Settings));
         assert_eq!(of("ApplicationFrameWindow", r"c:\windows\system32\applicationframehost.exe"), None, "not known yet");
+        assert_eq!(of("ApplicationFrameWindow", r"c:\windows\explorer.exe"), None, "nor here, in newer versions of Windows");
         assert_eq!(of("Tauri Window", r"c:\x\windows-all-in-one-utility.exe"), None);
         assert_eq!(of("Any", ""), None, "it runs with more rights than we have");
+    }
+    #[test]
+    fn the_other_programs_are_told_apart_by_their_files() {
+        assert_eq!(file_of(r"C:\Users\Ada\AppData\Discord.exe"), "discord.exe");
+        assert!(is_other(r"C:\Users\Ada\AppData\Discord.exe"));
+        assert!(!is_other(r"C:\Windows\explorer.exe") && !is_other(r"C:\Windows\System32\notepad.exe") && !is_other(""));
+    }
+    #[test]
+    fn games_are_left_alone_wherever_they_are() {
+        let game = |class: &str, exe: &str| is_game(class, exe, &["mine.exe".into()]);
+        assert!(game("X", r"E:\SteamLibrary\steamapps\common\MarvelRivals\Marvel.exe"));
+        assert!(game("X", r"C:\Program Files\Epic Games\Fortnite\Game.exe"));
+        assert!(!game("X", r"C:\Program Files (x86)\Epic Games\Launcher\Portal\EpicGamesLauncher.exe"));
+        assert!(game("grcWindow", r"C:\Users\Ada\AppData\Local\FiveM\FiveM_b3258_GTAProcess.exe"));
+        assert!(game("UnrealWindow", r"D:\somewhere\a.exe") && game("UnityWndClass", r"D:\b.exe"));
+        assert!(game("X", r"D:\Mine.exe"), "one the user has named");
+        assert!(!game("Chrome_WidgetWin_1", r"C:\Users\Ada\AppData\Local\Discord\app\Discord.exe"));
     }
     #[test]
     fn nothing_is_chosen_unless_asked_for() {
         assert!(Which::default().windows().is_empty());
     }
     #[test]
+    fn a_menu_gets_glass_and_stays_the_same_otherwise() {
+        unsafe {
+            let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("#32768"), w!(""), WS_POPUP, -500, -500, 60, 40, None, None, None, None).unwrap();
+            assert!(is_menu(id(h)));
+            let menus = Which { apps: vec![GlassApp::Menus], ..Default::default() };
+            assert!(!menus.has(id(h)), "not while it is hidden");
+            let was = GetWindowLongPtrW(h, GWL_EXSTYLE);
+            // As while Windows fades it in.
+            SetWindowLongPtrW(h, GWL_EXSTYLE, was | WS_EX_LAYERED.0 as isize);
+            assert!(claim(id(h)) && thin(id(h), 200, SHORT));
+            give_back(id(h));
+            assert_eq!(GetWindowLongPtrW(h, GWL_EXSTYLE), was);
+            let _ = DestroyWindow(h);
+        }
+    }
+    #[test]
     fn windows_that_were_not_changed_are_left_alone() {
         unsafe {
             let h = CreateWindowExW(WS_EX_LAYERED, w!("STATIC"), w!(""), WS_POPUP, 0, 0, 10, 10, None, None, None, None).unwrap();
-            assert!(!thin(id(h), 200), "it was transparent before");
+            assert!(!claim(id(h)) && !thin(id(h), 200, SHORT), "it was transparent before");
             give_back(id(h));
             assert!(GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_LAYERED.0 as isize != 0);
             assert_eq!(place(id(h)), None, "it is hidden");
@@ -296,12 +424,45 @@ mod tests {
         }
     }
     #[test]
+    fn a_busy_window_is_claimed_at_once_and_changed_when_it_answers() {
+        // Its thread looks at no messages until it is told to, as a program that is still starting.
+        let (tell, told) = std::sync::mpsc::channel::<()>();
+        let (send, got) = std::sync::mpsc::channel::<isize>();
+        let t = std::thread::spawn(move || unsafe {
+            let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WS_POPUP, 0, 0, 10, 10, None, None, None, None).unwrap();
+            send.send(id(h)).unwrap();
+            told.recv().unwrap();
+            let mut m = MSG::default();
+            while !told.try_recv().is_ok() {
+                while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&m);
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let _ = DestroyWindow(h);
+        });
+        let h = got.recv().unwrap();
+        let since = Instant::now();
+        assert!(claim(h));
+        assert!(since.elapsed() < Duration::from_millis(100), "it does not wait");
+        assert!(!thin(h, 200, SHORT) && !thinned(h), "it is busy");
+        tell.send(()).unwrap();
+        assert!(thin(h, 200, LONG) && thinned(h), "now it answers");
+        give_back(h);
+        assert!(!thinned(h) && !marked(hwnd(h)));
+        tell.send(()).unwrap();
+        t.join().unwrap();
+    }
+    #[test]
     fn a_changed_window_gets_its_style_back() {
         unsafe {
             let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WS_POPUP, 0, 0, 10, 10, None, None, None, None).unwrap();
             let style = || GetWindowLongPtrW(h, GWL_EXSTYLE);
             let was = style();
-            assert!(thin(id(h), 200) && thin(id(h), 210), "and again with another strength");
+            assert!(!thin(id(h), 200, SHORT), "not without a claim");
+            assert!(claim(id(h)) && !thinned(id(h)));
+            assert!(thin(id(h), 200, SHORT) && thin(id(h), 210, SHORT), "and again with another strength");
+            assert!(claim(id(h)), "it is still ours");
             let mut a = 0;
             GetLayeredWindowAttributes(h, None, Some(&mut a), None).unwrap();
             assert_eq!(a, 210);

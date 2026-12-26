@@ -27,6 +27,17 @@ pub fn row<K: Copy>(items: &[Item<K>], width: f32, gap: f32) -> Vec<Placed<K>> {
     out
 }
 
+/// Utility: move a whole row so that `who` is in the middle of the screen, as far as the others stay between `from` and
+/// `to`. What is beside it then grows outwards.
+pub fn hold_middle<K: Copy + PartialEq>(row: &mut [Placed<K>], who: K, width: f32, from: f32, to: f32) {
+    let Some(p) = row.iter().find(|p| p.kind == who) else { return };
+    let (first, last) = (row[0].x, row[row.len() - 1].x + row[row.len() - 1].w);
+    let by = ((width - p.w) / 2.0 - p.x).round();
+    // A row that is too long for it stays centred as a whole.
+    let by = if last - first > to - from { 0.0 } else { by.clamp(from - first, to - last) };
+    row.iter_mut().for_each(|p| p.x += by);
+}
+
 /// One island of a row takes a different width and the others make room for it. `hold` says which
 /// point of it stays where it was: 0 is the left edge, 1 the right one. Who no longer fits is left out.
 pub fn grow<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, width: f32, gap: f32, margin: f32) -> Vec<Placed<K>> {
@@ -128,6 +139,25 @@ mod tests {
     }
     fn even(p: &[Placed<char>]) -> bool {
         p.windows(2).all(|w| (w[1].x - w[0].x - w[0].w - 8.0).abs() < 1e-3)
+    }
+    #[test]
+    fn what_is_in_the_middle_stays_there_while_its_neighbours_grow() {
+        let at = |left: f32, right: f32, apps: f32| {
+            let mut p = row(&[it('l', left), it('a', apps), it('r', right)], 1920.0, 8.0);
+            hold_middle(&mut p, 'a', 1920.0, 8.0, 1912.0);
+            assert!(even(&p), "{p:?}");
+            assert!(p[0].x >= 8.0 && p[2].x + p[2].w <= 1912.0, "{p:?}");
+            p[1].x + p[1].w / 2.0
+        };
+        for (left, right) in [(100.0, 100.0), (100.0, 400.0), (500.0, 100.0)] {
+            assert_eq!(at(left, right, 380.0), 960.0);
+        }
+        assert_eq!(at(100.0, 300.0, 600.0), 960.0, "more apps grow to both sides");
+        assert!(at(100.0, 900.0, 380.0) < 960.0, "it gives way when a side is full");
+        let mut p = row(&[it('l', 2000.0), it('a', 100.0)], 1920.0, 8.0);
+        let was = p.clone();
+        hold_middle(&mut p, 'a', 1920.0, 8.0, 1912.0);
+        assert_eq!(p, was, "a row without room is left as it is");
     }
     #[test]
     fn the_row_is_centred_whatever_is_in_it() {

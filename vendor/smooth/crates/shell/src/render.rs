@@ -221,6 +221,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "welcome1" => What::Welcome(1),
         "welcome2" => What::Welcome(2),
         _ => match name.split_once('-') {
+            Some(("settings", "find")) => {
+                st.drafts.insert(Field::Setting, TextBox::new("glass"));
+                st.field = Some(Field::Setting);
+                What::Settings(Page::General)
+            }
             Some(("settings", p)) => What::Settings(page(p)?),
             Some(("widget", i)) => What::Widget(island(i)?),
             Some(("pill", mode)) => {

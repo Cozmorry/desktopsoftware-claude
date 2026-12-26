@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, StartAt, Theme};
+use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Shelf, StartAt, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
@@ -1222,7 +1222,7 @@ impl App {
     fn sheets(&mut self, restyle: bool) {
         let look = &self.st.cfg.look;
         let on = !look.glass_apps.is_empty() && !self.solid() && util::win11();
-        let which = os::glassed::Which { apps: look.glass_apps.clone(), games: self.st.cfg.games.exes.clone() };
+        let which = os::glassed::Which { apps: look.glass_apps.clone(), except: look.glass_except.clone(), games: self.st.cfg.games.exes.clone() };
         let (dark, from_below) = (self.st.pal.dark, self.st.cfg.bar.edge == Edge::Bottom);
         let spring = self.motion.panel().filter(|_| look.glass_motion);
         let look = crate::sheets::Look { which, cover: os::glassed::cover(look.tint), dark, spring, from_below };
@@ -1372,7 +1372,7 @@ impl App {
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
+        wins::FOLLOW.store(c.bar.hide == Hide::Covered || c.bar.shelf == Shelf::Maximised, Relaxed);
         let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
@@ -1561,6 +1561,14 @@ impl App {
             if pointed {
                 self.after(Tick::Look, 400);
             }
+            let wanted = match self.st.cfg.bar.shelf {
+                Shelf::Never => false,
+                Shelf::Always => true,
+                Shelf::Maximised => self.st.wins.iter().any(|w| w.monitor == id && !w.minimized && wins::maximised(w.hwnd)),
+            };
+            let s = &mut self.screens[n];
+            let on = wanted && !full && s.side == Side::Here;
+            let _ = s.lay_shelf(&self.st, self.motion, on);
         }
     }
     /// Has the pill something to say that is worth coming out for? Over a video only the volume is.
@@ -1687,6 +1695,10 @@ impl App {
             }
         }
         let fresh = self.panel() != Some(&what);
+        if matches!(what, What::Settings(_)) {
+            // Choosing a page ends the search for one.
+            self.st.drafts.remove(&Field::Setting);
+        }
         let was = std::mem::take(&mut self.soft);
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
         self.passing = None;
@@ -1906,7 +1918,7 @@ impl App {
     }
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
-        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
+        let n = notify::Note { id: 0, app: smooth_core::NAME.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
         self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
@@ -2170,7 +2182,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide)
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide, c.bar.shelf)
         };
         if g(&was) != g(&now) {
             self.take_over();

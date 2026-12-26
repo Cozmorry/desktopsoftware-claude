@@ -24,6 +24,36 @@ enum Kind {
     IconSize,
     Islands,
     GlassApps,
+    /// Free text of at most so many characters; empty by default.
+    Text(usize),
+    /// Default, smallest and largest value.
+    Whole(i64, i64, i64),
+    Share(f64, f64, f64),
+    /// Texts that all pass the check; none by default.
+    List(fn(&str) -> bool),
+    /// Where the weather is for, or nothing.
+    Town,
+}
+
+/// Most entries a list may have.
+const LIST_MAX: usize = 100;
+
+fn is_web_address(text: &str) -> bool {
+    text.starts_with("https://") && text.len() > 12 && is_plain(text)
+}
+fn is_source(text: &str) -> bool {
+    is_web_address(text) || (text.ends_with(".json") && is_plain(text))
+}
+/// The file name of a program, as the widgets compare it.
+fn is_program(text: &str) -> bool {
+    text.len() > 4
+        && text.ends_with(".exe")
+        && is_plain(text)
+        && text == text.to_lowercase()
+        && !text.contains(['\\', '/', ':', '"'])
+}
+fn is_plain(text: &str) -> bool {
+    text.chars().count() <= 2000 && !text.trim().is_empty() && !text.chars().any(char::is_control)
 }
 
 struct Field {
@@ -59,6 +89,12 @@ const FIELDS: &[Field] = &[
     field("accent", "look", "accent", Kind::Accent),
     // Ours; the original Smooth ignores it.
     field("glassApps", "look", "glass_apps", Kind::GlassApps),
+    field(
+        "glassExcept",
+        "look",
+        "glass_except",
+        Kind::List(is_program),
+    ),
     field("glassMotion", "look", "glass_motion", Kind::Switch(true)),
     field(
         "motion",
@@ -87,6 +123,13 @@ const FIELDS: &[Field] = &[
         Kind::Choice(&["never", "covered", "always"]),
     ),
     field("iconSize", "bar", "icon_size", Kind::IconSize),
+    field(
+        "barGlass",
+        "bar",
+        "shelf",
+        Kind::Choice(&["maximised", "always", "never"]),
+    ),
+    field("appsInMiddle", "bar", "apps_in_middle", Kind::Switch(true)),
     field("allScreens", "bar", "all_screens", Kind::Switch(true)),
     field(
         "floatingPanels",
@@ -112,6 +155,124 @@ const FIELDS: &[Field] = &[
     field("altTab", "general", "alt_tab", Kind::Switch(true)),
     field("clipboardKey", "general", "clips_key", Kind::Switch(true)),
     field("clipboardHistory", "feeds", "clipboard", Kind::Switch(true)),
+    // The rest of what its own settings window has.
+    field("language", "general", "language", Kind::Choice(LANGUAGES)),
+    field("name", "general", "name", Kind::Text(60)),
+    field(
+        "clock",
+        "general",
+        "clock",
+        Kind::Choice(&["auto", "h24", "h12"]),
+    ),
+    field(
+        "weekStartsMonday",
+        "general",
+        "week_starts_monday",
+        Kind::Switch(true),
+    ),
+    field("volumeKeys", "general", "media_keys", Kind::Switch(true)),
+    field("stepAside", "games", "step_aside", Kind::Switch(true)),
+    field("tint", "look", "tint", Kind::Share(0.62, 0.3, 0.95)),
+    field("font", "look", "font", Kind::Text(80)),
+    field(
+        "speed",
+        "look",
+        "speed",
+        Kind::Choice(&["normal", "relaxed", "snappy"]),
+    ),
+    field("scrollTitles", "look", "marquee", Kind::Switch(true)),
+    field("albumColour", "look", "album_colour", Kind::Switch(true)),
+    field(
+        "appsOn",
+        "bar",
+        "apps_on",
+        Kind::Choice(&["everywhere", "main-and-own", "own"]),
+    ),
+    field("reserveSpace", "bar", "reserve_space", Kind::Switch(true)),
+    field(
+        "middleClickCloses",
+        "bar",
+        "middle_click_closes",
+        Kind::Switch(false),
+    ),
+    field("labels", "bar", "labels", Kind::Switch(true)),
+    field(
+        "diskShows",
+        "bar",
+        "disk",
+        Kind::Choice(&["free", "activity"]),
+    ),
+    field("hiddenApps", "bar", "hidden_apps", Kind::List(is_plain)),
+    field(
+        "focusMinutes",
+        "home",
+        "focus_minutes",
+        Kind::Whole(25, 1, 240),
+    ),
+    field(
+        "searchEngine",
+        "search",
+        "engine",
+        Kind::Choice(&["google", "duck-duck-go", "bing", "brave"]),
+    ),
+    field("findFiles", "search", "files", Kind::Switch(true)),
+    field("recentFiles", "search", "recent", Kind::Switch(true)),
+    field("allApps", "search", "all_apps", Kind::Switch(true)),
+    field(
+        "doNotDisturb",
+        "alerts",
+        "do_not_disturb",
+        Kind::Switch(false),
+    ),
+    field("alertsInPill", "alerts", "in_pill", Kind::Switch(true)),
+    field("alertSeconds", "alerts", "seconds", Kind::Whole(6, 2, 60)),
+    field("loginCodes", "alerts", "codes", Kind::Switch(true)),
+    field("screenshots", "alerts", "shots", Kind::Switch(true)),
+    field(
+        "agents",
+        "alerts",
+        "agents",
+        Kind::Choice(&["off", "needed", "all"]),
+    ),
+    field("muted", "alerts", "muted", Kind::List(is_plain)),
+    field("aiClaude", "ai", "claude", Kind::Switch(true)),
+    field("aiCodex", "ai", "codex", Kind::Switch(true)),
+    field("aiT3", "ai", "t3", Kind::Switch(true)),
+    field("aiSources", "ai", "sources", Kind::List(is_source)),
+    field(
+        "aiDetail",
+        "ai",
+        "detail",
+        Kind::Choice(&["rings", "numbers", "names"]),
+    ),
+    field("aiCount", "ai", "count", Kind::Choice(&["left", "used"])),
+    field(
+        "aiLimit",
+        "ai",
+        "number",
+        Kind::Choice(&["fullest", "session", "week"]),
+    ),
+    field("aiWarn", "ai", "warn", Kind::Switch(true)),
+    field("town", "weather", "town", Kind::Town),
+    field(
+        "units",
+        "weather",
+        "units",
+        Kind::Choice(&["celsius", "fahrenheit"]),
+    ),
+    field(
+        "calendars",
+        "feeds",
+        "calendars",
+        Kind::List(is_web_address),
+    ),
+    field("github", "feeds", "github", Kind::Text(60)),
+];
+
+/// The languages of the widgets, by the names of their files in `lang`.
+const LANGUAGES: &[&str] = &[
+    "auto", "en", "cs", "de", "es", "fr", "it", "hu", "pl", "pt", "vi", "tr", "ru", "ja", "ko",
+    "zh-cn", "zh-tw",
 ];
 
 const ISLANDS: &[&str] = &[
@@ -133,6 +294,7 @@ const ISLANDS: &[&str] = &[
 const GLASS_APPS: &[&str] = &[
     "explorer",
     "settings",
+    "menus",
     "notepad",
     "calculator",
     "terminal",
@@ -160,7 +322,12 @@ impl Kind {
             Kind::Accent => json!(""),
             Kind::IconSize => json!(DEFAULT_ICON_SIZE),
             Kind::Islands => json!(DEFAULT_ISLANDS),
-            Kind::GlassApps => json!([]),
+            Kind::GlassApps => json!(["explorer", "settings", "menus"]),
+            Kind::Text(_) => json!(""),
+            Kind::Whole(default, ..) => json!(default),
+            Kind::Share(default, ..) => json!(default),
+            Kind::List(_) => json!([]),
+            Kind::Town => Json::Null,
         }
     }
 
@@ -178,8 +345,32 @@ impl Kind {
                 .or_else(|| item.as_integer().map(|size| size as f64))
                 .filter(|size| ICON_SIZES.contains(size))
                 .map(Json::from),
+            Kind::Text(most) => item
+                .as_str()
+                .filter(|text| text.chars().count() <= *most)
+                .map(Json::from),
+            Kind::Whole(_, least, most) => item
+                .as_integer()
+                .filter(|number| (*least..=*most).contains(number))
+                .map(Json::from),
+            Kind::Share(_, least, most) => item
+                .as_float()
+                .map(|share| (share * 100.0).round() / 100.0)
+                .filter(|share| (*least..=*most).contains(share))
+                .map(Json::from),
+            Kind::Town => {
+                let town = item.as_table_like()?;
+                let text = |key| town.get(key).and_then(Item::as_str);
+                let number = |key| town.get(key).and_then(Item::as_float);
+                Some(json!({
+                    "name": text("name")?,
+                    "region": text("region").unwrap_or_default(),
+                    "lat": number("lat")?,
+                    "lon": number("lon")?,
+                }))
+            }
             // What a newer version added is passed on as it is.
-            Kind::Islands | Kind::GlassApps => item
+            Kind::Islands | Kind::GlassApps | Kind::List(_) => item
                 .as_array()?
                 .iter()
                 .map(|island| island.as_str().map(Json::from))
@@ -219,6 +410,48 @@ impl Kind {
                 }
                 value(order.into_iter().collect::<Array>())
             }
+            Kind::Text(most) => {
+                let text = new.as_str()?.trim();
+                let fits = text.chars().count() <= *most && !text.chars().any(char::is_control);
+                value(fits.then_some(text)?)
+            }
+            Kind::Whole(_, least, most) => value(
+                new.as_i64()
+                    .filter(|number| (*least..=*most).contains(number))?,
+            ),
+            Kind::Share(_, least, most) => value(
+                new.as_f64()
+                    .filter(|share| (*least..=*most).contains(share))?,
+            ),
+            Kind::List(allowed) => {
+                let mut list: Vec<&str> = Vec::new();
+                for entry in new.as_array()? {
+                    // What was in the file before may stay, whatever it is.
+                    let had = |text: &str| {
+                        old.and_then(Item::as_array)
+                            .is_some_and(|old| old.iter().any(|item| item.as_str() == Some(text)))
+                    };
+                    let entry = entry.as_str().filter(|text| allowed(text) || had(text))?;
+                    if !list.contains(&entry) {
+                        list.push(entry);
+                    }
+                }
+                value((list.len() <= LIST_MAX).then(|| list.into_iter().collect::<Array>())?)
+            }
+            Kind::Town if new.is_null() => Item::None,
+            Kind::Town => {
+                let text = |key: &str| new.get(key).and_then(Json::as_str).map(str::trim);
+                let within = |key: &str, most: f64| {
+                    let number = new.get(key).and_then(Json::as_f64);
+                    number.filter(|number| number.abs() <= most)
+                };
+                let mut town = Table::new();
+                town.insert("name", value(text("name").filter(|name| is_plain(name))?));
+                town.insert("region", value(text("region").unwrap_or_default()));
+                town.insert("lat", value(within("lat", 90.0)?));
+                town.insert("lon", value(within("lon", 180.0)?));
+                Item::Table(town)
+            }
             Kind::GlassApps => {
                 let mut apps: Vec<&str> = Vec::new();
                 for app in new.as_array()? {
@@ -248,7 +481,9 @@ fn store(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 pub fn same(now: Option<&Json>, given: &Json) -> bool {
     match (now, given) {
         (Some(Json::Number(a)), Json::Number(b)) => {
-            a.as_f64().map(f64::round) == b.as_f64().map(f64::round)
+            // The widgets keep some of them with less precision.
+            let near = |(a, b): (f64, f64)| (a - b).abs() < 0.005;
+            a.as_f64().zip(b.as_f64()).is_some_and(near)
         }
         (now, given) => now == Some(given),
     }
@@ -323,7 +558,10 @@ pub fn write(path: &Path, patch: &Map<String, Json>) -> Result<(), WidgetError> 
             .as_table_like_mut()
             .ok_or_else(invalid)?;
         let item = field.kind.write(new, section.get(field.key));
-        section.insert(field.key, item.ok_or_else(invalid)?);
+        match item.ok_or_else(invalid)? {
+            Item::None => drop(section.remove(field.key)),
+            item => drop(section.insert(field.key, item)),
+        }
     }
     let failed = |error: std::io::Error| WidgetError::Settings(error.to_string());
     let backup = path.with_extension("before-utility.toml");
@@ -420,6 +658,14 @@ mod tests {
             json!({"accent": "#12345"}),
             json!({"iconSize": 99}),
             json!({"winKey": "yes"}),
+            json!({"tint": 0.1}),
+            json!({"focusMinutes": 0}),
+            json!({"name": "a\nb"}),
+            json!({"calendars": ["http://example.com/a.ics"]}),
+            json!({"glassExcept": ["Discord.exe"]}),
+            json!({"glassExcept": ["c:\\x\\discord.exe"]}),
+            json!({"town": {"name": "Nowhere", "lat": 100, "lon": 0}}),
+            json!({"language": "xx"}),
             json!({"glassApps": ["explorer", "browser"]}),
             json!({"glassApps": "explorer"}),
             json!({"islands": ["pill", "apps"]}),
@@ -450,6 +696,9 @@ mod tests {
     #[test]
     fn programs_with_glass_are_written_as_the_widgets_read_them() {
         let scratch = Scratch::new("glass", None);
+        let default = json!(["explorer", "settings", "menus"]);
+        assert_eq!(read(&scratch.file()).unwrap()["glassApps"], default);
+        write(&scratch.file(), &patch(json!({ "glassApps": [] }))).unwrap();
         assert_eq!(read(&scratch.file()).unwrap()["glassApps"], json!([]));
         let apps = json!(["explorer", "terminal", "explorer"]);
         write(&scratch.file(), &patch(json!({ "glassApps": apps }))).unwrap();
@@ -460,6 +709,56 @@ mod tests {
             "{}",
             scratch.text()
         );
+    }
+
+    #[test]
+    fn a_town_is_set_and_taken_away_again() {
+        let scratch = Scratch::new("town", Some("[weather]\nunits = \"fahrenheit\"\n"));
+        let town = json!({"name": "Dhaka", "region": "Bangladesh", "lat": 23.71, "lon": 90.41});
+        write(&scratch.file(), &patch(json!({ "town": town }))).unwrap();
+        let options = read(&scratch.file()).unwrap();
+        assert_eq!(options["town"], town);
+        assert_eq!(options["units"], "fahrenheit");
+        write(&scratch.file(), &patch(json!({ "town": null }))).unwrap();
+        assert_eq!(read(&scratch.file()).unwrap()["town"], Json::Null);
+        assert!(!scratch.text().contains("Dhaka"));
+    }
+
+    #[test]
+    fn what_was_in_a_list_before_can_stay_in_it() {
+        let before = "[ai]\nsources = [\"C:\\\\mine\\\\limits.txt\"]\n";
+        let scratch = Scratch::new("lists", Some(before));
+        let more = json!(["C:\\mine\\limits.txt", "https://example.com/limits"]);
+        write(&scratch.file(), &patch(json!({ "aiSources": more }))).unwrap();
+        assert_eq!(read(&scratch.file()).unwrap()["aiSources"], more);
+        let wrong = json!({ "aiSources": ["C:\\other.txt"] });
+        assert!(write(&scratch.file(), &patch(wrong)).is_err());
+    }
+
+    /// Reads the widgets' own source: a renamed setting or choice shows here.
+    #[test]
+    fn every_setting_is_one_of_the_widgets() {
+        let folder = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../vendor/smooth/crates/core/src"
+        );
+        let source = std::fs::read_to_string(format!("{folder}/config.rs")).unwrap();
+        for field in FIELDS {
+            assert!(
+                source.contains(&format!("pub {}: ", field.key)),
+                "{}.{}",
+                field.section,
+                field.key
+            );
+        }
+        for language in LANGUAGES.iter().filter(|code| **code != "auto") {
+            assert!(
+                std::path::Path::new(&format!("{folder}/lang/{language}.txt")).is_file(),
+                "{language}"
+            );
+        }
+        let files = std::fs::read_dir(format!("{folder}/lang")).unwrap().count();
+        assert_eq!(LANGUAGES.len(), files + 1, "and none is missing");
     }
 
     #[test]
@@ -481,6 +780,8 @@ mod tests {
         assert!(!same(Some(&json!(26.0)), &json!(24)));
         assert!(same(Some(&json!(["cpu"])), &json!(["cpu"])));
         assert!(!same(None, &json!(true)));
+        assert!(same(Some(&json!(0.62)), &json!(0.6200000047683716)));
+        assert!(!same(Some(&json!(0.62)), &json!(0.7)));
     }
 
     #[test]

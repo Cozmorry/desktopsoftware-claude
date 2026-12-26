@@ -1,4 +1,4 @@
-import { ChevronDown, Gauge, HardDrive, History, LayoutGrid, LayoutPanelLeft, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, Rocket, Settings2, ShieldCheck, SlidersHorizontal, SquareArrowOutUpRight, Trash2, Wrench } from 'lucide-react';
+import { ChevronDown, Gauge, HardDrive, History, LayoutGrid, LayoutPanelLeft, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, Rocket, Settings2, ShieldCheck, SlidersHorizontal, Trash2, Wrench } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '../../lib/cn';
@@ -111,6 +111,7 @@ const GROUP_ICON: Record<RouteGroup, typeof Gauge> = {
   care: ShieldCheck,
   desktop: PanelsTopLeft,
   control: LayoutPanelLeft,
+  all: Settings2,
   system: Wrench,
 };
 
@@ -318,37 +319,29 @@ function WidgetsCard({ expanded }: { expanded: boolean }) {
   );
 }
 
-/**
- * Opens the complete settings window of the widgets. It belongs to the running
- * widgets; while they are off this leads to the page that turns them on.
- */
+/** The page with every setting of the widgets, below the pages with the most used ones. */
 function AllWidgetSettings({ expanded }: { expanded: boolean }) {
-  const running = useWidgetsStore((s) => s.status?.running ?? false);
-  const openSettings = useWidgetsStore((s) => s.openSettings);
+  const active = useUiStore((s) => s.view === 'widgetAll');
   const navigate = useUiStore((s) => s.navigate);
-  const hint = running ? 'Open all widget settings' : 'All settings: turn the widgets on first';
-  const button = (
-    <button
-      type="button"
-      onClick={() => (running ? void openSettings() : navigate('widgets'))}
-      aria-disabled={!running}
-      aria-label={hint}
-      className={cn(
-        'flex h-9 w-full items-center gap-3 rounded-[12px] text-left text-[13px] font-medium text-muted outline-none transition-colors',
-        running ? 'hover:bg-[var(--hover)] hover:text-text' : 'opacity-55',
-        expanded ? 'px-3' : 'justify-center px-0',
-      )}
-    >
-      <Settings2 size={17} strokeWidth={1.8} className="shrink-0" aria-hidden />
-      <Label show={expanded} className="flex-1">
-        All settings
-      </Label>
-      {expanded && <SquareArrowOutUpRight size={13} className="shrink-0 text-faint" aria-hidden />}
-    </button>
-  );
   return (
-    <Tooltip content={hint} side="right">
-      {button}
+    <Tooltip content="Every setting of the widgets" side="right">
+      <button
+        type="button"
+        onClick={() => navigate('widgetAll')}
+        aria-current={active ? 'page' : undefined}
+        aria-label="All settings of the widgets"
+        className={cn(
+          'flex h-9 w-full items-center gap-3 rounded-[12px] text-left text-[13px] font-medium outline-none transition-colors',
+          active ? 'text-text' : 'text-muted hover:bg-[var(--hover)] hover:text-text',
+          expanded ? 'px-3' : 'justify-center px-0',
+        )}
+        style={{ background: active ? 'var(--surface-2)' : undefined }}
+      >
+        <Settings2 size={17} strokeWidth={1.8} className={cn('shrink-0', active && 'text-accent')} aria-hidden />
+        <Label show={expanded} className="flex-1">
+          All settings
+        </Label>
+      </button>
     </Tooltip>
   );
 }

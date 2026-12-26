@@ -726,6 +726,7 @@ name = "core-widgets"
 version = "1.5.1"
 dependencies = [
  "core-system",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

@@ -116,6 +116,17 @@ impl Default for StartupManager {
     }
 }
 
+/// What a program calls itself: the description in its file.
+pub fn describe(exe: &std::path::Path) -> Option<String> {
+    #[cfg(windows)]
+    return registry::file_description(exe);
+    #[cfg(not(windows))]
+    {
+        let _ = exe;
+        None
+    }
+}
+
 #[cfg(windows)]
 mod registry {
     use super::{StartupEntry, StartupError, StartupLocation};
@@ -158,7 +169,7 @@ mod registry {
 
     /// `FileDescription` (then `ProductName`) from an executable's version
     /// resource, if it has one.
-    fn file_description(exe: &std::path::Path) -> Option<String> {
+    pub(super) fn file_description(exe: &std::path::Path) -> Option<String> {
         use std::os::windows::ffi::OsStrExt;
         use windows_sys::Win32::Storage::FileSystem::{
             GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,

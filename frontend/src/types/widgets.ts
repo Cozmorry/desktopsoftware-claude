@@ -9,6 +9,8 @@ export interface WidgetOptions {
   accent: string;
   /** Programs whose windows have glass behind them (GLASS_APPS). Windows 11 only. */
   glassApps: string[];
+  /** File names of apps that stay as they are, of `others` in glassApps. */
+  glassExcept: string[];
   /** New windows with glass come up with a spring. */
   glassMotion: boolean;
   motion: 'springy' | 'calm';
@@ -18,6 +20,10 @@ export interface WidgetOptions {
   startAt: 'apps' | 'pill' | 'left' | 'middle' | 'right';
   hide: 'never' | 'covered' | 'always';
   iconSize: number;
+  /** When glass lies behind the whole bar, from one side of the screen to the other. */
+  barGlass: 'maximised' | 'always' | 'never';
+  /** The apps stay in the middle of the screen; the rest grows outwards. */
+  appsInMiddle: boolean;
   allScreens: boolean;
   floatingPanels: boolean;
   magnify: boolean;
@@ -34,6 +40,64 @@ export interface WidgetOptions {
   altTab: boolean;
   clipboardKey: boolean;
   clipboardHistory: boolean;
+  /** `auto`, or the code of a language. */
+  language: string;
+  /** What the widgets call you; empty for the name of the account. */
+  name: string;
+  clock: 'auto' | 'h24' | 'h12';
+  weekStartsMonday: boolean;
+  volumeKeys: boolean;
+  stepAside: boolean;
+  /** 0.3 (clear) to 0.95 (nearly solid). */
+  tint: number;
+  font: string;
+  speed: 'relaxed' | 'normal' | 'snappy';
+  scrollTitles: boolean;
+  albumColour: boolean;
+  appsOn: 'everywhere' | 'main-and-own' | 'own';
+  reserveSpace: boolean;
+  middleClickCloses: boolean;
+  labels: boolean;
+  diskShows: 'free' | 'activity';
+  hiddenApps: string[];
+  focusMinutes: number;
+  searchEngine: 'google' | 'duck-duck-go' | 'bing' | 'brave';
+  findFiles: boolean;
+  recentFiles: boolean;
+  allApps: boolean;
+  doNotDisturb: boolean;
+  alertsInPill: boolean;
+  alertSeconds: number;
+  loginCodes: boolean;
+  screenshots: boolean;
+  agents: 'off' | 'needed' | 'all';
+  muted: string[];
+  aiClaude: boolean;
+  aiCodex: boolean;
+  aiT3: boolean;
+  aiSources: string[];
+  aiDetail: 'rings' | 'numbers' | 'names';
+  aiCount: 'left' | 'used';
+  aiLimit: 'fullest' | 'session' | 'week';
+  aiWarn: boolean;
+  town: WidgetTown | null;
+  units: 'celsius' | 'fahrenheit';
+  calendars: string[];
+  github: string;
+}
+
+export interface WidgetTown {
+  name: string;
+  region: string;
+  lat: number;
+  lon: number;
+}
+
+/** A program with an open window. */
+export interface WidgetProgram {
+  /** File name in small letters. */
+  file: string;
+  name: string;
 }
 
 export interface WidgetStatus {

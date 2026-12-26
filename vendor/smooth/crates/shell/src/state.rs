@@ -116,6 +116,8 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// Utility: the search in the settings.
+    Setting,
 }
 
 #[derive(Clone, Debug, PartialEq)]

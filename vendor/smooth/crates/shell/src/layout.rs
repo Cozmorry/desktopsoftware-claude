@@ -4,7 +4,7 @@ use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{Edge, Island};
-use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
+use smooth_core::layout::{fit_apps, grow, hold_middle, row, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
@@ -49,8 +49,15 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         }
         room
     });
+    let centred = st.cfg.bar.apps_in_middle;
+    if centred {
+        let end = corner.map_or(ctx.w - MARGIN, |c| c.x - GAP);
+        hold_middle(&mut placed, Island::Apps, ctx.w, MARGIN, end);
+    }
     if let Some((i, s)) = grown {
-        // A panel stays over its island, and one from the side opens away from the pill.
+        // Nothing that opens moves what stands in the middle, if there is room for it.
+        let mid = if centred { order.iter().position(|o| *o == Island::Apps).unwrap_or(mid) } else { mid };
+        // A panel stays over its island, and one from the side opens away from there.
         let at = order.iter().position(|o| *o == i).unwrap_or(mid);
         let hold = match at.cmp(&mid) {
             Ordering::Less => 1.0,
@@ -199,6 +206,31 @@ mod tests {
         }
     }
     #[test]
+    fn the_apps_stay_in_the_middle_whatever_grows_beside_them() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.bar.order = vec![Island::Disk, Island::Network, Island::Memory, Island::Apps, Island::Tray, Island::Status, Island::Pill];
+        let middle = |v: &[(Island, Rect)]| v.iter().find(|i| i.0 == Island::Apps).unwrap().1.cx();
+        assert!((middle(&islands(&st, &sh, &mut ctx, None)) - 960.0).abs() <= 1.0);
+        let ends = |v: &[(Island, Rect)]| (v[0].1.x, v[v.len() - 1].1.right());
+        let before = ends(&islands(&st, &sh, &mut ctx, None));
+        for i in 0..6 {
+            st.cfg.bar.toggle_tray_pin(&format!("app:{i}"));
+            let mut icon = smooth_platform::tray::Icon::default();
+            icon.pin_key = format!("app:{i}");
+            icon.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
+            st.tray.push(icon);
+        }
+        let v = islands(&st, &sh, &mut ctx, None);
+        assert!((middle(&v) - 960.0).abs() <= 1.0, "icons in the background do not push them away");
+        assert_eq!(ends(&v).0, before.0, "nor the left side");
+        assert!(ends(&v).1 > before.1);
+        let v = islands(&st, &sh, &mut ctx, Some((Island::Status, (384.0, 500.0))));
+        assert!((middle(&v) - 960.0).abs() <= 1.0, "nor does a panel that has room");
+        st.cfg.bar.apps_in_middle = false;
+        assert!(middle(&islands(&st, &sh, &mut ctx, None)) < 950.0, "as it was before");
+    }
+    #[test]
     fn start_can_open_at_the_left_in_the_middle_and_at_the_right() {
         let (ctx, st) = screen(1920.0, 1080.0);
         let at = |x: f32| popover(&st, ctx, rect(x, 0.0, 0.0, 0.0), (640.0, 615.0));
@@ -237,6 +269,7 @@ mod tests {
         let mut st = screen(0.0, 0.0).1;
         // One that may stand apart from the row has a test of its own.
         st.cfg.bar.order = Island::ALL.iter().copied().filter(|i| *i != Island::ShowDesktop).collect();
+        st.cfg.bar.apps_in_middle = false;
         for w in [1920.0, 1366.0, 1080.0, 800.0] {
             let mut ctx = screen(w, 900.0).0;
             let v = islands(&st, &sh, &mut ctx, None);
@@ -245,6 +278,10 @@ mod tests {
             }
             let (first, last) = (v[0].1, v[v.len() - 1].1);
             assert!(first.x >= MARGIN && (first.x - (w - last.right())).abs() <= 1.0, "{first:?} {last:?} on {w}");
+            st.cfg.bar.apps_in_middle = true;
+            let v = islands(&st, &sh, &mut ctx, None);
+            assert!(v[0].1.x >= MARGIN && v[v.len() - 1].1.right() <= w - MARGIN + 0.5, "on the screen with the apps in the middle too");
+            st.cfg.bar.apps_in_middle = false;
         }
     }
     #[test]

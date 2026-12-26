@@ -385,6 +385,11 @@ fn wait_until(time: Duration, done: impl Fn() -> bool) -> bool {
     true
 }
 
+/// The file of a running program.
+pub(crate) fn program_of(pid: u32) -> Option<PathBuf> {
+    imp::program_of(pid)
+}
+
 #[cfg(windows)]
 mod imp {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};

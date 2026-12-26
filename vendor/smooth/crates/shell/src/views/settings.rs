@@ -41,11 +41,14 @@ pub fn draw(ui: &mut Ui, p: Page) {
     top.cut_left(8.0);
     mark(ui, top.cut_left(22.0).center(20.0, 20.0));
     top.cut_left(10.0);
-    ui.text(smooth_core::APP, top, 15.0, 600, c.text);
-    nav.cut_top(6.0);
+    ui.text(smooth_core::NAME, top, 15.0, 600, c.text);
+    nav.cut_top(4.0);
+    ui.field(nav.cut_top(36.0), Field::Setting, tr("Search settings"), Some(g::SEARCH), 13.0);
+    nav.cut_top(8.0);
+    let find = Find::new(ui.st);
     for x in Page::ALL {
         let r = nav.cut_top(40.0).inset(0.0, 1.5);
-        let on = x == p;
+        let on = x == p && find.is_none();
         let (gl, name) = page(x);
         if on {
             ui.out.ring = Some((r, 12.0));
@@ -63,32 +66,78 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let mut a = a.inset(26.0, 16.0);
     let mut head = a.cut_top(42.0);
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
-    ui.text(page(p).1, head, 20.0, 600, c.text);
+    ui.text(if find.is_some() { tr("Search") } else { page(p).1 }, head, 20.0, 600, c.text);
     a.cut_top(8.0);
     // Measure the page by laying it out without painting.
     let h = {
-        let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true };
-        rows(&mut l, p);
+        let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true, find };
+        l.fill(p);
         1e5 - l.a.h
     };
-    ui.out.body = Some((a, h + 12.0));
+    ui.out.body = Some((a, if h == 0.0 { a.h } else { h + 12.0 }));
 }
 
 pub fn body(ui: &mut Ui, p: Page) {
     let a = ui.p.area();
-    rows(&mut List { ui, a, dry: false }, p);
+    let find = Find::new(ui.st);
+    let mut l = List { ui, a, dry: false, find };
+    l.fill(p);
+    if l.a.h == a.h {
+        let what = l.ui.st.draft(Field::Setting);
+        l.ui.empty(a, g::SEARCH, tr("Nothing matches"), what);
+    }
+}
+
+/// Utility: rows of all pages that have these words in them.
+struct Find {
+    words: Vec<String>,
+    page: &'static str,
+    /// The name of the page stands above the first of its rows.
+    named: bool,
+}
+
+fn folded(s: &str) -> String {
+    s.chars().map(smooth_core::search::fold).collect()
+}
+impl Find {
+    fn new(st: &State) -> Option<Find> {
+        let words: Vec<_> = st.draft(Field::Setting).split_whitespace().map(folded).collect();
+        (!words.is_empty()).then_some(Find { words, page: "", named: false })
+    }
+    fn fits(&self, title: &str, sub: &str) -> bool {
+        let all = folded(&format!("{} {title} {sub}", self.page));
+        self.words.iter().all(|w| all.contains(w))
+    }
 }
 
 struct List<'u, 'a, 'p> {
     ui: &'u mut Ui<'a, 'p>,
     a: Rect,
     dry: bool,
+    find: Option<Find>,
 }
 
 type Pick<'x> = (&'x str, bool, Change);
 
 impl List<'_, '_, '_> {
+    /// One page, or what was found on all of them.
+    fn fill(&mut self, p: Page) {
+        if self.find.is_none() {
+            return rows(self, p);
+        }
+        for x in Page::ALL {
+            if let Some(f) = &mut self.find {
+                (f.page, f.named) = (page(x).1, false);
+            }
+            rows(self, x);
+        }
+    }
     fn section(&mut self, s: &str) {
+        if self.find.is_none() {
+            self.head(s);
+        }
+    }
+    fn head(&mut self, s: &str) {
         self.a.cut_top(8.0);
         let r = self.a.cut_top(28.0);
         if !self.dry {
@@ -100,6 +149,15 @@ impl List<'_, '_, '_> {
         self.card(title, sub, ctl).map(|r| r.inset(ROW_PAD, 0.0))
     }
     fn card(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
+        if let Some(f) = &mut self.find {
+            if !f.fits(title, sub) {
+                return None;
+            }
+            if !std::mem::replace(&mut f.named, true) {
+                let name = f.page;
+                self.head(name);
+            }
+        }
         let r = self.a.cut_top(if sub.is_empty() { 50.0 } else { 62.0 }).inset(0.0, 3.0);
         if self.dry {
             return None;
@@ -162,6 +220,9 @@ impl List<'_, '_, '_> {
         }
     }
     fn note(&mut self, s: &str) {
+        if self.find.is_some() {
+            return;
+        }
         let w = self.a.w - 8.0;
         let h = self.ui.p.shared().measure(s, 12.5, 400, Some(w)).1;
         let r = self.a.cut_top(h + 12.0);
@@ -228,7 +289,14 @@ fn rows(l: &mut List, p: Page) {
             }
             if smooth_platform::util::win11() {
                 l.toggle(tr("Glass for File Explorer"), tr("Its windows let a little of what is behind them through"), cfg.look.glass_apps.contains(&GlassApp::Explorer), |c| c.look.toggle_glass(GlassApp::Explorer));
+                l.toggle(tr("Glass for classic right-click menus"), "", cfg.look.glass_apps.contains(&GlassApp::Menus), |c| c.look.toggle_glass(GlassApp::Menus));
                 l.toggle(tr("Glass for other programs"), tr("Not for games, or what runs as administrator"), cfg.look.glass_apps.contains(&GlassApp::Others), |c| c.look.toggle_glass(GlassApp::Others));
+                if cfg.look.glass_apps.contains(&GlassApp::Others) {
+                    for (file, name) in others(st) {
+                        let on = !cfg.look.glass_except.contains(&file);
+                        l.switch(&name, &file.clone(), on, Act::Set(Rc::new(move |c| c.look.toggle_except(&file))));
+                    }
+                }
                 if !cfg.look.glass_apps.is_empty() {
                     l.toggle(tr("Windows with glass open with a spring"), "", cfg.look.glass_motion, |c| c.look.glass_motion ^= true);
                 }
@@ -247,6 +315,7 @@ fn rows(l: &mut List, p: Page) {
         Page::Bar => {
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+            l.toggle(tr("Keep the apps in the middle"), tr("The rest of the bar grows to the left and right of them"), cfg.bar.apps_in_middle, |c| c.bar.apps_in_middle ^= true);
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
             if cfg.bar.all_screens {
                 l.pick(
@@ -256,8 +325,13 @@ fn rows(l: &mut List, p: Page) {
                 );
             }
             l.pick(
+                tr("Glass behind the whole bar"),
+                tr("Like the taskbar of Windows"),
+                picks!(cfg.bar.shelf, bar.shelf; tr("Maximised") => Shelf::Maximised, tr("Always") => Shelf::Always, tr("Never") => Shelf::Never),
+            );
+            l.pick(
                 tr("Start opens"),
-                tr("Above the apps, out of the pill, or at a place on the screen"),
+                "",
                 picks!(cfg.bar.start_at, bar.start_at; tr("Apps") => StartAt::Apps, tr("Pill") => StartAt::Pill, tr("Left") => StartAt::Left, tr("Middle") => StartAt::Middle, tr("Right") => StartAt::Right),
             );
             l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
@@ -472,14 +546,14 @@ fn rows(l: &mut List, p: Page) {
         Page::Privacy => {
             l.section(tr("What stays here"));
             l.note(tr("There is no account and no tracking. Notes, clipboard and screen time live in one folder on this PC and are never sent anywhere."));
-            l.note(tr("Login codes are forgotten when Smooth closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them."));
+            l.note(&tr("Login codes are forgotten when Smooth closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them.").replace(smooth_core::APP, smooth_core::NAME));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
             l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {
-            l.section(smooth_core::APP);
+            l.section(smooth_core::NAME);
             let u = &st.update;
             let title = format!("{} {}", tr("Version"), Version::own());
             if crate::update::ON {
@@ -496,10 +570,31 @@ fn rows(l: &mut List, p: Page) {
             } else {
                 l.row(&title, tr("Part of Windows All-in-One Utility, which also brings new versions"), 0.0);
             }
+            l.button("Smooth, fursonek", "github.com/fursonek/smooth", "GitHub", Act::Url("https://github.com/fursonek/smooth".into()));
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }
     }
+}
+
+/// Utility: the other programs that are open now, and those that were left out before.
+fn others(st: &State) -> Vec<(String, String)> {
+    use smooth_platform::glassed::{file_of, is_game, is_other};
+    let mut all: Vec<(String, String)> = vec![];
+    for w in st.wins.iter().filter(|w| is_other(&w.exe) && !is_game("", &w.exe, &st.cfg.games.exes)) {
+        let file = file_of(&w.exe);
+        if !all.iter().any(|a| a.0 == file) {
+            let name = st.owner.get(&w.hwnd).map_or(file.clone(), |id| st.app_name(id));
+            all.push((file, name));
+        }
+    }
+    for f in &st.cfg.look.glass_except {
+        if !all.iter().any(|a| a.0 == *f) {
+            all.push((f.clone(), smooth_platform::util::file_stem(f)));
+        }
+    }
+    all.sort_by_key(|a| a.1.to_lowercase());
+    all
 }
 
 /// Limits from anywhere, in the format of `usage::own`.
@@ -542,4 +637,19 @@ fn accent(l: &mut List) {
 fn short_url(u: &str) -> String {
     let host = u.split("//").nth(1).unwrap_or(u).split('/').next().unwrap_or(u);
     format!("{host}/…")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_search_looks_at_the_page_the_title_and_what_is_said_about_it() {
+        let find = |words: &str| Find { words: words.split_whitespace().map(folded).collect(), page: "Bar", named: false };
+        assert!(find("glass").fits("Glass behind the whole bar", ""));
+        assert!(find("BAR start").fits("Start opens", "Above the apps"), "the page counts too");
+        assert!(find("apps opens").fits("Start opens", "Above the apps"), "in any order");
+        assert!(!find("glass start").fits("Start opens", "Above the apps"), "all of the words");
+        assert!(Find { words: vec![folded("wygląd")], page: "", named: false }.fits("Wyglad", ""), "accents do not matter");
+    }
 }

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { invoke } from '../../lib/bridge';
+import { WIDGET_DEFAULTS } from '../../lib/widgetDefaults';
 import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetStatus } from '../../types/widgets';
 import { supportWarning } from './catalog';
@@ -12,12 +13,7 @@ const call = vi.mocked(invoke);
 const base: WidgetStatus = {
   support: 'full', windowsBuild: 26100, hasBattery: false, available: true, smoothVersion: '0.6.0',
   running: false, trial: false, taskbarHidden: false, startWithWindows: false, optionsError: null,
-  options: {
-    theme: 'dark', glass: 'live', accent: '', glassApps: [], glassMotion: true, motion: 'springy', size: 'normal', edge: 'bottom', startAt: 'apps', hide: 'never', iconSize: 26,
-    allScreens: true, floatingPanels: false, magnify: true, islands: ['cpu', 'status', 'pill', 'apps'],
-    music: true, timer: true, stash: true, todo: true, notifications: true, calendar: true,
-    replaceTaskbar: true, winKey: true, altTab: true, clipboardKey: true, clipboardHistory: true,
-  },
+  options: { ...WIDGET_DEFAULTS, theme: 'dark', islands: ['cpu', 'status', 'pill', 'apps'] },
 };
 
 function open(change: Partial<WidgetStatus> = {}) {

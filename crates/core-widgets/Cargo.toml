@@ -14,11 +14,14 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 toml_edit = "0.25"
+# The version core-update uses, too.
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Dwm",
     "Win32_System_Com",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",

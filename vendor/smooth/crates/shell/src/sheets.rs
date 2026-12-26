@@ -6,20 +6,17 @@ use crate::win;
 use smooth_compose::gfx::Gfx;
 use smooth_compose::pane::Pane;
 use smooth_motion::Spring;
-use smooth_platform::glassed::{self, Ear, Place, Which};
+use smooth_platform::glassed::{self, Corners, Ear, Place, Which};
 use smooth_platform::wins;
 use smooth_platform::util::{hwnd, id};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::HWINEVENTHOOK;
 use windows::Win32::UI::WindowsAndMessaging::OBJID_WINDOW;
 
 /// How far below its place a new window starts, in units of the interface.
 const RISE: f32 = 46.0;
-/// A window that refused is asked again after this.
-const AGAIN: Duration = Duration::from_secs(4);
 
 /// What the windows are to look like.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,7 +52,7 @@ impl Sheet {
         let full = wins::fullscreen(self.front).is_some();
         if full != self.full {
             self.full = full;
-            glassed::thin(self.front, if full { 255 } else { cover });
+            glassed::thin(self.front, if full { 255 } else { cover }, glassed::SHORT);
         }
         let now = glassed::place(self.front).filter(|_| !full);
         if now == self.place && (now.is_none() || glassed::under(self.back, self.front)) {
@@ -64,7 +61,7 @@ impl Sheet {
         let was = std::mem::replace(&mut self.place, now);
         match now {
             Some(p) => {
-                win::lay_behind(self.back, self.front, p, was.is_none_or(|w| w.square != p.square));
+                win::lay_behind(self.back, self.front, p, was.is_none_or(|w| w.corners != p.corners));
                 if was.is_none() {
                     let _ = self.pane.appear();
                 }
@@ -83,8 +80,8 @@ struct Sheets {
     gfx: Rc<Gfx>,
     look: Look,
     all: Vec<Sheet>,
-    /// Those that did not let us, or were too busy to answer, and when that was.
-    refused: Vec<(isize, Instant)>,
+    /// Those that are not ours to change.
+    refused: Vec<isize>,
     _opens: Ear,
 }
 
@@ -93,13 +90,13 @@ impl Sheets {
     fn add(&mut self, h: isize, new: bool) {
         // One that is not to be seen can wait until it is.
         let Some(p) = glassed::place(h) else { return };
-        let spring = self.look.spring.filter(|_| new && !p.square);
-        self.refused.retain(|(_, t)| t.elapsed() < AGAIN);
-        if self.all.iter().any(|s| s.front == h) || self.refused.iter().any(|(r, _)| *r == h) {
+        // A menu stays where it is: the pointer is on it already.
+        let spring = self.look.spring.filter(|_| new && p.corners == Corners::Round);
+        if self.all.iter().any(|s| s.front == h) || self.refused.contains(&h) {
             return;
         }
-        if !glassed::thin(h, if spring.is_some() { 0 } else { self.look.cover }) {
-            return self.refused.push((h, Instant::now()));
+        if !glassed::claim(h) {
+            return self.refused.push(h);
         }
         match Sheet::new(&self.gfx, h, self.look.dark) {
             Ok(mut s) => {
@@ -108,6 +105,10 @@ impl Sheets {
                 if let Some(spring) = spring {
                     let (cover, far) = (self.look.cover, if self.look.from_below { RISE } else { -RISE });
                     glassed::rise(h, cover, far, spring.settle(0.004), move |t| spring.sample(1.0, 0.0, 0.0, t).0);
+                } else if p.corners == Corners::Small {
+                    glassed::thin_menu(h, self.look.cover);
+                } else {
+                    glassed::thin(h, self.look.cover, glassed::SHORT);
                 }
             }
             // Without glass behind it, it would only be hard to read.
@@ -145,13 +146,17 @@ unsafe extern "system" fn opened(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, ch
     if obj == OBJID_WINDOW.0 && child == 0 && !h.is_invalid() {
         told(obj, child, |s| {
             if s.look.which.has(id(h)) {
+                // Windows uses the window of a menu again for the next one.
+                if glassed::is_menu(id(h)) && s.all.iter().any(|x| x.front == id(h)) {
+                    glassed::thin_menu(id(h), s.look.cover);
+                }
                 s.add(id(h), true)
             }
         });
     }
 }
 
-/// Look at all windows. `None`: no glass. `true` while there is any.
+/// Look at all windows. `None`: no glass. `true` while there is any, or may be soon.
 pub fn sync(gfx: &Rc<Gfx>, look: Option<Look>, restyle: bool) -> bool {
     let Some(look) = look else {
         clear();
@@ -162,6 +167,7 @@ pub fn sync(gfx: &Rc<Gfx>, look: Option<Look>, restyle: bool) -> bool {
         let restyle = restyle || s.look != look;
         s.look = look.clone();
         let open = look.which.windows();
+        s.refused.retain(|h| !restyle && glassed::exists(*h));
         s.all.retain(|x| {
             let stays = open.contains(&x.front) || !restyle && glassed::exists(x.front);
             if !stays {
@@ -173,13 +179,16 @@ pub fn sync(gfx: &Rc<Gfx>, look: Option<Look>, restyle: bool) -> bool {
             s.add(h, false);
         }
         for x in s.all.iter_mut() {
+            // Or it was too busy until now.
+            if restyle || !glassed::thinned(x.front) {
+                glassed::thin(x.front, if x.full { 255 } else { look.cover }, glassed::SHORT);
+            }
             if restyle {
-                glassed::thin(x.front, if x.full { 255 } else { look.cover });
                 let _ = x.pane.style(gfx, look.dark);
             }
             x.follow(look.cover);
         }
-        !s.all.is_empty()
+        !s.all.is_empty() || look.which.waits()
     })
 }
 /// Take the glass away and leave everything as it was.

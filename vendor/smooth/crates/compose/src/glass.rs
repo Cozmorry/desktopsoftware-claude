@@ -385,6 +385,26 @@ impl Glass {
         fade(&self.root, None, 0.0, time, Duration::ZERO)?;
         zoom(&self.root, None, 0.96, time)
     }
+    /// Utility: a sheet that lies under others: it throws no shadow on what is around it.
+    pub fn flat(&self) -> Result<()> {
+        self.shadow.SetIsVisible(false)
+    }
+    /// Utility: come or go without moving.
+    pub fn dim(&self, on: bool, time: Duration) -> Result<()> {
+        if on {
+            let from = (!self.root.IsVisible()?).then_some(0.0);
+            self.visible.set(true);
+            self.fade_until.set(None);
+            self.root.SetIsVisible(true)?;
+            return fade(&self.root, from, 1.0, time, Duration::ZERO);
+        }
+        if time.is_zero() || !self.visible() {
+            return self.hide();
+        }
+        self.visible.set(false);
+        self.fade_until.set(Some(Instant::now() + time));
+        fade(&self.root, None, 0.0, time, Duration::ZERO)
+    }
     /// On its way out, but still to be seen.
     pub fn leaving(&self) -> bool {
         self.fade_until.get().is_some()

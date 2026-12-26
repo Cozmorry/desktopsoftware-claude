@@ -336,7 +336,7 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
         let common = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
         let show = CreateWindowExW(common | WS_EX_TRANSPARENT | WS_EX_LAYERED, CLASS, w!(""), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None)?;
         let _ = SetLayeredWindowAttributes(show, COLORREF(0), 255, LWA_ALPHA);
-        let input = CreateWindowExW(common, CLASS, &HSTRING::from(smooth_core::APP), WS_POPUP, x, y, 1, 1, None, None, Some(hi.into()), None).inspect_err(|_| destroy(id(show)))?;
+        let input = CreateWindowExW(common, CLASS, &HSTRING::from(smooth_core::NAME), WS_POPUP, x, y, 1, 1, None, None, Some(hi.into()), None).inspect_err(|_| destroy(id(show)))?;
         SetWindowRgn(input, Some(CreateRectRgn(0, 0, 0, 0)), false);
         for h in [show, input] {
             // They cover the whole screen, but are not a program in full screen. Without this mark Windows takes them for one,
@@ -371,7 +371,12 @@ pub fn lay_behind(h: isize, front: isize, p: smooth_platform::glassed::Place, co
     use windows::Win32::Graphics::Dwm::*;
     unsafe {
         if corners {
-            let c = if p.square { DWMWCP_DONOTROUND } else { DWMWCP_ROUND };
+            use smooth_platform::glassed::Corners;
+            let c = match p.corners {
+                Corners::Square => DWMWCP_DONOTROUND,
+                Corners::Small => DWMWCP_ROUNDSMALL,
+                Corners::Round => DWMWCP_ROUND,
+            };
             let _ = DwmSetWindowAttribute(hwnd(h), DWMWA_WINDOW_CORNER_PREFERENCE, &c as *const _ as _, 4);
         }
         let _ = SetWindowPos(hwnd(h), Some(hwnd(front)), p.x, p.y, p.w, p.h, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER);

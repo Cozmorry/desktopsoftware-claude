@@ -8,13 +8,30 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **Windows with glass** in Widgets > Look: File Explorer, Settings, Notepad,
-  Calculator, Terminal or every other app get the blurred glass of the widgets as
-  their background, and new windows fade in and spring up like the panels of the
-  bar. Nothing is loaded into those programs, and they are back to normal when you
-  turn this or the widgets off. Windows 11 only, and off until you switch it on.
-- **Start opens** in Widgets > Bar and in All settings > Bar: above the apps, out
-  of the clock pill, or at the left, middle or right of the screen.
+- **Windows with glass** in Widgets > Look: File Explorer, Settings, classic
+  right-click menus (Show more options), Notepad, Calculator, Terminal or every
+  other app get the blurred glass of the widgets as their background. New windows
+  fade in and spring up like the panels of the bar.
+  - Below **Every other app** each open app has a switch of its own.
+  - Games, full-screen windows and programs running as administrator are left
+    alone. Nothing is loaded into any program, and all of them are back to normal
+    when you turn this or the widgets off.
+  - Windows 11 only. On for File Explorer, Settings and the menus.
+- **All settings** of the widgets is a page of the app now, with a search over
+  everything: language, font, clock, tint, search engine, notifications, AI
+  limits, weather, calendars and more. It works while the widgets are off, too.
+- **The search bar finds more**: every option of Driver Booster, its fixes, game
+  components and devices, and every option of the widgets and of the app.
+  Choosing one opens its page and lights it up.
+- **Glass behind the whole bar** in Widgets > Bar: while a window is maximised,
+  blurred glass fades in behind the widgets from one side of the screen to the
+  other, like the taskbar of Windows. It can also be there always or never.
+- **Keep the apps in the middle** in Widgets > Bar: the app icons stay in the
+  middle of the screen, and what is beside them grows to the left and right.
+- **Start opens** in Widgets > Bar: above the apps, out of the clock pill, or at
+  the left, middle or right of the screen.
+- The settings window of the widgets has a search as well, and is called Desktop
+  Utility. Smooth and fursonek are named under About.
 - The widgets are based on [Smooth 0.6.0](https://github.com/fursonek/smooth/releases/tag/v0.6.0)
   now. Thank you, fursonek, and everyone who worked on it! Among what is new:
   - a **Show desktop** button for the bar;
@@ -29,11 +46,14 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - Start opens above the apps now, wherever they are on the bar, and the bar stays
   in place. It used to grow out of the clock pill.
+- The apps are in the middle of the bar. Switch **Keep the apps in the middle** off
+  to have the whole row centred as before.
 
 ### Fixed
 
 - The Start menu of Windows no longer opens together with the one of the widgets
   on a busy PC or next to games.
+- The results of the search bar are easier to read in light mode.
 - Much more from Smooth 0.6.0: brightness on battery, joining WPA3 networks,
   menus of tray icons, notification sounds, login codes and calendars.
 

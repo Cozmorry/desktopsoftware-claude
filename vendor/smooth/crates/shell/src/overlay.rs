@@ -6,6 +6,7 @@ use crate::surface::{px, Cx, Place, Surface};
 use crate::ui::{Ctx, Spot};
 use crate::views;
 use crate::win;
+use smooth_compose::glass::{Glass, Shape};
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
@@ -64,6 +65,14 @@ pub fn panel_owner(w: &What) -> Option<Island> {
         What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
         What::Quick(_) => Some(Island::Status),
         _ => None,
+    }
+}
+/// All of the strip that maximised windows leave free. The line around the glass is to be seen only towards them.
+fn shelf_rect((w, h): (f32, f32), height: f32, edge: Edge) -> Rect {
+    let height = height.round();
+    match edge {
+        Edge::Bottom => rect(-2.0, h - height, w + 4.0, height + 2.0),
+        Edge::Top => rect(-2.0, -2.0, w + 4.0, height + 2.0),
     }
 }
 pub fn in_the_middle(w: &What) -> bool {
@@ -145,6 +154,10 @@ pub struct Overlay {
     /// The islands, and what opens above them.
     bars: ContainerVisual,
     panels: ContainerVisual,
+    /// Utility: under all of that, and what lies there.
+    under: ContainerVisual,
+    shelf: Option<Glass>,
+    shelf_on: bool,
     touch: Touch,
     style: GlassStyle,
     wall: Option<Layer>,
@@ -203,7 +216,12 @@ impl Overlay {
         root.Children()?.InsertAtTop(&touch.visual)?;
         root.Children()?.InsertAtTop(&bars)?;
         root.Children()?.InsertAtTop(&panels)?;
+        let under = c.CreateContainerVisual()?;
+        root.Children()?.InsertAtBottom(&under)?;
         let o = Overlay {
+            under,
+            shelf: None,
+            shelf_on: false,
             ctx: Ctx { apps: 0, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
             m: m.clone(),
             scale,
@@ -282,7 +300,28 @@ impl Overlay {
             s.redo(&cx, &self.style)?;
         }
         self.target = None;
+        if let Some(g) = &self.shelf {
+            g.style(&self.style, &st.pal)?;
+            g.flat()?;
+        }
         Ok(())
+    }
+
+    /// Utility: glass behind the whole bar, like the taskbar of Windows. The islands lie on it.
+    pub fn lay_shelf(&mut self, st: &State, motion: Motion, on: bool) -> Result<()> {
+        if std::mem::replace(&mut self.shelf_on, on) == on {
+            return Ok(());
+        }
+        if on && self.shelf.is_none() {
+            let size = (self.m.w as f32, self.m.h as f32);
+            let g = Glass::new(&self.gfx, size)?;
+            g.style(&self.style, &st.pal)?;
+            g.flat()?;
+            g.move_to(Shape { rect: shelf_rect(size, layout::STRIP * self.scale, st.cfg.bar.edge), radius: 0.0 }, None)?;
+            self.under.Children()?.InsertAtTop(&g.root)?;
+            self.shelf = Some(g);
+        }
+        self.shelf.as_ref().map_or(Ok(()), |g| g.dim(on, motion.popover()))
     }
 
     /// Keep maximised windows off the bar.
@@ -903,6 +942,7 @@ impl Overlay {
             }
             keep
         });
+        soon(self.shelf.as_ref().and_then(|g| g.tick(now).ok().flatten()));
         if self.thumbs_at.is_some_and(|t| now >= t) {
             self.thumbs_at = None;
             self.thumbs_for.clear();
@@ -972,6 +1012,16 @@ fn plan_thumbs(list: &[(isize, Rect)], shown: bool, pending_at: Option<Instant>,
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_shelf_fills_the_strip_and_shows_one_edge_only() {
+        let screen = rect(0.0, 0.0, 1920.0, 1080.0);
+        let low = shelf_rect((1920.0, 1080.0), 58.0, Edge::Bottom);
+        assert_eq!(low.y, 1022.0);
+        assert!(low.x < 0.0 && low.right() > screen.w && low.bottom() > screen.h);
+        let high = shelf_rect((1920.0, 1080.0), 58.0, Edge::Top);
+        assert_eq!(high.bottom(), 58.0);
+        assert!(high.y < 0.0);
+    }
     #[test]
     fn start_opens_beside_the_bar_unless_it_is_to_grow_out_of_the_pill() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };

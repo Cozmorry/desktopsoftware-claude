@@ -65,6 +65,57 @@ fn sheet(window: HWND) -> Option<HWND> {
     }
 }
 
+/// What the window looks like to this test, for when a wait ends badly.
+fn describe(window: HWND) -> String {
+    let mut lines = Vec::new();
+    let mut at = window;
+    let (mut alpha, mut frame) = (0, RECT::default());
+    unsafe {
+        GetLayeredWindowAttributes(
+            window,
+            std::ptr::null_mut(),
+            &mut alpha,
+            std::ptr::null_mut(),
+        );
+        GetWindowRect(window, &mut frame);
+    }
+    lines.push(format!(
+        "style {:#x}, alpha {alpha}, visible {}, at {},{} to {},{}",
+        unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) },
+        unsafe { IsWindowVisible(window) },
+        frame.left,
+        frame.top,
+        frame.right,
+        frame.bottom
+    ));
+    while lines.len() < 6 && !at.is_null() {
+        at = unsafe { GetWindow(at, GW_HWNDNEXT) };
+        if !at.is_null() && unsafe { IsWindowVisible(at) } != 0 {
+            let mut name = [0u16; 64];
+            let length = unsafe { GetClassNameW(at, name.as_mut_ptr(), 64) } as usize;
+            lines.push(String::from_utf16_lossy(&name[..length]));
+        }
+    }
+    lines.join("; ")
+}
+
+fn has_glass(window: HWND) -> bool {
+    see_through(window) && sheet(window).is_some_and(|sheet| covers(sheet, window))
+}
+
+/// Waits for the glass behind `window`, and says what is there instead.
+fn wait_for_glass(what: &str, window: HWND) {
+    let since = Instant::now();
+    while !has_glass(window) {
+        assert!(
+            since.elapsed() < Duration::from_secs(20),
+            "{what}: {}",
+            describe(window)
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn covers(sheet: HWND, window: HWND) -> bool {
     let (mut a, mut b) = (RECT::default(), RECT::default());
     unsafe {
@@ -113,18 +164,15 @@ fn explorer_gets_glass_and_is_put_back() {
     let style = || unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } & WS_EX_LAYERED as isize;
     assert_eq!(style(), 0);
 
+    glass(false);
     desktop.start(Mode::Full).unwrap();
     std::thread::sleep(Duration::from_secs(2));
-    assert_eq!(style(), 0, "off by default");
+    assert_eq!(style(), 0, "nothing is changed while it is off");
 
     glass(true);
-    wait("the window gets glass", || {
-        see_through(window) && sheet(window).is_some_and(|sheet| covers(sheet, window))
-    });
+    wait_for_glass("the window gets glass", window);
     unsafe { MoveWindow(window, 60, 40, 900, 600, 1) };
-    wait("the glass goes along", || {
-        sheet(window).is_some_and(|sheet| covers(sheet, window))
-    });
+    wait_for_glass("the glass goes along", window);
     let behind = sheet(window).unwrap();
     unsafe { ShowWindowAsync(window, SW_MINIMIZE) };
     wait("the glass hides with it", || {
@@ -132,9 +180,7 @@ fn explorer_gets_glass_and_is_put_back() {
         shown == 0
     });
     unsafe { ShowWindowAsync(window, SW_RESTORE) };
-    wait("and comes back", || {
-        sheet(window).is_some_and(|sheet| covers(sheet, window))
-    });
+    wait_for_glass("and comes back", window);
 
     // One that is opened now springs up, and then has glass as well.
     unsafe { PostMessageW(window, WM_CLOSE, 0, 0) };
@@ -144,11 +190,9 @@ fn explorer_gets_glass_and_is_put_back() {
     wait("another opens", || !explorer_window().is_null());
     let window = explorer_window();
     let style = || unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } & WS_EX_LAYERED as isize;
-    wait("it has glass", || {
-        see_through(window) && sheet(window).is_some_and(|sheet| covers(sheet, window))
-    });
+    wait_for_glass("the new one has glass", window);
     std::thread::sleep(Duration::from_secs(2));
-    assert!(see_through(window) && sheet(window).is_some_and(|sheet| covers(sheet, window)));
+    assert!(has_glass(window), "{}", describe(window));
 
     glass(false);
     wait("switched off", || style() == 0 && sheet(window).is_none());

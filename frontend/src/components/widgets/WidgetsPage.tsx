@@ -1,6 +1,7 @@
 import { ExternalLink, Laptop, Monitor, Play, Power, Settings2, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { openLink } from '../../lib/links';
+import { useUiStore } from '../../stores/uiStore';
 import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions, WidgetStatus } from '../../types/widgets';
 import { Button } from '../ui/Button';
@@ -26,7 +27,8 @@ function stateOf(status: WidgetStatus): { title: string; text: string } {
 }
 
 function Hero({ status, options }: { status: WidgetStatus; options: WidgetOptions }) {
-  const { busy, start, stop, openSettings } = useWidgetsStore();
+  const { busy, start, stop } = useWidgetsStore();
+  const navigate = useUiStore((s) => s.navigate);
   const [asking, setAsking] = useState(false);
   const { title, text } = stateOf(status);
   const warning = supportWarning(status);
@@ -45,7 +47,7 @@ function Hero({ status, options }: { status: WidgetStatus; options: WidgetOption
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {status.running ? (
-            <Button variant="secondary" icon={Settings2} onClick={() => void openSettings()} disabled={busy !== null}>
+            <Button variant="secondary" icon={Settings2} onClick={() => navigate('widgetAll')}>
               All settings
             </Button>
           ) : (

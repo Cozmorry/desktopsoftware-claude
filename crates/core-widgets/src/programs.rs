@@ -1,0 +1,150 @@
+// Copyright 2026 Tahsan Ahmed Rafat and contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The programs that have a window open now, for choosing which of them get
+//! the glass of the widgets.
+
+use serde::Serialize;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Program {
+    /// File name in small letters, as the widgets compare it.
+    pub file: String,
+    pub name: String,
+}
+
+/// Have a switch of their own, have glass already, or are the desktop.
+const NAMED: &[&str] = &[
+    "explorer.exe",
+    "systemsettings.exe",
+    "notepad.exe",
+    "calculatorapp.exe",
+    "windowsterminal.exe",
+    "applicationframehost.exe",
+    "windows-all-in-one-utility.exe",
+    "utility-widgets.exe",
+    "utility-updater.exe",
+];
+
+/// Folders of shops for games. The widgets leave games alone, so they are not
+/// offered here.
+const GAME_FOLDERS: &[&str] = &[
+    r"\steamapps\common\",
+    r"\epic games\",
+    r"\riot games\",
+    r"\ea games\",
+    r"\origin games\",
+    r"\ubisoft game launcher\games\",
+    r"\gog games\",
+    r"\gog galaxy\games\",
+    r"\xboxgames\",
+];
+
+/// The file name to show for a program at `path`, unless it is not offered.
+fn offered(path: &str) -> Option<String> {
+    let path = path.to_lowercase();
+    let file = path
+        .rsplit('\\')
+        .next()
+        .filter(|file| file.ends_with(".exe"))?;
+    let named = NAMED.contains(&file);
+    let game = GAME_FOLDERS.iter().any(|folder| path.contains(folder));
+    (!named && !game).then(|| file.to_owned())
+}
+
+/// Open programs by name, each once.
+pub fn open() -> Vec<Program> {
+    let mut all: Vec<Program> = Vec::new();
+    for path in imp::paths() {
+        let Some(file) = offered(&path) else { continue };
+        if all.iter().any(|program| program.file == file) {
+            continue;
+        }
+        let name = core_system::startup::describe(std::path::Path::new(&path))
+            .unwrap_or_else(|| file.trim_end_matches(".exe").to_owned());
+        all.push(Program { file, name });
+    }
+    all.sort_by_key(|program| program.name.to_lowercase());
+    all
+}
+
+#[cfg(windows)]
+mod imp {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetWindow, GetWindowLongPtrW,
+        GetWindowThreadProcessId, IsWindowVisible, WS_CAPTION, WS_EX_TOOLWINDOW, WS_THICKFRAME,
+    };
+
+    /// A window people know: on the taskbar, with a frame.
+    unsafe fn is_main(window: HWND) -> bool {
+        unsafe {
+            let style = GetWindowLongPtrW(window, GWL_STYLE) as u32;
+            let extended = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32;
+            let mut cloaked = 0u32;
+            DwmGetWindowAttribute(window, DWMWA_CLOAKED as u32, (&raw mut cloaked).cast(), 4);
+            IsWindowVisible(window) != 0
+                && cloaked == 0
+                && (style & WS_CAPTION == WS_CAPTION || style & WS_THICKFRAME != 0)
+                && extended & WS_EX_TOOLWINDOW == 0
+                && GetWindow(window, GW_OWNER).is_null()
+        }
+    }
+
+    unsafe extern "system" fn add(window: HWND, list: LPARAM) -> i32 {
+        unsafe {
+            if is_main(window) {
+                let mut pid = 0;
+                GetWindowThreadProcessId(window, &mut pid);
+                (*(list as *mut Vec<u32>)).push(pid);
+            }
+        }
+        1
+    }
+
+    pub fn paths() -> Vec<String> {
+        let mut pids: Vec<u32> = Vec::new();
+        // The list outlives the call, which runs on this thread.
+        unsafe { EnumWindows(Some(add), (&raw mut pids) as LPARAM) };
+        pids.sort_unstable();
+        pids.dedup();
+        pids.into_iter()
+            .filter_map(crate::desktop::program_of)
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect()
+    }
+}
+
+#[cfg(not(windows))]
+mod imp {
+    pub fn paths() -> Vec<String> {
+        Vec::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offers_programs_but_no_games_and_nothing_twice() {
+        let discord = r"C:\Users\Ada\AppData\Local\Discord\app-1\Discord.exe";
+        assert_eq!(offered(discord).as_deref(), Some("discord.exe"));
+        assert_eq!(offered(r"C:\Windows\explorer.exe"), None);
+        assert_eq!(
+            offered(r"E:\SteamLibrary\steamapps\common\Rivals\Marvel.exe"),
+            None
+        );
+        assert_eq!(
+            offered(r"C:\Program Files\Epic Games\Fortnite\Game.exe"),
+            None
+        );
+        assert_eq!(offered(""), None);
+        let open = open();
+        let mut files: Vec<_> = open.iter().map(|program| &program.file).collect();
+        files.sort();
+        files.dedup();
+        assert_eq!(files.len(), open.len());
+    }
+}

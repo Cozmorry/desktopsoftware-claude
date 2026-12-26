@@ -11,7 +11,7 @@ import { ChoiceRow, Row, Rows, SwitchRow } from './rows';
 import { WidgetSettings } from './WidgetsFrame';
 
 /** What is on the bar in its order, then what could be. */
-function Islands({ order }: { order: string[] }) {
+export function Islands({ order }: { order: string[] }) {
   const set = useWidgetsStore((s) => s.set);
   const off = ISLANDS.filter((island) => !order.includes(island.id)).map((island) => island.id);
   return (
@@ -73,6 +73,11 @@ function Controls({ options }: { options: WidgetOptions }) {
         <Rows>
           <ChoiceRow options={options} name="edge" title="Place on the screen" choices={[{ value: 'bottom', label: 'Bottom' }, { value: 'top', label: 'Top' }]} />
           <ChoiceRow
+            options={options} name="barGlass" title="Glass behind the whole bar"
+            hint={{ maximised: 'Appears while a window is maximised, like the taskbar of Windows.', always: 'Always there, like the taskbar of Windows.', never: 'Only the widgets themselves are glass.' }[options.barGlass]}
+            choices={[{ value: 'maximised', label: 'Maximised' }, { value: 'always', label: 'Always' }, { value: 'never', label: 'Never' }]}
+          />
+          <ChoiceRow
             options={options} name="startAt" title="Start opens"
             hint={{ apps: 'Above the app icons.', pill: 'Out of the clock pill, wherever that is on the bar.', left: 'At the left of the screen.', middle: 'In the middle of the screen.', right: 'At the right of the screen.' }[options.startAt]}
             choices={[{ value: 'apps', label: 'Apps' }, { value: 'pill', label: 'Pill' }, { value: 'left', label: 'Left' }, { value: 'middle', label: 'Middle' }, { value: 'right', label: 'Right' }]}
@@ -81,6 +86,7 @@ function Controls({ options }: { options: WidgetOptions }) {
             options={options} name="hide" title="Hide by itself" hint="Touch the edge of the screen to bring it back."
             choices={[{ value: 'never', label: 'Never' }, { value: 'covered', label: 'When covered' }, { value: 'always', label: 'Always' }]}
           />
+          <SwitchRow options={options} name="appsInMiddle" title="Keep the apps in the middle" hint="The rest of the bar grows to the left and right of them." />
           <IconSize value={options.iconSize} />
           <SwitchRow options={options} name="magnify" title="Icons grow under the pointer" />
           <SwitchRow options={options} name="floatingPanels" title="Floating panels" hint="Panels open above the bar, so nothing on it moves." />

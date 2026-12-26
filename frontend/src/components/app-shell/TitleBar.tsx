@@ -100,7 +100,7 @@ export function TitleBar({ onOpenSearch, resolvedMode }: { onOpenSearch: () => v
           className="glass-pill flex h-7 w-full max-w-[380px] items-center gap-2 px-3 text-[12px] text-faint transition-colors hover:text-muted"
         >
           <Search size={13} aria-hidden />
-          <span className="flex-1 text-left">Search pages, settings and tweaks…</span>
+          <span className="flex-1 text-left">Search pages, drivers, widgets and settings…</span>
           <kbd className="rounded-md px-1.5 text-[10px] font-medium" style={{ background: 'var(--hover)' }}>
             Ctrl K
           </kbd>

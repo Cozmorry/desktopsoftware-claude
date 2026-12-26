@@ -26,3 +26,5 @@ pub use smooth_shapes::{color, geom, rect, Rect};
 
 /// The one place the product name lives.
 pub const APP: &str = "Smooth";
+/// Utility: what it is called where people read it. `APP` stays the name of its folder, its entries and its windows.
+pub const NAME: &str = "Desktop Utility";

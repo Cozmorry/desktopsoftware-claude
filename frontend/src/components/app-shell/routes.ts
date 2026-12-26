@@ -21,6 +21,7 @@ import {
   PanelBottom,
   PanelsTopLeft,
   RefreshCw,
+  Settings2,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -33,7 +34,7 @@ import type { ViewId } from '../../types/models';
 
 export type NavIcon = ComponentType<{ size?: number; className?: string; strokeWidth?: number; 'aria-hidden'?: boolean }>;
 
-export type RouteGroup = 'home' | 'monitor' | 'storage' | 'clean' | 'optimize' | 'activity' | 'booster' | 'care' | 'desktop' | 'control' | 'system';
+export type RouteGroup = 'home' | 'monitor' | 'storage' | 'clean' | 'optimize' | 'activity' | 'booster' | 'care' | 'desktop' | 'control' | 'all' | 'system';
 
 /** The sections of the app; each has its own sidebar. Settings is shared. */
 export type AppMode = 'utility' | 'drivers' | 'widgets';
@@ -69,6 +70,7 @@ export const GROUP_LABEL: Record<RouteGroup, string> = {
   care: 'Care',
   desktop: 'Desktop',
   control: 'Panels & keys',
+  all: 'Widgets',
   system: 'System',
 };
 
@@ -254,6 +256,13 @@ export const ROUTES: RouteDef[] = [
     lead: 'Keys & privacy.', sub: 'What the widgets take over, keep and send.',
     keywords: 'widgets windows key alt tab win v clipboard history privacy shortcuts',
     page: named(() => import('../widgets/WidgetKeysPage'), 'WidgetKeysPage'),
+  },
+  // Its button has a place of its own below the others (Sidebar).
+  {
+    id: 'widgetAll', mode: 'widgets', label: 'All settings', group: 'all', icon: Settings2,
+    lead: 'All settings.', sub: 'Everything the widgets can be told, in one place.',
+    keywords: 'widgets options preferences language clock font weather calendar github notifications search engine ai limits',
+    page: named(() => import('../widgets/WidgetAllPage'), 'WidgetAllPage'),
   },
   {
     id: 'settings', mode: 'shared', label: 'Settings', group: 'system', icon: Wrench,

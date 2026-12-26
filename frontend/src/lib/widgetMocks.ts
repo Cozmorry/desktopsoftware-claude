@@ -1,4 +1,5 @@
 import type { WidgetOptions, WidgetStatus } from '../types/widgets';
+import { WIDGET_DEFAULTS } from './widgetDefaults';
 
 // Made-up widgets for the browser preview, which can't start programs.
 // `&windows=10` shows the page as Windows 10 does, `&laptop=1` as a laptop.
@@ -16,12 +17,7 @@ const status: WidgetStatus = {
   trial: false,
   taskbarHidden: false,
   startWithWindows: false,
-  options: {
-    theme: 'auto', glass: 'live', accent: '', glassApps: [], glassMotion: true, motion: 'springy', size: 'normal', edge: 'bottom', startAt: 'apps', hide: 'never', iconSize: 26,
-    allScreens: true, floatingPanels: false, magnify: true, islands: ['disk', 'memory', 'cpu', 'status', 'pill', 'apps', 'ai'],
-    music: true, timer: true, stash: true, todo: true, notifications: true, calendar: true,
-    replaceTaskbar: true, winKey: true, altTab: true, clipboardKey: true, clipboardHistory: true,
-  },
+  options: { ...WIDGET_DEFAULTS },
   optionsError: null,
 };
 
@@ -40,6 +36,12 @@ async function mockRender(dark: boolean): Promise<unknown> {
 }
 
 export async function mockWidgets(command: string, args?: Record<string, unknown>): Promise<unknown> {
+  if (command === 'widgets_programs') {
+    return ['Discord', 'Google Chrome', 'Spotify', 'Steam', 'Visual Studio Code'].map((name) => ({ name, file: `${name.toLowerCase().replaceAll(' ', '')}.exe` }));
+  }
+  if (command === 'widgets_towns') {
+    return [{ name: String(args?.name ?? ''), region: 'Example region, Country', lat: 23.7, lon: 90.4 }];
+  }
   if (command !== 'widgets_status') await new Promise((resolve) => window.setTimeout(resolve, 400));
   switch (command) {
     case 'widgets_render':

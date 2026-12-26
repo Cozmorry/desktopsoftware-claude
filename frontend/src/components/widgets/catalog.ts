@@ -22,11 +22,12 @@ import {
   RectangleEllipsis,
   Settings,
   Smartphone,
+  SquareMenu,
   SquareTerminal,
   Timer,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { WidgetStatus } from '../../types/widgets';
+import type { WidgetProgram, WidgetStatus } from '../../types/widgets';
 
 export interface IslandInfo {
   id: string;
@@ -58,6 +59,7 @@ export const ISLANDS: IslandInfo[] = [
 export const GLASS_APPS: { id: string; label: string; hint?: string; icon: LucideIcon }[] = [
   { id: 'explorer', label: 'File Explorer', hint: 'With its dialogs, such as Properties and Run', icon: FolderOpen },
   { id: 'settings', label: 'Windows Settings', icon: Settings },
+  { id: 'menus', label: 'Classic right-click menus', hint: 'Such as Show more options, in every program. The new menu of the desktop has glass from Windows', icon: SquareMenu },
   { id: 'notepad', label: 'Notepad', icon: NotebookPen },
   { id: 'calculator', label: 'Calculator', icon: Calculator },
   { id: 'terminal', label: 'Terminal', hint: 'And other console windows', icon: SquareTerminal },
@@ -126,4 +128,11 @@ export function supportWarning(status: Pick<WidgetStatus, 'support'>): string | 
     case 'none':
       return 'The widgets can’t run on this version of Windows.';
   }
+}
+
+/** Open programs and those switched off before, by name. */
+export function mergePrograms(open: WidgetProgram[], without: string[]): WidgetProgram[] {
+  const known = new Set(open.map(({ file }) => file));
+  const closed = without.filter((file) => !known.has(file)).map((file) => ({ file, name: file.replace(/\.exe$/, '') }));
+  return [...open, ...closed].sort((a, b) => a.name.localeCompare(b.name));
 }

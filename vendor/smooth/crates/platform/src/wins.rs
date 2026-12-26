@@ -173,6 +173,11 @@ pub fn icon(h: isize) -> Option<Pixels> {
     own.or_else(|| [GCLP_HICON, GCLP_HICONSM].into_iter().find_map(|i| read(of_class(i)))).map(image::trim)
 }
 
+/// Does it fill the screen it is on, but for the bar?
+pub fn maximised(h: isize) -> bool {
+    unsafe { IsZoomed(hwnd(h)) }.as_bool()
+}
+
 pub fn foreground() -> isize {
     unsafe { id(GetForegroundWindow()) }
 }

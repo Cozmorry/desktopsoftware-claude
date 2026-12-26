@@ -45,10 +45,12 @@ saving. On a desktop PC all of that is left out, including the Power tile.
 | Turn on | After asking once, runs it in place of the taskbar. It takes the Windows key, Alt+Tab, Win+A, Win+B and Win+V |
 | Turn off, Bring it back | `--quit`. If the taskbar is still hidden a few seconds later, `--restore` |
 | Look, Bar, Home panel, Keys & privacy | Change only the chosen value in `%LOCALAPPDATA%\Smooth\config.toml`, then `--reload`: running widgets show it at once. The file as it was before the first change is kept as `config.before-utility.toml` |
-| Windows with glass (Look) | File Explorer, Settings, Notepad, Calculator, Terminal and every other app, each with its own switch. Puts a window with live blur behind each of their windows and makes that window slightly see-through, as much as Tint in All settings says. Never games, anything full screen or a program that runs as administrator. Windows 11 only; off by default |
+| Windows with glass (Look) | File Explorer, Settings, classic right-click menus, Notepad, Calculator, Terminal and every other app, each with its own switch; below Every other app, one for each app that is open. Puts a window with live blur behind each of their windows and makes that window a little see-through, as much as Tint says; the glass is brighter in return, so text stays easy to read. Never games (by their folder, their engine or what Windows knows), anything full screen or a program that runs as administrator. Windows 11 only; on for File Explorer, Settings and the menus. The newer right-click menu of the desktop is not among them: Windows gives it glass of its own, and changing it takes code inside Explorer |
 | Springy opening (Look) | Moves a new window up to its place with the spring of the panels while it fades in. Lets go as soon as you or the program move the window. Closing is not animated: Windows removes the window first |
 | Start opens (Bar) | Above the apps, out of the clock pill (as in the original), or at the left, middle or right |
-| All settings (sidebar) | Opens the complete settings window of the running widgets |
+| Glass behind the whole bar (Bar) | A sheet of glass under the islands across the screen, in the strip that maximised windows leave free. While a window on that screen is maximised (default), always or never. Not over full-screen programs; clicks go through it |
+| Keep the apps in the middle (Bar) | The app icons stay in the middle of the screen while the rest grows outwards, panels included. Only when one side has no room left does the row move. Off: the row is centred as a whole, as in the original |
+| All settings (sidebar) | A page with every setting of `config.toml` and a search (`allSettings.tsx`, `options.rs`). It works while the widgets are off. Which tray icons are pinned, connecting Claude Code and the place of each AI account need the widgets themselves; a button opens their own settings window |
 | Start with Windows | A Run entry named Smooth. Turning it off only marks the entry disabled, as Task Manager does |
 
 ## Safety
@@ -72,7 +74,8 @@ saving. On a desktop PC all of that is left out, including the Power tile.
 
 There is no account and no telemetry. What you copy is remembered in a folder on
 the PC, which can be switched off under Keys & privacy. Weather, calendars and
-GitHub activity use the network only once you set them up. The program does not
+GitHub activity use the network only once you set them up. Looking for
+your town sends the name you type to Open-Meteo (`towns.rs`). The program does not
 look for new versions of itself.
 
 ## Updating and removing

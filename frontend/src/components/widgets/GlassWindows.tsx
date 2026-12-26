@@ -1,0 +1,83 @@
+import { AppWindow, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { invoke } from '../../lib/bridge';
+import { useWidgetsStore } from '../../stores/widgetsStore';
+import type { WidgetOptions, WidgetProgram } from '../../types/widgets';
+import { IconButton } from '../ui/Button';
+import { GlassCard } from '../ui/GlassCard';
+import { Switch } from '../ui/Switch';
+import { GLASS_APPS, mergePrograms } from './catalog';
+import { Row, Rows, SwitchRow } from './rows';
+
+/** A switch for each program that counts as "every other app". New ones have glass until they are switched off here. */
+function Programs({ without }: { without: string[] }) {
+  const set = useWidgetsStore((s) => s.set);
+  const [open, setOpen] = useState<WidgetProgram[]>([]);
+  const load = useCallback(() => {
+    void invoke<WidgetProgram[]>('widgets_programs').then(setOpen).catch(() => {});
+  }, []);
+  useEffect(() => {
+    load();
+    // Whoever opens a program to find it here comes back to a new list.
+    window.addEventListener('focus', load);
+    return () => window.removeEventListener('focus', load);
+  }, [load]);
+  const programs = mergePrograms(open, without);
+  return (
+    <div className="py-2.5">
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-medium text-text">Which apps</p>
+          <p className="text-[11.5px] leading-snug text-muted">Switch off the ones that are to stay as they are. Open an app to see it here. Games are never changed.</p>
+        </div>
+        <IconButton icon={RefreshCw} label="Look for open apps again" size={14} onClick={load} />
+      </div>
+      <ul className="mt-2 flex max-h-72 flex-col divide-y divide-[var(--border)] overflow-y-auto rounded-[12px] px-3" style={{ background: 'var(--surface-sunken)' }} aria-label="Apps with glass">
+        {programs.map(({ file, name }) => {
+          const on = !without.includes(file);
+          return (
+            <li key={file} className="flex items-center gap-3 py-2">
+              <AppWindow size={15} className={on ? 'shrink-0 text-accent' : 'shrink-0 text-faint'} aria-hidden />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[12.5px] font-medium text-text">{name}</p>
+                <p className="truncate text-[11px] text-muted">{file}</p>
+              </div>
+              <Switch label={`Glass for ${name}`} checked={on} onChange={() => set('glassExcept', on ? [...without, file] : without.filter((other) => other !== file))} />
+            </li>
+          );
+        })}
+        {programs.length === 0 && <li className="py-3 text-[12px] text-muted">No other app is open.</li>}
+      </ul>
+    </div>
+  );
+}
+
+/** What the glass behind other windows does, or why there can be none now. */
+function glassNote(options: WidgetOptions, windows10: boolean, running: boolean): string {
+  if (windows10) return 'Needs Windows 11.';
+  if (options.glass === 'solid') return 'Choose Live or Wallpaper above to use it.';
+  const what = 'The blurred glass of the widgets as the background of other windows. Nothing in those programs is changed. Games, full-screen windows and programs running as administrator are left alone.';
+  return running ? what : `${what} It shows while the widgets are on.`;
+}
+
+export function GlassWindows({ options }: { options: WidgetOptions }) {
+  const set = useWidgetsStore((s) => s.set);
+  const running = useWidgetsStore((s) => s.status?.running ?? false);
+  const windows10 = useWidgetsStore((s) => s.status?.support === 'windows10');
+  const possible = !windows10 && options.glass !== 'solid';
+  const chosen = options.glassApps;
+  const toggle = (id: string) => set('glassApps', chosen.includes(id) ? chosen.filter((app) => app !== id) : [...chosen, id]);
+  return (
+    <GlassCard title="Windows with glass" subtitle={glassNote(options, windows10, running)}>
+      <Rows>
+        {GLASS_APPS.map(({ id, label, hint, icon }) => (
+          <Row key={id} icon={icon} title={label} {...(hint ? { hint } : {})}>
+            <Switch label={`Glass for ${label}`} checked={possible && chosen.includes(id)} disabled={!possible} onChange={() => toggle(id)} />
+          </Row>
+        ))}
+        {possible && chosen.includes('others') && <Programs without={options.glassExcept} />}
+        {possible && chosen.length > 0 && <SwitchRow options={options} name="glassMotion" title="Springy opening" hint="New windows fade in and spring up like the panels of the bar." />}
+      </Rows>
+    </GlassCard>
+  );
+}

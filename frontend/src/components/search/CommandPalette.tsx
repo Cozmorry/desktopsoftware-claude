@@ -2,8 +2,12 @@ import { Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '../../lib/bridge';
 import { fuzzyScore } from '../../lib/fuzzy';
+import { spotlight } from '../../lib/spotlight';
+import { useDriverStore } from '../../stores/driverStore';
 import { useUiStore } from '../../stores/uiStore';
-import { GROUP_LABEL, ROUTES } from '../app-shell/routes';
+import { GROUP_LABEL, ROUTES, routeFor } from '../app-shell/routes';
+import type { RouteDef } from '../app-shell/routes';
+import { PLACES } from './places';
 import type { DiskInfo } from '../../types/metrics';
 import type { DebloatItem, StartupEntry } from '../../types/maintenance';
 import type { ViewId } from '../../types/models';
@@ -16,14 +20,36 @@ interface SearchResult {
   view: ViewId;
   /** Pre-fills the destination page's filter when navigating. */
   pendingSearch?: string;
+  /** Text on the page to scroll to and light up. */
+  spot?: string;
+}
+
+/** Most results shown at once. */
+const SHOWN = 20;
+/** Letters that only happen to be in the text, far apart, score lower than this. */
+const LEAST_SCORE = 28;
+
+/** Where a page is, by the sidebar people know it from. */
+function placeOf(route: RouteDef): string {
+  const section = { drivers: 'Driver Booster', widgets: 'Widgets', utility: GROUP_LABEL[route.group], shared: 'App' }[route.mode];
+  return `${section} / ${route.label}`;
 }
 
 const PAGES: SearchResult[] = ROUTES.map((route) => ({
   id: `page-${route.id}`,
   title: route.label,
-  trail: `${GROUP_LABEL[route.group]} / ${route.label}`,
+  trail: placeOf(route),
   keywords: `${route.keywords} ${route.sub}`,
   view: route.id,
+}));
+
+const OPTIONS: SearchResult[] = PLACES.map(({ title, view, words }) => ({
+  id: `place-${view}-${title}`,
+  title,
+  trail: placeOf(routeFor(view)),
+  keywords: words ?? '',
+  view,
+  ...(view === 'widgetAll' ? { pendingSearch: title } : { spot: title }),
 }));
 
 function bestScore(query: string, result: SearchResult): number {
@@ -42,6 +68,8 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const [debloatItems, setDebloatItems] = useState<DebloatItem[]>([]);
   const [startup, setStartup] = useState<StartupEntry[]>([]);
   const [disks, setDisks] = useState<DiskInfo[]>([]);
+  const drivers = useDriverStore((s) => s.report);
+  const loadDrivers = useDriverStore((s) => s.loadLast);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Reset and pull the live sources whenever the palette opens.
@@ -53,10 +81,23 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     void invoke<DebloatItem[]>('debloat_list').then(setDebloatItems).catch(() => {});
     void invoke<StartupEntry[]>('startup_list').then(setStartup).catch(() => {});
     void invoke<DiskInfo[]>('list_disks').then(setDisks).catch(() => {});
-  }, [open]);
+    // The last scan, from the disk; nothing is scanned for a search.
+    void loadDrivers();
+  }, [open, loadDrivers]);
 
   const everything = useMemo<SearchResult[]>(() => {
-    const results: SearchResult[] = [...PAGES];
+    const results: SearchResult[] = [...PAGES, ...OPTIONS];
+    for (const { device } of drivers?.items ?? []) {
+      if (device.isVirtual) continue;
+      results.push({
+        id: `driver-${device.deviceId}`,
+        title: device.name,
+        trail: 'Driver Booster / Scan',
+        keywords: `driver ${device.manufacturer} ${device.category}`,
+        view: 'driverScan',
+        spot: device.name,
+      });
+    }
     for (const item of debloatItems) {
       results.push({
         id: `debloat-${item.id}`,
@@ -86,14 +127,14 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       });
     }
     return results;
-  }, [debloatItems, startup, disks]);
+  }, [debloatItems, startup, disks, drivers]);
 
   const results = useMemo(() => {
     return everything
       .map((result) => ({ result, score: bestScore(query, result) }))
-      .filter((entry) => entry.score > 0)
+      .filter((entry) => entry.score > (query.trim() ? LEAST_SCORE : 0))
       .sort((a, b) => b.score - a.score)
-      .slice(0, 12)
+      .slice(0, SHOWN)
       .map((entry) => entry.result);
   }, [everything, query]);
 
@@ -107,6 +148,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     if (!result) return;
     setView(result.view);
     if (result.pendingSearch !== undefined) setPendingSearch(result.pendingSearch);
+    if (result.spot !== undefined) spotlight(result.spot);
     onClose();
   };
 
@@ -120,7 +162,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
         role="dialog"
         aria-modal="true"
         aria-label="Search everything"
-        className="panel glass animate-rise-in w-full max-w-xl overflow-hidden shadow-2xl"
+        className="glass-raised animate-rise-in w-full max-w-xl overflow-hidden rounded-[var(--r-lg)]"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-center gap-2.5 border-b border-border px-4 py-3">
@@ -143,7 +185,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                 onClose();
               }
             }}
-            placeholder="Search pages, tweaks, startup apps, disks…"
+            placeholder="Search pages, drivers, widgets, tweaks, settings…"
             aria-label="Search everything"
             className="flex-1 bg-transparent text-[13px] text-text outline-none placeholder:text-faint"
           />
@@ -168,7 +210,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                 <span className={`text-[13.5px] ${index === active ? 'text-accent' : 'text-text'}`}>
                   {result.title}
                 </span>
-                <span className="text-[11px] text-faint">{result.trail}</span>
+                <span className="text-[11px] text-muted">{result.trail}</span>
               </button>
             </li>
           ))}

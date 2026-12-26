@@ -40,6 +40,28 @@ function Island({ id, options, rendering }: { id: string; options: WidgetOptions
   );
 }
 
+/** The islands in a row, or with the apps in the middle and the others growing away from them. */
+function Islands({ options, rendering }: { options: WidgetOptions; rendering: Rendering }) {
+  const { islands } = options;
+  const apps = islands.indexOf('apps');
+  const show = (ids: string[]) => (
+    <AnimatePresence initial={false} mode="popLayout">
+      {ids.map((id) => (
+        <Island key={id} id={id} options={options} rendering={rendering} />
+      ))}
+    </AnimatePresence>
+  );
+  if (!options.appsInMiddle || apps < 0) return show(islands);
+  const side = (justifyContent: string): CSSProperties => ({ display: 'flex', flex: '1 1 0', gap: u(8), justifyContent });
+  return (
+    <>
+      <div style={side('flex-end')}>{show(islands.slice(0, apps))}</div>
+      {show(['apps'])}
+      <div style={side('flex-start')}>{show(islands.slice(apps + 1))}</div>
+    </>
+  );
+}
+
 function Desktop({ rendering, options, panels }: { rendering: Rendering; options: WidgetOptions; panels: boolean }) {
   const top = options.edge === 'top';
   const hidden = options.hide === 'always';
@@ -57,11 +79,7 @@ function Desktop({ rendering, options, panels }: { rendering: Rendering; options
         // A bar that hides peeks over the edge.
         style={{ gap: u(8), padding: `${u(10)} 0`, opacity: hidden ? 0.45 : 1, transform: hidden ? `translateY(${top ? '-55%' : '55%'})` : undefined }}
       >
-        <AnimatePresence initial={false} mode="popLayout">
-          {options.islands.map((id) => (
-            <Island key={id} id={id} options={options} rendering={rendering} />
-          ))}
-        </AnimatePresence>
+        <Islands options={options} rendering={rendering} />
       </div>
       {!options.replaceTaskbar && !top && <WindowsTaskbar />}
     </div>

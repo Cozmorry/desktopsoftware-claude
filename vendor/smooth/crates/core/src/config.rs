@@ -23,11 +23,16 @@ choice!(
 );
 choice!(
     /// Utility: what can have glass behind its windows. `Others`: everything that is not named here.
-    GlassApp { Explorer, Settings, Notepad, Calculator, Terminal, Others }
+    /// `Menus`: the classic menus of all programs, which are windows of their own.
+    GlassApp { Explorer, Settings, Menus, Notepad, Calculator, Terminal, Others }
 );
 choice!(
     /// Utility: where Start opens: above its button, out of the pill, or at a place of the screen.
     StartAt { Apps, Pill, Left, Middle, Right }
+);
+choice!(
+    /// Utility: when a sheet of glass lies behind the whole bar, from one side of the screen to the other.
+    Shelf { Maximised, Never, Always }
 );
 choice!(
     /// When the bar leaves by itself.
@@ -188,6 +193,8 @@ pub struct Look {
     pub album_colour: bool,
     /// Utility: programs whose windows have glass behind them. Windows 11 only.
     pub glass_apps: Vec<GlassApp>,
+    /// Utility: of `Others`, the programs that stay as they are, by their file names in small letters.
+    pub glass_except: Vec<String>,
     /// Utility: and new ones come up with a spring.
     pub glass_motion: bool,
 }
@@ -203,6 +210,9 @@ pub struct Bar {
     /// Open panels beside the bar without moving its islands.
     pub floating_panels: bool,
     pub start_at: StartAt,
+    /// Utility: the apps stay in the middle of the screen, and what is beside them grows outwards.
+    pub apps_in_middle: bool,
+    pub shelf: Shelf,
     pub hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
@@ -222,6 +232,14 @@ pub struct Bar {
 }
 
 impl Look {
+    /// `file`: such as `discord.exe`.
+    pub fn toggle_except(&mut self, file: &str) {
+        if self.glass_except.iter().any(|f| f == file) {
+            self.glass_except.retain(|f| f != file);
+        } else {
+            self.glass_except.push(file.to_owned());
+        }
+    }
     pub fn toggle_glass(&mut self, app: GlassApp) {
         if self.glass_apps.contains(&app) {
             self.glass_apps.retain(|a| *a != app);
@@ -355,7 +373,8 @@ impl Default for Look {
             speed: MotionSpeed::Normal,
             marquee: true,
             album_colour: true,
-            glass_apps: vec![],
+            glass_apps: vec![GlassApp::Explorer, GlassApp::Settings, GlassApp::Menus],
+            glass_except: vec![],
             glass_motion: true,
         }
     }
@@ -370,6 +389,8 @@ impl Default for Bar {
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
             start_at: StartAt::Apps,
+            apps_in_middle: true,
+            shelf: Shelf::Maximised,
             hide: Hide::Never,
             reserve_space: true,
             icon_size: 26.0,

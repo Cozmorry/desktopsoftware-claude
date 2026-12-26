@@ -80,13 +80,15 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
 - A floating glass bar with apps, date, weather, memory, CPU and disks, and a
   home panel with music, timer, to-do list, notifications and calendar.
 - Start and search, quick settings, a clipboard list and a window switcher.
-- Theme, accent, contents and keys are set in the app and show on the desktop
-  right away. Try them beside your taskbar first; it comes back when you turn
-  them off.
+- The same blurred glass behind File Explorer, Settings, classic right-click
+  menus and any other app you choose, with a switch for each. Games are left
+  alone, and nothing is loaded into other programs.
+- Every setting is in the app, with a search, and shows on the desktop right
+  away. In 16 languages. Try them beside your taskbar first; it comes back when
+  you turn them off.
 - They are made from the open-source program
   [Smooth](https://github.com/fursonek/smooth) (GPL-3.0), whose source is in
-  [`vendor/smooth`](vendor/smooth). File Explorer, Settings and other
-  windows can have the same glass background. Made for Windows 11, limited on Windows 10.
+  [`vendor/smooth`](vendor/smooth). Made for Windows 11, limited on Windows 10.
   See [docs/widgets.md](docs/widgets.md).
 
 <p align="center">
@@ -111,7 +113,7 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
     <td><img src="assets/screenshots/widget-bar-dark.webp" alt="Choosing what is on the bar, in which order, and where it sits"></td>
   </tr>
   <tr>
-    <td><img src="assets/screenshots/widget-look-light.webp" alt="Theme, accent, glass and size of the widgets"></td>
+    <td><img src="assets/screenshots/widget-all-light.webp" alt="All settings of the widgets with their search, and the apps that have glass"></td>
     <td><img src="assets/screenshots/widget-gallery-dark.webp" alt="Home panel, weather and sound widgets"></td>
   </tr>
   <tr>
