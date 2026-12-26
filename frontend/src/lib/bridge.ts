@@ -254,9 +254,9 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
     case 'updater_signing_configured':
       return false as T;
     default:
-      if (command.startsWith('widgets_')) {
-        const { mockWidgets } = await import('./widgetMocks');
-        return (await mockWidgets(command, args)) as T;
+      if (command.startsWith('widgets_') || command === 'window_wallpaper') {
+        const { mockWallpaper, mockWidgets } = await import('./widgetMocks');
+        return (await (command === 'window_wallpaper' ? mockWallpaper() : mockWidgets(command, args))) as T;
       }
       if (command.startsWith('drivers_') || command.startsWith('game_components')) {
         if (!sampleDriverData) return noHardwareInPreview<T>(command);

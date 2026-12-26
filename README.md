@@ -5,7 +5,7 @@
 <h1 align="center">Windows All-in-One Utility</h1>
 
 <p align="center">
-  Clean, debloat, monitor and update a Windows PC from one fast app.<br>
+  Clean, debloat, monitor, update and restyle a Windows PC from one fast app.<br>
   Free and open source, written in Rust. Every change it makes can be undone.
 </p>
 
@@ -80,12 +80,17 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
 - A floating glass bar with apps, date, weather, memory, CPU and disks, and a
   home panel with music, timer, to-do list, notifications and calendar.
 - Start and search, quick settings, a clipboard list and a window switcher.
-- Theme, accent, contents and keys are set in the app with a live preview. Try
-  them beside your taskbar first; it comes back when you turn them off.
+- Theme, accent, contents and keys are set in the app and show on the desktop
+  right away. Try them beside your taskbar first; it comes back when you turn
+  them off.
 - They are made from the open-source program
   [Smooth](https://github.com/fursonek/smooth) (GPL-3.0), whose source is in
   [`vendor/smooth`](vendor/smooth). Made for Windows 11, limited on Windows 10.
   See [docs/widgets.md](docs/widgets.md).
+
+<p align="center">
+  <img src="assets/screenshots/widgets-desktop-dark.webp" alt="The widgets on a desktop: quick settings, the home panel with music, timer, clipboard and calendar, Start, and the floating bar" width="100%">
+</p>
 
 <table>
   <tr>
@@ -99,6 +104,14 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
   <tr>
     <td><img src="assets/screenshots/overlay-dark.webp" alt="Overlay settings with a live preview, layouts, position, style and shortcut"></td>
     <td><img src="assets/screenshots/disks-light.webp" alt="Disk health with the SMART health percentage"></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/widgets-light.webp" alt="Widgets overview with a live preview of the desktop"></td>
+    <td><img src="assets/screenshots/widget-bar-dark.webp" alt="Choosing what is on the bar, in which order, and where it sits"></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/widget-look-light.webp" alt="Theme, accent, glass and size of the widgets"></td>
+    <td><img src="assets/screenshots/widget-gallery-dark.webp" alt="Home panel, weather and sound widgets"></td>
   </tr>
   <tr>
     <td><img src="assets/screenshots/analyzer-light.webp" alt="Space analyzer treemap"></td>
@@ -123,7 +136,7 @@ or [GitHub Releases](https://github.com/rafatahmed210907/desktopsoftware-claude/
 | Remove it | Settings > Apps > Installed apps | Delete the folder |
 
 Requirements: Windows 10 or 11 (64-bit) with the WebView2 runtime, which is
-part of Windows 11 and current Windows 10. The download is about 4 MB.
+part of Windows 11 and current Windows 10. The installer is about 6 MB.
 
 To check a download, compare its hash with `SHA256SUMS` on the release page:
 

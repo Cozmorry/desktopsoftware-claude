@@ -4,6 +4,7 @@ import type { WidgetOptions, WidgetStatus } from '../types/widgets';
 // `&windows=10` shows the page as Windows 10 does, `&laptop=1` as a laptop.
 // The pictures come from public/widget-preview/{dark,light}, the output of
 // `smooth --render layers` (git-ignored); without them the preview stays empty.
+// A wallpaper.jpg in the same folder stands in for the one of the desktop.
 const query = new URLSearchParams(window.location.search);
 const status: WidgetStatus = {
   support: query.get('windows') === '10' ? 'windows10' : 'full',
@@ -23,6 +24,13 @@ const status: WidgetStatus = {
   },
   optionsError: null,
 };
+
+export async function mockWallpaper(): Promise<{ image: string | null; color: string | null }> {
+  const image = '/widget-preview/wallpaper.jpg';
+  const type = (await fetch(image, { method: 'HEAD' })).headers.get('content-type');
+  // The dev server answers with the page itself when there is no such file.
+  return { image: type?.startsWith('image/') ? image : null, color: null };
+}
 
 async function mockRender(dark: boolean): Promise<unknown> {
   const folder = `/widget-preview/${dark ? 'dark' : 'light'}`;

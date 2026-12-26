@@ -49,8 +49,14 @@ describe('colours', () => {
     expect(css([1, 0.5, 0, 0.62])).toBe('rgb(255 128 0 / 0.620)');
   });
 
-  it('finds the vivid colour of a picture as #rrggbb and ignores greys', () => {
-    expect(vividColour([10, 10, 10, 255, 200, 20, 20, 255])).toBe('#c81414');
-    expect(vividColour([10, 10, 10, 255, 200, 200, 200, 255])).toBeNull();
+  it('takes the hue that covers most of a picture and makes it readable on dark glass', () => {
+    const picture = (...pixels: [number, number, number][]) => pixels.flatMap((pixel) => [...pixel, 255]);
+    const violet: [number, number, number] = [70, 40, 140];
+    const accent = vividColour(picture(violet, violet, violet, [200, 20, 20], [10, 10, 10]))!;
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(accent.slice(i, i + 2), 16)) as [number, number, number];
+    expect(b).toBeGreaterThan(r);
+    expect(r).toBeGreaterThan(g);
+    expect(Math.min(r, g, b)).toBeGreaterThan(90);
+    expect(vividColour(picture([10, 10, 10], [200, 200, 200]))).toBeNull();
   });
 });

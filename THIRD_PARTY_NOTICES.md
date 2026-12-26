@@ -49,4 +49,6 @@ SOFTWARE.
 - Usage in this project: `utility-widgets.exe` is built from its source in
   `vendor/smooth`, with the changes listed in `vendor/smooth/CHANGES.txt`, and
   shipped next to the app as a separate program under the GPL-3.0. The app runs
-  it and is not linked with it.
+  it and is not linked with it. The method that picks an accent colour from the
+  wallpaper in `frontend/src/components/widgets/useWallpaper.ts` is adapted from
+  the `shapes` crate, used under the Apache License 2.0.
