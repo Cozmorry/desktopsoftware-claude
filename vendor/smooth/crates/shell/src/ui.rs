@@ -450,8 +450,10 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
         Drawn::Mark => {
-            thread_local!(static LOGO: Option<Rc<Bitmap>> = smooth_platform::image::decode(include_bytes!("../res/logo.png"), 0).ok().map(|p| Bitmap::new(p.w, p.h, p.bgra)));
-            if let Some(b) = LOGO.with(|b| b.clone()) {
+            // Never freed: that would be at the very end of the program, when the graphics card is no longer there to take
+            // its part of the picture back, and Windows calls that a crash.
+            thread_local!(static LOGO: std::mem::ManuallyDrop<Option<Rc<Bitmap>>> = std::mem::ManuallyDrop::new(smooth_platform::image::decode(include_bytes!("../res/logo.png"), 0).ok().map(|p| Bitmap::new(p.w, p.h, p.bgra))));
+            if let Some(b) = LOGO.with(|b| Option::clone(b)) {
                 return p.image_fit(&b, r, 1.0);
             }
             // Four drops around a point.

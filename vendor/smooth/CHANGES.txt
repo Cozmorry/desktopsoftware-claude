@@ -79,6 +79,7 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
   down, up or off (overlay.rs, bar.rs, app.rs, uia.rs, config.rs, settings.rs, lang).
   Ideas: github.com/fursonek/smooth/pull/808, 840 and 865, by piotr-krupa and
   ChamathSadaru; written anew.
+- A test that the program ends without a crash after drawing (shell/tests/ends_well.rs).
 - The logo of the widgets is on the Start button and on the program (ui.rs, surface.rs,
   res/logo.png, res/smooth.ico). It is not part of Smooth.
 - Panels fly out of the island or icon they belong to and back into it (lib.rs of
