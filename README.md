@@ -117,7 +117,7 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
     <td><img src="assets/screenshots/widget-bar-dark.webp" alt="Choosing what is on the bar, in which order, and where it sits"></td>
   </tr>
   <tr>
-    <td><img src="assets/screenshots/widget-all-light.webp" alt="All settings of the widgets with their search, and the apps that have glass"></td>
+    <td><img src="assets/screenshots/widget-all-light.webp" alt="All settings of the widgets on one page, with a search"></td>
     <td><img src="assets/screenshots/widget-gallery-dark.webp" alt="Home panel, weather and sound widgets"></td>
   </tr>
   <tr>
