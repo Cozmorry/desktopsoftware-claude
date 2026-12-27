@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatRelative, sameDay } from './time';
+import { formatRelative, formatSpan, sameDay } from './time';
 
 describe('formatRelative', () => {
   const now = new Date(2026, 11, 18, 12, 0, 0).getTime();
@@ -19,5 +19,13 @@ describe('sameDay', () => {
   it('compares local calendar days', () => {
     expect(sameDay(new Date(2026, 0, 1, 0, 1).getTime(), new Date(2026, 0, 1, 23, 59).getTime())).toBe(true);
     expect(sameDay(new Date(2026, 0, 1, 23, 59).getTime(), new Date(2026, 0, 2, 0, 1).getTime())).toBe(false);
+  });
+});
+
+describe('formatSpan', () => {
+  it('names the time a chart covers at each metrics interval', () => {
+    expect([1000, 2000, 5000].map((interval) => formatSpan(300 * interval))).toEqual(['5 minutes', '10 minutes', '25 minutes']);
+    expect([1000, 2000, 5000].map((interval) => formatSpan(90 * interval))).toEqual(['90 seconds', '3 minutes', '7.5 minutes']);
+    expect(formatSpan(60_000)).toBe('minute');
   });
 });

@@ -3,8 +3,10 @@ import type { LucideIcon } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '../../lib/bridge';
+import { messageOf } from '../../lib/errors';
 import { cn } from '../../lib/cn';
 import { formatBytes } from '../../lib/format';
+import { useUndoCount } from '../../lib/undo';
 import { staggerChildren } from '../../lib/motion';
 import { useInsights } from '../../stores/insightsStore';
 import { notify } from '../../stores/notificationStore';
@@ -72,15 +74,26 @@ export function CleanerPage() {
   }, []);
 
   const scanAll = useCallback(() => {
-    setLastReports(null);
     // Previews run on worker threads, so all categories measure at once.
     CLEAN_TARGETS.forEach((target) => void scanOne(target.id));
   }, [scanOne]);
 
-  useEffect(() => {
+  // The button starts over; after a clean the result stays on screen.
+  const rescan = () => {
+    setLastReports(null);
     scanAll();
+  };
+
+  // An undo brings files back, so what was cleaned is no longer true.
+  const undone = useUndoCount((counts) => counts.quarantineRestore);
+  useEffect(() => {
+    setLastReports(null);
+    scanAll();
+  }, [scanAll, undone]);
+
+  useEffect(() => {
     invoke<boolean>('app_is_elevated').then(setElevated).catch(() => setElevated(false));
-  }, [scanAll]);
+  }, []);
 
   const usable = (target: CleanTarget) => {
     const info = CLEAN_TARGETS.find((item) => item.id === target);
@@ -111,16 +124,17 @@ export function CleanerPage() {
       try {
         reports.push(await invoke<CleanReport>('clean_execute', { planId: plan.planId }));
       } catch (err) {
-        notify('high', `Could not clean ${CLEAN_TARGETS.find((item) => item.id === target)?.label}`, String(err));
+        notify('high', `Could not clean ${CLEAN_TARGETS.find((item) => item.id === target)?.label}`, messageOf(err));
       }
     }
     setCleaning(false);
     setReviewing(false);
-    setLastReports(reports);
+    setLastReports(reports.length > 0 ? reports : null);
     scanAll();
     void refreshJunk();
   };
 
+  const restorable = lastReports?.some((report) => report.receipts.some((receipt) => receipt.status.status === 'quarantined')) ?? false;
   const freed = lastReports?.reduce((sum, report) => sum + report.freedBytes, 0) ?? 0;
 
   return (
@@ -139,7 +153,7 @@ export function CleanerPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="ghost" icon={RefreshCw} loading={busyScanning} onClick={scanAll}>
+            <Button variant="ghost" icon={RefreshCw} loading={busyScanning} onClick={rescan}>
               Rescan
             </Button>
             <Button variant="primary" size="lg" icon={Sparkles} disabled={chosen.length === 0 || busyScanning} onClick={() => setReviewing(true)}>
@@ -150,11 +164,19 @@ export function CleanerPage() {
         {lastReports && (
           <motion.p initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="callout callout-good relative mt-4 flex items-center gap-2 text-[12.5px] text-text">
             <Check size={14} className="text-good" aria-hidden />
-            Cleaned {formatBytes(freed)}. Changed your mind?
-            <button type="button" className="font-semibold text-accent underline-offset-2 hover:underline" onClick={() => navigate('quarantine')}>
-              Restore from quarantine
-            </button>
+            Cleaned {formatBytes(freed)}.
+            {restorable && (
+              <>
+                Changed your mind?
+                <button type="button" className="font-semibold text-accent underline-offset-2 hover:underline" onClick={() => navigate('quarantine')}>
+                  Restore from quarantine
+                </button>
+              </>
+            )}
           </motion.p>
+        )}
+        {lastReports?.some((report) => failedCount(report) > 0) && (
+          <p className="relative mt-2 text-[11.5px] text-muted">Some files were in use or protected and stayed where they are. The next clean tries them again.</p>
         )}
       </GlassCard>
 
@@ -297,9 +319,6 @@ export function CleanerPage() {
           })}
         </ul>
       </Dialog>
-      {lastReports && lastReports.some((report) => failedCount(report) > 0) && (
-        <p className="text-[11.5px] text-faint">Some files were in use or protected and were left in place; they'll be picked up next time.</p>
-      )}
     </div>
   );
 }

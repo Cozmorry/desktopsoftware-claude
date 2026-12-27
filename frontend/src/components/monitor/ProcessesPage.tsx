@@ -1,8 +1,10 @@
 import { ArrowDown, ArrowUp, Boxes, ClipboardCopy, Cpu, FolderOpen, Gauge, Globe, HardDrive, Layers, MemoryStick, Search, ShieldCheck, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke } from '../../lib/bridge';
+import { messageOf } from '../../lib/errors';
 import { cn } from '../../lib/cn';
 import { formatBytes, formatRate } from '../../lib/format';
+import { openLink } from '../../lib/links';
 import { useMetricsStore } from '../../stores/metricsStore';
 import { notify } from '../../stores/notificationStore';
 import type { Priority, ProcessInfo } from '../../types/monitor';
@@ -59,6 +61,9 @@ function toRows(list: ProcessInfo[], grouped: boolean): Row[] {
   }
   return [...groups.values()];
 }
+
+/** Ending one process of an app often ends its children; those are gone, not failed. */
+const alreadyGone = (error: unknown) => /already exited/i.test(messageOf(error));
 
 /** Heat tint for a busy cell, like Task Manager's yellow columns. */
 function heat(fraction: number): string | undefined {
@@ -117,9 +122,17 @@ export function ProcessesPage() {
     if (!ending) return;
     setBusy(true);
     const results = await Promise.allSettled(ending.pids.map((pid) => invoke<string>('process_kill', { pid })));
-    const failed = results.filter((result) => result.status === 'rejected');
+    let failed = ending.pids.flatMap((pid, index) => {
+      const result = results[index];
+      return result?.status === 'rejected' && !alreadyGone(result.reason) ? [{ pid, reason: result.reason as unknown }] : [];
+    });
+    if (failed.length > 0) {
+      // Windows also refuses to end a process that is just going away: only one that still runs has failed.
+      const now = await invoke<ProcessInfo[]>('process_list').catch(() => null);
+      if (now) failed = failed.filter(({ pid }) => now.some((process) => process.pid === pid));
+    }
     if (failed.length === 0) notify('medium', 'Task ended', `${ending.name}${ending.pids.length > 1 ? ` (${ending.pids.length} processes)` : ''}`);
-    else notify('high', `Couldn't end ${ending.name}`, String((failed[0] as PromiseRejectedResult).reason).replace(/^.*?: /, ''));
+    else notify('high', `Couldn't end ${ending.name}`, `${ending.pids.length > 1 ? `${failed.length} of ${ending.pids.length} processes still run: ` : ''}${messageOf(failed[0]?.reason)}`);
     setBusy(false);
     setEnding(null);
     refresh();
@@ -128,7 +141,7 @@ export function ProcessesPage() {
   const setPriority = (row: Row, priority: Priority) => {
     void Promise.allSettled(row.pids.map((pid) => invoke('process_set_priority', { pid, priority }))).then((results) => {
       const failed = results.find((result) => result.status === 'rejected');
-      if (failed) notify('high', 'Priority not changed', String((failed as PromiseRejectedResult).reason).replace(/^.*?: /, ''));
+      if (failed) notify('high', 'Priority not changed', messageOf((failed as PromiseRejectedResult).reason));
       else notify('low', 'Priority changed', `${row.name} now runs at ${priority.replace(/([A-Z])/g, ' $1').toLowerCase()} priority.`);
     });
   };
@@ -160,19 +173,24 @@ export function ProcessesPage() {
           ).map(([id, label]) => ({ id, label, onSelect: () => setPriority(menu.row, id) })),
         },
         { kind: 'separator', id: 's1' },
-        { id: 'location', label: 'Open file location', icon: FolderOpen, disabled: !menu.row.exe, onSelect: () => menu.row.exe && void invoke('reveal_path', { path: menu.row.exe }).catch(() => {}) },
+        { id: 'location', label: 'Open file location', icon: FolderOpen, disabled: !menu.row.exe, onSelect: () => menu.row.exe && void invoke('reveal_path', { path: menu.row.exe }).catch((err) => notify('high', 'Could not open File Explorer', messageOf(err))) },
         {
           id: 'copy',
           label: 'Copy path',
           icon: ClipboardCopy,
           disabled: !menu.row.exe,
-          onSelect: () => menu.row.exe && void navigator.clipboard.writeText(menu.row.exe).then(() => notify('low', 'Path copied', menu.row.exe ?? '')),
+          onSelect: () =>
+            menu.row.exe &&
+            void navigator.clipboard.writeText(menu.row.exe).then(
+              () => notify('low', 'Path copied', menu.row.exe ?? ''),
+              () => notify('high', 'Could not copy', 'The clipboard is not available right now.'),
+            ),
         },
         {
           id: 'search',
           label: 'Search online',
           icon: Globe,
-          onSelect: () => void invoke('file_open', { path: `https://duckduckgo.com/?q=${encodeURIComponent(`${menu.row.name} process`)}` }).catch(() => {}),
+          onSelect: () => openLink(`https://duckduckgo.com/?q=${encodeURIComponent(`${menu.row.name} process`)}`),
         },
       ]
     : [];

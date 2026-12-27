@@ -23,6 +23,27 @@ pub enum StartupError {
     Invalid(String),
 }
 
+/// An entry that was removed, exactly as it was. Give it back to
+/// [`StartupManager::restore`] from memory only: read from a file that anyone
+/// can change, it would let them write machine-wide entries.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemovedEntry {
+    pub id: String,
+    pub values: Vec<RemovedValue>,
+}
+
+/// One registry value of a removed entry.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemovedValue {
+    machine: bool,
+    key: String,
+    name: String,
+    kind: u32,
+    bytes: Vec<u8>,
+}
+
 /// Lists and toggles startup entries.
 pub struct StartupManager;
 
@@ -56,6 +77,32 @@ impl StartupManager {
         }
     }
 
+    /// The command of the current user's Run entry `name`.
+    pub fn user_entry_command(&self, name: &str) -> Option<String> {
+        #[cfg(windows)]
+        {
+            registry::user_entry_command(name)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = name;
+            None
+        }
+    }
+
+    /// Changes the command of a Run entry and leaves it on or off as it is.
+    pub fn set_user_entry_command(&self, name: &str, command: &str) -> Result<(), StartupError> {
+        #[cfg(windows)]
+        {
+            registry::set_user_entry_command(name, command)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = command;
+            Err(StartupError::Unknown(name.to_owned()))
+        }
+    }
+
     /// Enables or disables an entry, keeping it recoverable.
     pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<(), StartupError> {
         #[cfg(windows)]
@@ -69,9 +116,8 @@ impl StartupManager {
         }
     }
 
-    /// Removes an entry (registry values go away, Startup shortcuts are moved
-    /// to a `.deleted` folder so nothing is lost).
-    pub fn delete(&self, id: &str) -> Result<(), StartupError> {
+    /// Removes an entry and returns what it takes to put it back.
+    pub fn delete(&self, id: &str) -> Result<RemovedEntry, StartupError> {
         #[cfg(windows)]
         {
             registry::delete(id)
@@ -80,6 +126,18 @@ impl StartupManager {
         {
             let _ = id;
             Err(StartupError::Unknown(id.to_owned()))
+        }
+    }
+
+    /// Puts back what [`delete`](Self::delete) removed.
+    pub fn restore(&self, removed: &RemovedEntry) -> Result<(), StartupError> {
+        #[cfg(windows)]
+        {
+            registry::restore(removed)
+        }
+        #[cfg(not(windows))]
+        {
+            Err(StartupError::Unknown(removed.id.clone()))
         }
     }
 
@@ -129,6 +187,7 @@ pub fn describe(exe: &std::path::Path) -> Option<String> {
 
 #[cfg(windows)]
 mod registry {
+    use super::{RemovedEntry, RemovedValue};
     use super::{StartupEntry, StartupError, StartupLocation};
     use winreg::RegKey;
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE};
@@ -324,6 +383,21 @@ mod registry {
         Some(approved_state(HKEY_CURRENT_USER, "Run", name).unwrap_or(true))
     }
 
+    pub fn user_entry_command(name: &str) -> Option<String> {
+        RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey_with_flags(RUN, KEY_READ)
+            .ok()?
+            .get_value(name)
+            .ok()
+    }
+
+    pub fn set_user_entry_command(name: &str, command: &str) -> Result<(), StartupError> {
+        RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey_with_flags(RUN, KEY_WRITE)?
+            .set_value(name, &command)?;
+        Ok(())
+    }
+
     pub fn list() -> Result<Vec<StartupEntry>, StartupError> {
         let mut entries = Vec::new();
 
@@ -459,49 +533,124 @@ mod registry {
         }
     }
 
-    /// Deletes an entry. Registry values are removed; Startup shortcuts are
-    /// moved to a `.deleted` folder so nothing is destroyed.
-    pub fn delete(id: &str) -> Result<(), StartupError> {
+    /// Every value `name` below these keys, as it is.
+    fn values_of(root: winreg::HKEY, keys: &[&str], name: &str) -> Vec<RemovedValue> {
+        keys.iter()
+            .filter_map(|key| {
+                let raw = RegKey::predef(root)
+                    .open_subkey_with_flags(key, KEY_READ)
+                    .ok()?
+                    .get_raw_value(name)
+                    .ok()?;
+                Some(RemovedValue {
+                    machine: root == HKEY_LOCAL_MACHINE,
+                    key: (*key).to_owned(),
+                    name: name.to_owned(),
+                    kind: raw.vtype.clone() as u32,
+                    bytes: raw.bytes.to_vec(),
+                })
+            })
+            .collect()
+    }
+
+    /// Deletes an entry and returns all there is to put it back. Startup
+    /// shortcuts are moved to a `.deleted` folder.
+    pub fn delete(id: &str) -> Result<RemovedEntry, StartupError> {
         let (location, name) = parse_id(id).ok_or_else(|| StartupError::Unknown(id.to_owned()))?;
-        match location {
-            StartupLocation::CurrentUserRun => {
-                let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-                if let Ok(key) = hkcu.open_subkey_with_flags(RUN, KEY_WRITE) {
-                    let _ = key.delete_value(&name);
-                }
-                if let Ok(key) = hkcu.open_subkey_with_flags(RUN_DISABLED, KEY_WRITE) {
-                    let _ = key.delete_value(&name);
-                }
-                clear_approved(HKEY_CURRENT_USER, "Run", &name);
-                Ok(())
-            }
-            StartupLocation::MachineRun => {
-                let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
-                let key = hklm
-                    .open_subkey_with_flags(RUN, KEY_WRITE)
-                    .map_err(|_| StartupError::NeedsAdmin)?;
-                key.delete_value(&name)
-                    .map_err(|_| StartupError::Unknown(id.to_owned()))?;
-                clear_approved(HKEY_LOCAL_MACHINE, "Run", &name);
-                Ok(())
-            }
-            StartupLocation::UserStartupFolder => {
-                if !is_plain_file_name(&name) {
-                    return Err(StartupError::Unknown(id.to_owned()));
-                }
-                let folder =
-                    startup_folder().ok_or_else(|| StartupError::Unknown(id.to_owned()))?;
-                let source = [folder.join(&name), folder.join(".disabled").join(&name)]
-                    .into_iter()
-                    .find(|path| path.exists())
-                    .ok_or_else(|| StartupError::Unknown(id.to_owned()))?;
-                let deleted = folder.join(".deleted");
-                std::fs::create_dir_all(&deleted)?;
-                std::fs::rename(source, deleted.join(&name))?;
-                clear_approved(HKEY_CURRENT_USER, "StartupFolder", &name);
-                Ok(())
+        let (root, keys, name) = match location {
+            StartupLocation::CurrentUserRun => match name.strip_prefix("RunOnce:") {
+                Some(once) => (HKEY_CURRENT_USER, vec![RUN_ONCE], once.to_owned()),
+                None => (HKEY_CURRENT_USER, vec![RUN, RUN_DISABLED], name),
+            },
+            StartupLocation::MachineRun => (HKEY_LOCAL_MACHINE, vec![RUN], name),
+            StartupLocation::UserStartupFolder => return delete_shortcut(id, &name),
+        };
+        let mut values = values_of(root, &keys, &name);
+        if values.is_empty() {
+            return Err(StartupError::Unknown(id.to_owned()));
+        }
+        for value in &values {
+            RegKey::predef(root)
+                .open_subkey_with_flags(&value.key, KEY_WRITE)
+                .and_then(|key| key.delete_value(&name))
+                .map_err(|error| match error.kind() {
+                    std::io::ErrorKind::PermissionDenied => StartupError::NeedsAdmin,
+                    _ => StartupError::Registry(error),
+                })?;
+        }
+        if !keys.contains(&RUN_ONCE) {
+            let approved = format!(r"{APPROVED}\Run");
+            values.extend(values_of(root, &[&approved], &name));
+            clear_approved(root, "Run", &name);
+        }
+        Ok(RemovedEntry {
+            id: id.to_owned(),
+            values,
+        })
+    }
+
+    fn delete_shortcut(id: &str, name: &str) -> Result<RemovedEntry, StartupError> {
+        let unknown = || StartupError::Unknown(id.to_owned());
+        if !is_plain_file_name(name) {
+            return Err(unknown());
+        }
+        let folder = startup_folder().ok_or_else(unknown)?;
+        let source = [folder.join(name), folder.join(".disabled").join(name)]
+            .into_iter()
+            .find(|path| path.exists())
+            .ok_or_else(unknown)?;
+        let deleted = folder.join(".deleted");
+        std::fs::create_dir_all(&deleted)?;
+        std::fs::rename(source, deleted.join(name))?;
+        let approved = format!(r"{APPROVED}\StartupFolder");
+        let values = values_of(HKEY_CURRENT_USER, &[&approved], name);
+        clear_approved(HKEY_CURRENT_USER, "StartupFolder", name);
+        Ok(RemovedEntry {
+            id: id.to_owned(),
+            values,
+        })
+    }
+
+    /// Puts back what `delete` took away.
+    pub fn restore(removed: &RemovedEntry) -> Result<(), StartupError> {
+        let id = &removed.id;
+        let (location, name) = parse_id(id).ok_or_else(|| StartupError::Unknown(id.clone()))?;
+        if location == StartupLocation::UserStartupFolder {
+            let folder = startup_folder()
+                .filter(|_| is_plain_file_name(&name))
+                .ok_or_else(|| StartupError::Unknown(id.clone()))?;
+            let target = folder.join(&name);
+            if !target.exists() {
+                std::fs::rename(folder.join(".deleted").join(&name), target)?;
             }
         }
+        for value in &removed.values {
+            let root = if value.machine {
+                HKEY_LOCAL_MACHINE
+            } else {
+                HKEY_CURRENT_USER
+            };
+            let known = [RUN, RUN_DISABLED, RUN_ONCE].contains(&value.key.as_str())
+                || value.key.starts_with(APPROVED);
+            if !known {
+                return Err(StartupError::Unknown(id.clone()));
+            }
+            let (key, _) = RegKey::predef(root)
+                .create_subkey_with_flags(&value.key, KEY_WRITE)
+                .map_err(|_| StartupError::NeedsAdmin)?;
+            key.set_raw_value(
+                &value.name,
+                &winreg::RegValue {
+                    bytes: value.bytes.clone().into(),
+                    vtype: match value.kind {
+                        2 => winreg::enums::RegType::REG_EXPAND_SZ,
+                        3 => winreg::enums::RegType::REG_BINARY,
+                        _ => winreg::enums::RegType::REG_SZ,
+                    },
+                },
+            )?;
+        }
+        Ok(())
     }
 
     /// Registers a new per-user startup entry.
@@ -643,6 +792,32 @@ mod registry {
             assert_eq!(enabled.len(), 12);
             assert_eq!(enabled[0] & 1, 0, "even first byte means enabled");
             assert_eq!(disabled[0] & 1, 1, "odd first byte means disabled");
+        }
+
+        #[test]
+        fn a_removed_entry_comes_back_as_it_was() {
+            use super::*;
+            // Entries of this test only, gone again at the end.
+            let name = format!("UtilityStartupTest{}", std::process::id());
+            let id = format!("hkcu-run:{name}");
+            add(&name, "\"C:\\none.exe\" --x").unwrap();
+            set_enabled(&id, false).unwrap();
+            let removed = delete(&id).unwrap();
+            assert_eq!(user_entry_enabled(&name), None);
+            assert!(delete(&id).is_err(), "it says so when there is nothing");
+            restore(&removed).unwrap();
+            assert_eq!(user_entry_enabled(&name), Some(false), "still off");
+            assert_eq!(delete(&id).unwrap(), removed);
+
+            let once = format!("hkcu-run:RunOnce:{name}");
+            RegKey::predef(HKEY_CURRENT_USER)
+                .create_subkey(RUN_ONCE)
+                .unwrap()
+                .0
+                .set_value(&name, &"cmd /c exit")
+                .unwrap();
+            assert_eq!(delete(&once).unwrap().values.len(), 1);
+            assert!(delete(&once).is_err(), "it is really gone");
         }
 
         #[test]

@@ -1,23 +1,32 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { springSoft } from '../../lib/motion';
+import { cn } from '../../lib/cn';
+import { useChanges } from '../../stores/changesStore';
 import { useNotifications } from '../../stores/notificationStore';
 import { TONE_COLOR } from '../ui/tone';
 import { NoticeItem } from './NoticeItem';
 
 /**
  * Bottom-right toast stack. Toasts slide in, reflow smoothly as others
- * leave, and running jobs stay until they finish.
+ * leave, and running jobs stay until they finish. The change review uses the
+ * same corner, so while it shows the toasts stand beside or above it.
  */
 export function Toaster() {
   const toasts = useNotifications((s) => s.toasts);
   const history = useNotifications((s) => s.history);
   const dismiss = useNotifications((s) => s.dismissToast);
+  const reviewing = useChanges((s) => s.changes.length > 0);
+  const reviewOpen = useChanges((s) => s.reviewOpen);
   const visible = toasts
     .map((id) => history.find((notice) => notice.id === id))
     .filter((notice) => notice !== undefined);
 
   return (
-    <div aria-live="polite" aria-label="Notifications" className="pointer-events-none fixed bottom-5 right-5 z-[65] flex w-[360px] flex-col gap-2.5">
+    <div
+      aria-live="polite"
+      aria-label="Notifications"
+      className={cn('pointer-events-none fixed z-[65] flex w-[360px] flex-col gap-2.5', !reviewing ? 'bottom-5 right-5' : reviewOpen ? 'bottom-5 right-[416px]' : 'bottom-16 right-5')}
+    >
       <AnimatePresence initial={false}>
         {visible.map((notice) => (
           <motion.div

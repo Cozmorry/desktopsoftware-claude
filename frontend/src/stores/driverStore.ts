@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import { invoke } from '../lib/bridge';
+import { messageOf } from '../lib/errors';
+import { notify } from './notificationStore';
 import type { DeviceDriver, InstallOutcome, ScanReport } from '../types/drivers';
 
 type Phase = 'idle' | 'scanning' | 'installing';
@@ -11,13 +13,9 @@ interface DriverState {
   loaded: boolean;
   phase: Phase;
   error: string | null;
-  /** Scans the user asked to stop: the result is discarded when it lands. */
-  cancelledScan: number;
-  scanToken: number;
   loadLast: () => Promise<void>;
   loadInventory: () => Promise<void>;
   scan: () => Promise<void>;
-  stopScan: () => void;
   install: (updateIds: string[], restorePoint: boolean) => Promise<InstallOutcome | null>;
   setIgnored: (updateId: string, ignore: boolean) => Promise<void>;
 }
@@ -29,8 +27,6 @@ export const useDriverStore = create<DriverState>((set, get) => ({
   loaded: false,
   phase: 'idle',
   error: null,
-  cancelledScan: 0,
-  scanToken: 0,
   loadLast: async () => {
     if (get().loaded) return;
     try {
@@ -44,24 +40,20 @@ export const useDriverStore = create<DriverState>((set, get) => ({
     try {
       set({ inventory: await invoke<DeviceDriver[]>('drivers_inventory') });
     } catch (error) {
-      set({ error: String(error) });
+      set({ error: messageOf(error) });
     }
   },
   scan: async () => {
     if (get().phase !== 'idle') return;
-    const token = get().scanToken + 1;
-    set({ phase: 'scanning', error: null, scanToken: token });
+    set({ phase: 'scanning', error: null });
     try {
-      const report = await invoke<ScanReport>('drivers_scan');
-      if (get().cancelledScan === token) return;
-      set({ report, loaded: true });
+      set({ report: await invoke<ScanReport>('drivers_scan'), loaded: true });
     } catch (error) {
-      if (get().cancelledScan !== token) set({ error: String(error) });
+      set({ error: messageOf(error) });
     } finally {
-      if (get().scanToken === token) set({ phase: 'idle' });
+      set({ phase: 'idle' });
     }
   },
-  stopScan: () => set((state) => ({ cancelledScan: state.scanToken, phase: 'idle' })),
   install: async (updateIds, restorePoint) => {
     set({ phase: 'installing', error: null });
     try {
@@ -70,15 +62,18 @@ export const useDriverStore = create<DriverState>((set, get) => ({
       set({ report });
       return outcome;
     } catch (error) {
-      set({ error: String(error) });
+      set({ error: messageOf(error) });
       return null;
     } finally {
       set({ phase: 'idle' });
     }
   },
   setIgnored: async (updateId, ignore) => {
-    const report = await invoke<ScanReport | null>('drivers_set_ignored', { updateId, ignore });
-    set({ report });
+    try {
+      set({ report: await invoke<ScanReport | null>('drivers_set_ignored', { updateId, ignore }) });
+    } catch (error) {
+      notify('high', ignore ? 'Could not ignore the update' : 'Could not show the update again', messageOf(error));
+    }
   },
 }));
 

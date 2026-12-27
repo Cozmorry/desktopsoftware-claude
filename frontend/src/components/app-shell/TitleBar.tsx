@@ -1,7 +1,8 @@
 import { ArrowLeft, ArrowRight, Minus, Moon, Search, ShieldAlert, ShieldCheck, Square, Sun, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { insideTauri, invoke } from '../../lib/bridge';
-import { useSettingsStore } from '../../stores/settingsStore';
+import { restartAsAdmin } from '../../lib/elevation';
+import { saveSettings, useSettingsStore } from '../../stores/settingsStore';
 import { useUiStore } from '../../stores/uiStore';
 import { NotificationCenter } from '../notifications/NotificationCenter';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -57,7 +58,6 @@ async function windowAction(action: 'minimize' | 'toggleMaximize' | 'close') {
  */
 export function TitleBar({ onOpenSearch, resolvedMode }: { onOpenSearch: () => void; resolvedMode: 'light' | 'dark' }) {
   const maximized = useMaximized();
-  const update = useSettingsStore((s) => s.update);
   const settings = useSettingsStore((s) => s.settings);
   const [elevated, setElevated] = useState<boolean | null>(null);
   const [confirmElevate, setConfirmElevate] = useState(false);
@@ -128,7 +128,7 @@ export function TitleBar({ onOpenSearch, resolvedMode }: { onOpenSearch: () => v
             type="button"
             className="icon-btn h-7 w-7"
             aria-label={`Switch to ${nextMode} mode`}
-            onClick={() => void update({ mode: nextMode })}
+            onClick={() => void saveSettings({ mode: nextMode })}
           >
             {resolvedMode === 'dark' ? <Sun size={15} aria-hidden /> : <Moon size={15} aria-hidden />}
           </button>
@@ -161,12 +161,12 @@ export function TitleBar({ onOpenSearch, resolvedMode }: { onOpenSearch: () => v
       <ConfirmDialog
         open={confirmElevate}
         title="Restart as administrator?"
-        body="The utility will close and reopen with administrator rights so system-wide tools (Windows Temp, services, HKLM tweaks) can run. Windows will ask for permission."
-        confirmLabel="Restart as admin"
+        body="The utility will close and reopen with administrator rights so tools that change the whole PC (Windows temp, services, some tweaks) can run. Windows will ask for permission."
+        confirmLabel="Restart as administrator"
         onCancel={() => setConfirmElevate(false)}
         onConfirm={() => {
           setConfirmElevate(false);
-          void invoke('app_restart_elevated').catch(() => {});
+          restartAsAdmin();
         }}
       />
     </header>

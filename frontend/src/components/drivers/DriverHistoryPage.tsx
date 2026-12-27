@@ -1,6 +1,7 @@
 import { ArchiveRestore, Download, Gamepad2, History, RotateCcw, Undo2, Wrench } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '../../lib/bridge';
+import { messageOf } from '../../lib/errors';
 import { formatRelative } from '../../lib/time';
 import { notify } from '../../stores/notificationStore';
 import type { HistoryEntry, HistoryKind } from '../../types/drivers';
@@ -40,7 +41,7 @@ export function DriverHistoryPage() {
       const message = await invoke<string>('drivers_rollback', { entryId: entry.id });
       notify('low', `Rolled back ${entry.title}`, message);
     } catch (error) {
-      notify('high', 'Rollback failed', String(error));
+      notify('high', 'Rollback failed', messageOf(error));
     } finally {
       setBusy(false);
       load();

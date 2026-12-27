@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '../lib/bridge';
+import { messageOf } from '../lib/errors';
 import { onBackendEvent } from '../lib/events';
 import { SETTINGS_EVENT, type OverlaySettings } from './types';
 
@@ -9,6 +10,8 @@ import { SETTINGS_EVENT, type OverlaySettings } from './types';
  */
 export function useOverlaySettings() {
   const [settings, setSettings] = useState<OverlaySettings | null>(null);
+  /** Why the last change was refused; a refused shortcut is only returned. */
+  const [error, setError] = useState<string | null>(null);
   const latest = useRef<OverlaySettings | null>(null);
   latest.current = settings;
 
@@ -34,12 +37,15 @@ export function useOverlaySettings() {
     setSettings(next); // instant feedback; the saved copy follows
     try {
       setSettings(await invoke<OverlaySettings>('overlay_set', { settings: next }));
+      setError(null);
       return null;
-    } catch (error) {
+    } catch (refused) {
       setSettings(current);
-      return String(error).replace(/^.*?Error:\s*/, '');
+      const reason = messageOf(refused);
+      if (patch.hotkey === undefined) setError(reason);
+      return reason;
     }
   }, []);
 
-  return { settings, update };
+  return { settings, update, error };
 }

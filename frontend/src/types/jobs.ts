@@ -2,7 +2,9 @@
 
 export type JobUndo =
   | { kind: 'quarantineRestore'; ids: string[] }
-  | { kind: 'debloatRevert'; itemIds: string[] };
+  | { kind: 'debloatRevert'; itemIds: string[] }
+  /** Only offered by the Startup page, never sent by a job. */
+  | { kind: 'startupRestore'; id: string };
 
 export interface JobProgress {
   id: string;

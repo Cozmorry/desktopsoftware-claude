@@ -40,7 +40,13 @@ impl Jobs {
         kind: &'static str,
         title: impl Into<String>,
     ) -> JobHandle {
-        let id = format!("job-{}", self.next.fetch_add(1, Ordering::Relaxed) + 1);
+        // The history of notifications outlives the app, so a number alone
+        // would name jobs of earlier runs, too.
+        let id = format!(
+            "job-{}-{}",
+            std::process::id(),
+            core_cleaner::now_ms() + self.next.fetch_add(1, Ordering::Relaxed) as i64
+        );
         let handle = JobHandle {
             app: app.clone(),
             id,

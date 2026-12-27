@@ -103,14 +103,7 @@ impl SettingsStore {
     /// Loads settings from disk, falling back to defaults if missing or invalid.
     pub fn load(app: &tauri::AppHandle) -> Result<Self, Box<dyn std::error::Error>> {
         let path = settings_path(app);
-        let settings = match std::fs::read_to_string(&path) {
-            Ok(contents) => serde_json::from_str(&contents).unwrap_or_else(|error| {
-                tracing::warn!(%error, "settings file invalid, using defaults");
-                AppSettings::default()
-            }),
-            Err(_) => AppSettings::default(),
-        };
-        let settings = settings.migrated();
+        let settings = crate::store::read_settings::<AppSettings>(&path).migrated();
         Ok(Self {
             path,
             inner: Mutex::new(settings),
@@ -131,8 +124,11 @@ impl SettingsStore {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         patch.validate()?;
-        patch.apply(&mut guard);
-        persist(&self.path, &guard)?;
+        let mut next = guard.clone();
+        patch.apply(&mut next);
+        // What isn't saved isn't in effect either.
+        crate::store::write(&self.path, &next)?;
+        *guard = next;
         Ok(guard.clone())
     }
 }
@@ -266,17 +262,6 @@ fn settings_path(app: &tauri::AppHandle) -> PathBuf {
         .app_config_dir()
         .unwrap_or_else(|_| std::env::temp_dir().join("windows-all-in-one-utility"))
         .join("settings.json")
-}
-
-fn persist(path: &PathBuf, settings: &AppSettings) -> Result<(), SettingsError> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let json = serde_json::to_string_pretty(settings)?;
-    let temp = path.with_extension("json.tmp");
-    std::fs::write(&temp, json)?;
-    std::fs::rename(&temp, path)?;
-    Ok(())
 }
 
 #[cfg(test)]

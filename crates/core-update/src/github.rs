@@ -122,6 +122,9 @@ impl GithubSource {
     }
 }
 
+/// The app's own file; the archive holds the updater and the widgets as well.
+const APP_EXE: &str = "windows-all-in-one-utility.exe";
+
 /// Extracts the application executable from a portable update archive.
 pub fn extract_executable(archive: &Path, destination: &Path) -> Result<(), UpdateError> {
     let file = std::fs::File::open(archive).map_err(|e| UpdateError::Source(e.to_string()))?;
@@ -130,15 +133,25 @@ pub fn extract_executable(archive: &Path, destination: &Path) -> Result<(), Upda
         let mut entry = zip
             .by_index(index)
             .map_err(|e| UpdateError::Source(e.to_string()))?;
-        if entry.name().to_ascii_lowercase().ends_with(".exe") {
-            let mut out = std::fs::File::create(destination)
-                .map_err(|e| UpdateError::Source(e.to_string()))?;
-            std::io::copy(&mut entry, &mut out).map_err(|e| UpdateError::Source(e.to_string()))?;
-            return Ok(());
+        let name = entry.name().replace('\\', "/").to_ascii_lowercase();
+        if name.rsplit('/').next() == Some(APP_EXE) {
+            // Under its own name only once it is complete.
+            let part = destination.with_extension("part");
+            let mut unpack = || -> std::io::Result<()> {
+                let mut out = std::fs::File::create(&part)?;
+                std::io::copy(&mut entry, &mut out)?;
+                out.sync_all()?;
+                drop(out);
+                std::fs::rename(&part, destination)
+            };
+            return unpack().map_err(|e| {
+                let _ = std::fs::remove_file(&part);
+                UpdateError::Source(e.to_string())
+            });
         }
     }
     Err(UpdateError::Source(
-        "the update archive contains no executable".into(),
+        "the update archive doesn't contain the app".into(),
     ))
 }
 
@@ -388,6 +401,43 @@ mod tests {
             asset_names(html, "v1.2.3"),
             vec!["SHA256SUMS".to_owned(), "app-1.2.3-portable.zip".to_owned()]
         );
+    }
+
+    #[test]
+    fn unpacks_the_app_and_not_a_program_beside_it() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("update-unpack-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let archive = |name: &str, files: &[&str]| {
+            let path = dir.join(name);
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+            for file in files {
+                zip.start_file(*file, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                zip.write_all(file.as_bytes()).unwrap();
+            }
+            zip.finish().unwrap();
+            path
+        };
+        let to = dir.join("new.exe");
+        let full = archive(
+            "full.zip",
+            &[
+                "utility-updater.exe",
+                "utility-widgets.exe",
+                "app/Windows-All-in-One-Utility.exe",
+            ],
+        );
+        extract_executable(&full, &to).unwrap();
+        assert_eq!(
+            std::fs::read(&to).unwrap(),
+            b"app/Windows-All-in-One-Utility.exe"
+        );
+        std::fs::remove_file(&to).unwrap();
+        let without = archive("without.zip", &["utility-updater.exe"]);
+        assert!(extract_executable(&without, &to).is_err());
+        assert!(!to.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

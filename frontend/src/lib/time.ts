@@ -18,3 +18,11 @@ export function sameDay(a: number, b: number): boolean {
   const y = new Date(b);
   return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate();
 }
+
+/** How much time a chart covers: "minute", "90 seconds", "7.5 minutes" (after "last"). */
+export function formatSpan(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  if (seconds === 60) return 'minute';
+  if (seconds < 120) return `${seconds} seconds`;
+  return `${Number((seconds / 60).toFixed(1))} minutes`;
+}

@@ -30,7 +30,7 @@ const closeWindow = () => void invoke('overlay_panel_close').catch(() => {});
  * that animation ends). Motion "Off" and Windows' reduce-motion skip it.
  */
 export function OverlayPanel() {
-  const { settings, update } = useOverlaySettings();
+  const { settings, update, error } = useOverlaySettings();
   const snapshot = useLiveSnapshot();
   const [hotkeys, setHotkeys] = useState<string[]>([]);
   const [tab, setTab] = useState('all');
@@ -108,8 +108,14 @@ export function OverlayPanel() {
             <p className="text-[14px] font-semibold text-text">{settings.enabled ? 'Overlay is on' : 'Overlay is off'}</p>
             <p className="text-[11.5px] text-muted">{settings.metrics.length} statistics · {settings.layout}</p>
           </div>
-          <Switch label="Show the overlay" checked={settings.enabled} onChange={() => update({ enabled: !settings.enabled })} />
+          <Switch label="Show the overlay" checked={settings.enabled} onChange={() => void update({ enabled: !settings.enabled })} />
         </div>
+
+        {error && (
+          <p className="callout callout-bad mx-5 mt-3 text-[12px] text-text" role="alert">
+            {error}
+          </p>
+        )}
 
         <div className="mx-5 mt-3 flex flex-wrap gap-1.5" role="tablist" aria-label="Overlay options">
           {TABS.map((item) => (
@@ -131,7 +137,7 @@ export function OverlayPanel() {
           <div className="shrink-0">
             <OverlayPreview settings={settings} snapshot={snapshot} />
           </div>
-          <OverlayControls settings={settings} update={(patch) => void update(patch)} snapshot={snapshot} hotkeys={hotkeys} sections={sections} />
+          <OverlayControls settings={settings} update={update} snapshot={snapshot} hotkeys={hotkeys} sections={sections} />
         </div>
       </motion.div>
     </div>

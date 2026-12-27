@@ -2,6 +2,7 @@ import { ArchiveRestore, ChevronDown, FolderOpen, HardDriveDownload, RotateCcw }
 import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '../../lib/bridge';
+import { messageOf } from '../../lib/errors';
 import { formatBytes } from '../../lib/format';
 import { springSoft } from '../../lib/motion';
 import { formatRelative } from '../../lib/time';
@@ -39,7 +40,7 @@ export function DriverBackupPage() {
       notify('low', 'Drivers backed up', `${manifest.drivers.length} drivers, ${formatBytes(manifest.sizeBytes)}.`);
       setOpen(manifest.id);
     } catch (error) {
-      notify('high', 'Backup failed', String(error));
+      notify('high', 'Backup failed', messageOf(error));
     } finally {
       setBusy(false);
       load();
@@ -54,7 +55,7 @@ export function DriverBackupPage() {
       const ok = results.filter((result) => result.ok).length;
       notify(ok === results.length ? 'low' : 'high', `${ok} of ${results.length} drivers restored`, results.find((result) => !result.ok)?.message);
     } catch (error) {
-      notify('high', 'Restore failed', String(error));
+      notify('high', 'Restore failed', messageOf(error));
     } finally {
       setBusy(false);
     }
@@ -78,7 +79,7 @@ export function DriverBackupPage() {
             </p>
           </div>
           <div className="flex gap-2">
-            <Button icon={FolderOpen} onClick={() => void invoke('drivers_backups_reveal').catch(() => {})}>
+            <Button icon={FolderOpen} onClick={() => void invoke('drivers_backups_reveal').catch((err) => notify('high', 'Could not open the backup folder', messageOf(err)))}>
               Open folder
             </Button>
             <Button variant="primary" icon={HardDriveDownload} loading={busy} disabled={elevated === false} onClick={() => void create()}>

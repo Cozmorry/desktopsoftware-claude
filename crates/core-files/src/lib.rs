@@ -502,7 +502,8 @@ fn recycle(path: &Path) -> Result<(), FileError> {
     };
     use windows::Win32::UI::Shell::{
         FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOFX_ADDUNDORECORD,
-        FileOperation, IFileOperation, IShellItem, SHCreateItemFromParsingName,
+        FOFX_RECYCLEONDELETE, FileOperation, IFileOperation, IFileOperationProgressSink,
+        IShellItem, SHCreateItemFromParsingName,
     };
     use windows::core::PCWSTR;
 
@@ -524,6 +525,7 @@ fn recycle(path: &Path) -> Result<(), FileError> {
     }
     let wide: Vec<u16> = absolute.as_os_str().encode_wide().chain([0]).collect();
 
+    let refused = std::rc::Rc::new(std::cell::Cell::new(false));
     // SAFETY: COM is initialized for this call and released afterwards.
     let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     let result = (|| -> windows::core::Result<()> {
@@ -535,10 +537,12 @@ fn recycle(path: &Path) -> Result<(), FileError> {
                     | FOF_NOCONFIRMATION
                     | FOF_SILENT
                     | FOF_NOERRORUI
-                    | FOFX_ADDUNDORECORD,
+                    | FOFX_ADDUNDORECORD
+                    | FOFX_RECYCLEONDELETE,
             )?;
             let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None)?;
-            operation.DeleteItem(&item, None)?;
+            let sink: IFileOperationProgressSink = OnlyRecycle(refused.clone()).into();
+            operation.DeleteItem(&item, &sink)?;
             operation.PerformOperations()?;
             if operation.GetAnyOperationsAborted()?.as_bool() {
                 return Err(windows::core::Error::from_hresult(
@@ -552,8 +556,117 @@ fn recycle(path: &Path) -> Result<(), FileError> {
         unsafe { CoUninitialize() };
     }
     result.map_err(|error| FileError::ShellMessage {
-        message: error.message(),
+        message: if refused.get() {
+            NO_BIN.to_owned()
+        } else {
+            error.message()
+        },
     })
+}
+
+#[cfg(windows)]
+const NO_BIN: &str = "Nothing was deleted: there is no Recycle Bin for this drive, or it is too big for it. Use File Explorer to delete it for good.";
+
+/// Network drives, most USB sticks and files bigger than the bin can't be
+/// recycled. The shell would delete them for good without a word, so this
+/// stops it: it is asked before each item, with what is going to happen.
+#[cfg(windows)]
+#[windows::core::implement(windows::Win32::UI::Shell::IFileOperationProgressSink)]
+struct OnlyRecycle(std::rc::Rc<std::cell::Cell<bool>>);
+
+#[cfg(windows)]
+mod only_recycle {
+    use windows::Win32::Foundation::E_ABORT;
+    use windows::Win32::UI::Shell::{
+        IFileOperationProgressSink_Impl, IShellItem, TSF_DELETE_RECYCLE_IF_POSSIBLE,
+    };
+    use windows::core::{HRESULT, PCWSTR, Ref, Result};
+
+    pub fn goes_to_the_bin(flags: u32) -> bool {
+        flags & TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32 != 0
+    }
+
+    type Item<'a> = Ref<'a, IShellItem>;
+
+    impl IFileOperationProgressSink_Impl for super::OnlyRecycle_Impl {
+        fn PreDeleteItem(&self, flags: u32, _: Item) -> Result<()> {
+            if goes_to_the_bin(flags) {
+                return Ok(());
+            }
+            self.0.set(true);
+            Err(E_ABORT.into())
+        }
+        fn StartOperations(&self) -> Result<()> {
+            Ok(())
+        }
+        fn FinishOperations(&self, _: HRESULT) -> Result<()> {
+            Ok(())
+        }
+        fn PreRenameItem(&self, _: u32, _: Item, _: &PCWSTR) -> Result<()> {
+            Ok(())
+        }
+        fn PostRenameItem(&self, _: u32, _: Item, _: &PCWSTR, _: HRESULT, _: Item) -> Result<()> {
+            Ok(())
+        }
+        fn PreMoveItem(&self, _: u32, _: Item, _: Item, _: &PCWSTR) -> Result<()> {
+            Ok(())
+        }
+        fn PostMoveItem(
+            &self,
+            _: u32,
+            _: Item,
+            _: Item,
+            _: &PCWSTR,
+            _: HRESULT,
+            _: Item,
+        ) -> Result<()> {
+            Ok(())
+        }
+        fn PreCopyItem(&self, _: u32, _: Item, _: Item, _: &PCWSTR) -> Result<()> {
+            Ok(())
+        }
+        fn PostCopyItem(
+            &self,
+            _: u32,
+            _: Item,
+            _: Item,
+            _: &PCWSTR,
+            _: HRESULT,
+            _: Item,
+        ) -> Result<()> {
+            Ok(())
+        }
+        fn PostDeleteItem(&self, _: u32, _: Item, _: HRESULT, _: Item) -> Result<()> {
+            Ok(())
+        }
+        fn PreNewItem(&self, _: u32, _: Item, _: &PCWSTR) -> Result<()> {
+            Ok(())
+        }
+        fn PostNewItem(
+            &self,
+            _: u32,
+            _: Item,
+            _: &PCWSTR,
+            _: &PCWSTR,
+            _: u32,
+            _: HRESULT,
+            _: Item,
+        ) -> Result<()> {
+            Ok(())
+        }
+        fn UpdateProgress(&self, _: u32, _: u32) -> Result<()> {
+            Ok(())
+        }
+        fn ResetTimer(&self) -> Result<()> {
+            Ok(())
+        }
+        fn PauseTimer(&self) -> Result<()> {
+            Ok(())
+        }
+        fn ResumeTimer(&self) -> Result<()> {
+            Ok(())
+        }
+    }
 }
 
 #[cfg(test)]
@@ -646,6 +759,15 @@ mod tests {
     }
 
     #[cfg(windows)]
+    #[test]
+    fn what_the_bin_does_not_take_is_not_deleted() {
+        #[cfg(windows)]
+        {
+            assert!(only_recycle::goes_to_the_bin(0x80 | 0x02));
+            assert!(!only_recycle::goes_to_the_bin(0x02));
+        }
+    }
+
     #[test]
     fn delete_moves_to_the_recycle_bin() {
         let root = scratch_dir("recycle");

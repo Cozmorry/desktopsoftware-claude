@@ -1,6 +1,11 @@
+import { Undo2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { invoke } from '../../lib/bridge';
+import { messageOf } from '../../lib/errors';
+import { useInsights } from '../../stores/insightsStore';
+import { notify } from '../../stores/notificationStore';
 import { Switch } from '../common/Switch';
+import { Button } from '../ui/Button';
 
 interface VisualEffect {
   id: string;
@@ -12,6 +17,8 @@ interface VisualEffect {
 interface VisualEffectsState {
   mode: number;
   effects: VisualEffect[];
+  /** How it was before the first change here is known. */
+  restorable?: boolean;
 }
 
 const MODES = [
@@ -26,28 +33,28 @@ export function VisualEffectsPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    invoke<VisualEffectsState>('visual_effects_get')
-      .then(setState)
-      .catch((err) => setError(String(err)));
-  }, []);
-
-  const applyMode = async (mode: number) => {
-    setBusy(true);
-    try {
-      setState(await invoke<VisualEffectsState>('visual_effects_mode', { mode }));
-    } catch (err) {
-      setError(String(err));
-    } finally {
-      setBusy(false);
-    }
+  /** Shows a new state here and on the dashboard. */
+  const show = (next: VisualEffectsState) => {
+    setState(next);
+    setError(null);
+    useInsights.getState().setVisualMode(next.mode);
   };
 
-  const flip = async (id: string, enabled: boolean) => {
+  useEffect(() => {
+    invoke<VisualEffectsState>('visual_effects_get')
+      .then(show)
+      .catch((err) => setError(messageOf(err)));
+  }, []);
+
+  const change = async (command: string, args: Record<string, unknown>) => {
+    setBusy(true);
     try {
-      setState(await invoke<VisualEffectsState>('visual_effect_set', { id, enabled }));
+      show(await invoke<VisualEffectsState>(command, args));
     } catch (err) {
-      setError(String(err));
+      setError(messageOf(err));
+      notify('high', 'Could not change visual effects', messageOf(err));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -64,14 +71,22 @@ export function VisualEffectsPage() {
       )}
 
       <section className="panel glass p-5" aria-label="Preset">
-        <p className="label-caps mb-3">Preset</p>
+        <div className="mb-3 flex min-h-8 items-center justify-between gap-3">
+          <p className="label-caps">Preset</p>
+          {state?.restorable && (
+            <Button size="sm" variant="secondary" icon={Undo2} disabled={busy} title="Everything on this page as it was before you first changed it here" onClick={() => void change('visual_effects_restore', {})}>
+              Back to how it was
+            </Button>
+          )}
+        </div>
         <div className="flex flex-wrap gap-2">
           {MODES.map((mode) => (
             <button
               key={mode.id}
               type="button"
               disabled={busy || state === null}
-              onClick={() => void applyMode(mode.id)}
+              aria-pressed={state?.mode === mode.id}
+              onClick={() => void change('visual_effects_mode', { mode: mode.id })}
               className={`rounded-lg border px-3 py-1.5 text-[13px] transition-colors ${
                 state?.mode === mode.id
                   ? 'glow-sm border-accent text-accent'
@@ -98,7 +113,8 @@ export function VisualEffectsPage() {
             <Switch
               checked={effect.enabled}
               label={effect.label}
-              onChange={() => void flip(effect.id, !effect.enabled)}
+              disabled={busy}
+              onChange={() => void change('visual_effect_set', { id: effect.id, enabled: !effect.enabled })}
             />
           </div>
         ))}

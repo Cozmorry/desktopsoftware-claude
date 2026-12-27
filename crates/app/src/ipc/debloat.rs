@@ -134,9 +134,9 @@ fn outcome_path(app: &AppHandle) -> std::path::PathBuf {
 }
 
 fn load_outcomes(app: &AppHandle) -> OutcomeLog {
-    std::fs::read_to_string(outcome_path(app))
+    crate::store::read(&outcome_path(app))
         .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
+        .flatten()
         .unwrap_or_default()
 }
 
@@ -161,8 +161,8 @@ fn record_outcomes(app: &AppHandle, plan: &DebloatPlan, report: &DebloatReport) 
             log.removed.push(receipt.item_id.clone());
         }
     }
-    if let Ok(text) = serde_json::to_string_pretty(&log) {
-        let _ = std::fs::write(outcome_path(app), text);
+    if let Err(error) = crate::store::write(&outcome_path(app), &log) {
+        tracing::warn!(%error, "could not save what became of the tweaks");
     }
 }
 
@@ -188,10 +188,12 @@ pub async fn debloat_status(app: AppHandle) -> DebloatStatus {
     tauri::async_runtime::spawn_blocking(move || {
         let revertible = debloat_applied(app.clone());
         let mut active = core_debloat::in_effect();
-        active.extend(revertible.iter().cloned());
+        let log = load_outcomes(&app);
+        // Half of a tweak may be in effect after a failure, but it isn't done.
+        let failed = |id: &String| log.failed.iter().any(|failure| &failure.id == id);
+        active.extend(revertible.iter().filter(|id| !failed(id)).cloned());
         active.sort();
         active.dedup();
-        let log = load_outcomes(&app);
         let installed = core_debloat::installed_apps();
         let apps: Vec<DebloatItem> = catalog()
             .into_iter()
@@ -276,6 +278,13 @@ fn debloat_apply_blocking(app: &AppHandle, plan_id: String) -> Result<DebloatRep
         .filter(|r| r.applied)
         .map(|r| r.item_id.clone())
         .collect();
+    // An app comes back from the Store only.
+    let undoable: Vec<String> = plan
+        .items
+        .iter()
+        .filter(|item| item.kind != ChangeKind::Appx && applied.contains(&item.id))
+        .map(|item| item.id.clone())
+        .collect();
     let mut summary = format!(
         "Applied {} of {} tweaks",
         report.applied_count,
@@ -287,18 +296,20 @@ fn debloat_apply_blocking(app: &AppHandle, plan_id: String) -> Result<DebloatRep
     job.finish(
         report.failed_count < report.receipts.len() || report.receipts.is_empty(),
         summary,
-        (!applied.is_empty()).then_some(JobUndo::DebloatRevert { item_ids: applied }),
+        (!undoable.is_empty()).then_some(JobUndo::DebloatRevert { item_ids: undoable }),
     );
     Ok(report)
 }
 
 #[tauri::command]
-pub fn debloat_revert(
-    app: AppHandle,
-    audit: State<'_, AuditService>,
-    item_id: String,
-) -> Result<bool, String> {
-    let backups = DebloatBackups::open(crate::data_dir(&app));
+pub async fn debloat_revert(app: AppHandle, item_id: String) -> Result<bool, String> {
+    // Scheduled tasks go through schtasks, which takes a moment.
+    jobs::blocking(move || revert(&app, item_id)).await
+}
+
+fn revert(app: &AppHandle, item_id: String) -> Result<bool, String> {
+    let audit = app.state::<AuditService>();
+    let backups = DebloatBackups::open(crate::data_dir(app));
     let reverted = backups.revert(&item_id).map_err(|e| e.to_string())?;
     audit.record(
         "debloat.revert",

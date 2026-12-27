@@ -71,6 +71,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const drivers = useDriverStore((s) => s.report);
   const loadDrivers = useDriverStore((s) => s.loadLast);
   const inputRef = useRef<HTMLInputElement>(null);
+  const activeRef = useRef<HTMLLIElement>(null);
 
   // Reset and pull the live sources whenever the palette opens.
   useEffect(() => {
@@ -142,6 +143,12 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     setActive((current) => Math.min(current, Math.max(results.length - 1, 0)));
   }, [results.length]);
 
+  // Arrow keys can go past the edge of the list.
+  const activeId = results[active]?.id;
+  useEffect(() => {
+    activeRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeId]);
+
   if (!open) return null;
 
   const choose = (result: SearchResult | undefined) => {
@@ -154,7 +161,8 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-start justify-center bg-black/55 px-4 pt-24 backdrop-blur-sm"
+      className="fixed inset-0 z-[60] flex items-start justify-center px-4 pt-24 backdrop-blur-sm"
+      style={{ background: 'var(--scrim)' }}
       role="presentation"
       onClick={onClose}
     >
@@ -170,7 +178,10 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
           <input
             ref={inputRef}
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setActive(0);
+            }}
             onKeyDown={(event) => {
               if (event.key === 'ArrowDown') {
                 event.preventDefault();
@@ -187,21 +198,26 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
             }}
             placeholder="Search pages, drivers, widgets, tweaks, settings…"
             aria-label="Search everything"
+            role="combobox"
+            aria-expanded
+            aria-controls="search-results"
+            aria-activedescendant={activeId ? `search-${activeId}` : undefined}
             className="flex-1 bg-transparent text-[13px] text-text outline-none placeholder:text-faint"
           />
           <kbd className="rounded border border-border px-1.5 py-0.5 text-[10px] text-faint">Esc</kbd>
         </div>
-        <ul role="listbox" aria-label="Results" className="max-h-80 overflow-y-auto py-1">
+        <ul id="search-results" role="listbox" aria-label="Results" className="max-h-80 overflow-y-auto py-1">
           {results.length === 0 && (
             <li className="px-4 py-6 text-center text-[13px] text-muted">
               Nothing matches “{query}”.
             </li>
           )}
           {results.map((result, index) => (
-            <li key={result.id} role="option" aria-selected={index === active}>
+            <li key={result.id} ref={index === active ? activeRef : undefined} id={`search-${result.id}`} role="option" aria-selected={index === active}>
               <button
                 type="button"
-                onMouseEnter={() => setActive(index)}
+                // Not "enter": rows that scroll under a resting pointer are not chosen.
+                onMouseMove={() => setActive(index)}
                 onClick={() => choose(result)}
                 className={`flex w-full flex-col items-start gap-0.5 px-4 py-2 text-left transition-colors ${
                   index === active ? 'bg-surface-2' : ''
@@ -217,7 +233,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
         </ul>
         <div className="flex items-center justify-between border-t border-border px-4 py-1.5 text-[10.5px] text-faint">
           <span>↑↓ to move · Enter to open</span>
-          <span className="numeric">{results.length} results</span>
+          <span className="numeric">{results.length} result{results.length === 1 ? '' : 's'}</span>
         </div>
       </div>
     </div>

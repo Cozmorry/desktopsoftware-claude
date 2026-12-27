@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import type { SystemSnapshot } from '../types/metrics';
+import { useSettingsStore } from './settingsStore';
 
-/** How many samples charts keep in memory (~5 minutes at 1 Hz). */
+/** How many samples charts keep in memory (5 minutes at one a second). */
 export const HISTORY_CAPACITY = 300;
 
 interface MetricsState {
@@ -39,3 +40,8 @@ export const useMetricsStore = create<MetricsState>((set) => ({
       diskWriteHistory: append(state.diskWriteHistory, snapshot.disk?.writeBytesPerSec ?? 0),
     })),
 }));
+
+/** Milliseconds between two samples, to say how much time a chart covers. */
+export function useMetricsInterval(): number {
+  return useSettingsStore((s) => s.settings?.metricsIntervalMs ?? 1000);
+}

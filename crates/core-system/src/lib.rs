@@ -17,4 +17,4 @@ pub mod tray_visibility;
 pub mod user_process;
 pub mod visual_effects;
 
-pub use startup::StartupManager;
+pub use startup::{RemovedEntry, StartupManager};

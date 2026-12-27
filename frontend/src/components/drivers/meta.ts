@@ -13,7 +13,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
-import type { DeviceDriver, DriverCategory, DriverStatus, ScanItem } from '../../types/drivers';
+import type { DeviceDriver, DriverCategory, DriverStatus, ScanItem, ScanReport } from '../../types/drivers';
 import type { Tone } from '../ui/tone';
 
 type Icon = ComponentType<{ size?: number; className?: string; strokeWidth?: number; 'aria-hidden'?: boolean }>;
@@ -136,4 +136,13 @@ export function packTiles(counts: number[]): number[] {
   });
   closeRow();
   return widths;
+}
+
+/**
+ * The devices of a scan. When Windows Update was not reached, a device that
+ * works is not known to be up to date: its driver was not checked.
+ */
+export function scannedItems(report: ScanReport): ScanItem[] {
+  if (report.online) return report.items;
+  return report.items.map((item) => (item.status === 'upToDate' ? { ...item, status: 'unchecked' } : item));
 }

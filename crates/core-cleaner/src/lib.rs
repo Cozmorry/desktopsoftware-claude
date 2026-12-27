@@ -83,7 +83,7 @@ pub fn plan(env: &dyn Env, target: CleanTarget, now: i64) -> CleanPlan {
 
 #[cfg(windows)]
 fn recycle_bin_bytes() -> u64 {
-    recycle_bin_size()
+    recycle_bin().0
 }
 
 #[cfg(not(windows))]
@@ -223,7 +223,11 @@ fn empty_recycle_bin() -> (CleanStatus, u64) {
         SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND, SHEmptyRecycleBinW,
     };
 
-    let before = recycle_bin_size();
+    let (before, items) = recycle_bin();
+    if items == 0 {
+        // The shell calls an empty bin an error.
+        return (CleanStatus::Emptied, 0);
+    }
     // The shell API needs COM on this thread; S_FALSE means it was already
     // initialized and still needs a matching CoUninitialize.
     let com = unsafe { CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) };
@@ -242,87 +246,36 @@ fn empty_recycle_bin() -> (CleanStatus, u64) {
         return (CleanStatus::Emptied, before);
     }
 
-    // Shell refused (locked files, another user's bin): delete what we can.
-    let purged = purge_recycle_bin();
-    if purged > 0 || recycle_bin_size() == 0 {
-        (CleanStatus::Emptied, purged)
-    } else {
-        (
-            CleanStatus::Failed {
-                error: format!(
-                    "SHEmptyRecycleBinW failed: 0x{result:08x}; the bin contents are locked or owned by another user"
-                ),
-            },
-            0,
-        )
+    // Some of it may be gone all the same. Never by hand: the folders of all
+    // users lie next to each other, and an administrator could delete theirs.
+    let freed = before.saturating_sub(recycle_bin().0);
+    if freed > 0 {
+        return (CleanStatus::Emptied, freed);
     }
+    (
+        CleanStatus::Failed {
+            error: format!(
+                "Windows couldn't empty the Recycle Bin (0x{result:08x}); something in it may be in use"
+            ),
+        },
+        0,
+    )
 }
 
-/// Recycle bins of every mounted drive.
+/// Bytes and number of items in the bins of the current user, on all drives.
 #[cfg(windows)]
-fn recycle_bin_roots() -> Vec<std::path::PathBuf> {
-    ('A'..='Z')
-        .filter_map(|letter| {
-            let root = std::path::PathBuf::from(format!("{letter}:\\$Recycle.Bin"));
-            root.exists().then_some(root)
-        })
-        .collect()
-}
-
-#[cfg(windows)]
-fn recycle_bin_size() -> u64 {
-    recycle_bin_roots().iter().map(|root| dir_size(root)).sum()
-}
-
-#[cfg(windows)]
-fn dir_size(path: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(path) else {
-        return 0;
+fn recycle_bin() -> (u64, u64) {
+    use windows_sys::Win32::UI::Shell::{SHQUERYRBINFO, SHQueryRecycleBinW};
+    let mut info = SHQUERYRBINFO {
+        cbSize: size_of::<SHQUERYRBINFO>() as u32,
+        i64Size: 0,
+        i64NumItems: 0,
     };
-    let mut total = 0;
-    for entry in entries.flatten() {
-        let Ok(meta) = entry.metadata() else {
-            continue;
-        };
-        if meta.is_dir() {
-            total += dir_size(&entry.path());
-        } else {
-            total += meta.len();
-        }
+    // SAFETY: the struct has its size set and outlives the call.
+    if unsafe { SHQueryRecycleBinW(std::ptr::null(), &mut info) } < 0 {
+        return (0, 0);
     }
-    total
-}
-
-#[cfg(windows)]
-fn purge_recycle_bin() -> u64 {
-    recycle_bin_roots()
-        .iter()
-        .map(|root| remove_tree(root))
-        .sum()
-}
-
-/// Deletes a tree, returning the bytes actually freed.
-#[cfg(windows)]
-fn remove_tree(path: &Path) -> u64 {
-    let Ok(meta) = std::fs::symlink_metadata(path) else {
-        return 0;
-    };
-    if meta.is_dir() {
-        let mut freed = 0;
-        if let Ok(entries) = std::fs::read_dir(path) {
-            for entry in entries.flatten() {
-                freed += remove_tree(&entry.path());
-            }
-        }
-        let _ = std::fs::remove_dir(path);
-        freed
-    } else {
-        let size = meta.len();
-        match std::fs::remove_file(path) {
-            Ok(()) => size,
-            Err(_) => 0,
-        }
-    }
+    (info.i64Size.max(0) as u64, info.i64NumItems.max(0) as u64)
 }
 
 #[cfg(not(windows))]

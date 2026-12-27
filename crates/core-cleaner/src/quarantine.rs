@@ -50,15 +50,15 @@ impl Quarantine {
 
         let digest = sha256_file(source)?;
         let size = std::fs::metadata(source)?.len();
-        let id = format!("{now_ms}-{}", &digest[..12]);
+        // One clean has one time, and files with the same content are common.
+        let id = (0u32..)
+            .map(|index| format!("{now_ms}-{}-{index}", &digest[..12]))
+            .find(|id| {
+                !self.manifest_path(id).exists() && !files.join(format!("{id}.bin")).exists()
+            })
+            .expect("there are fewer files than numbers");
         let stored_name = format!("{id}.bin");
-
         let destination = files.join(&stored_name);
-        std::fs::rename(source, &destination).or_else(|_| {
-            // Cross-volume moves cannot be renamed; copy then remove.
-            std::fs::copy(source, &destination)?;
-            std::fs::remove_file(source)
-        })?;
 
         let entry = QuarantineEntry {
             id: id.clone(),
@@ -72,26 +72,29 @@ impl Quarantine {
             entry: entry.clone(),
             stored_name,
         };
-        std::fs::write(
-            manifests.join(format!("{id}.json")),
-            serde_json::to_vec_pretty(&manifest)?,
-        )?;
+        // First the note where it belongs, or a failure in between would leave
+        // a file that nobody can put back.
+        let note = self.manifest_path(&id);
+        std::fs::write(&note, serde_json::to_vec_pretty(&manifest)?)?;
+        if let Err(error) = move_file(source, &destination) {
+            let _ = std::fs::remove_file(&note);
+            return Err(error.into());
+        }
         Ok(entry)
     }
 
-    /// Restores a quarantined file to its original location.
+    /// Restores a quarantined file to its original location. If there is a file
+    /// of that name again, both stay: the entry says where the old one went.
     pub fn restore(&self, id: &str) -> Result<QuarantineEntry, QuarantineError> {
-        let manifest = self.read_manifest(id)?;
+        let mut manifest = self.read_manifest(id)?;
         let stored = self.root.join("files").join(&manifest.stored_name);
-        let original = PathBuf::from(&manifest.entry.original_path);
+        let original = free_path(PathBuf::from(&manifest.entry.original_path));
         if let Some(parent) = original.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::rename(&stored, &original).or_else(|_| {
-            std::fs::copy(&stored, &original)?;
-            std::fs::remove_file(&stored)
-        })?;
+        move_file(&stored, &original)?;
         std::fs::remove_file(self.manifest_path(id))?;
+        manifest.entry.original_path = original.to_string_lossy().to_string();
         Ok(manifest.entry)
     }
 
@@ -118,19 +121,39 @@ impl Quarantine {
             if entry.expires_at_ms > now_ms {
                 continue;
             }
-            if let Ok(manifest) = self.read_manifest(&entry.id) {
-                let _ = std::fs::remove_file(self.root.join("files").join(manifest.stored_name));
-                let _ = std::fs::remove_file(self.manifest_path(&entry.id));
-                purged += 1;
+            purged += usize::from(self.delete_entry(&entry.id).is_ok());
+        }
+        self.sweep(|stashed_at| stashed_at + RETENTION_DAYS * DAY_MS <= now_ms);
+        Ok(purged)
+    }
+
+    /// Deletes stored files without a manifest, which versions before 1.5.3
+    /// left when a file in use couldn't be moved. `due` gets the time in the name.
+    fn sweep(&self, due: impl Fn(i64) -> bool) {
+        for item in std::fs::read_dir(self.root.join("files"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let name = item.file_name().to_string_lossy().to_string();
+            let Some(id) = name.strip_suffix(".bin") else {
+                continue;
+            };
+            let time = id.split('-').next().and_then(|time| time.parse().ok());
+            if time.is_some_and(&due) && !self.manifest_path(id).exists() {
+                let _ = std::fs::remove_file(item.path());
             }
         }
-        Ok(purged)
     }
 
     /// Permanently deletes one entry. Returns it for the audit trail.
     pub fn delete_entry(&self, id: &str) -> Result<QuarantineEntry, QuarantineError> {
         let manifest = self.read_manifest(id)?;
-        let _ = std::fs::remove_file(self.root.join("files").join(&manifest.stored_name));
+        match std::fs::remove_file(self.root.join("files").join(&manifest.stored_name)) {
+            // It stays listed while it takes up space.
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
+        }
         std::fs::remove_file(self.manifest_path(id))?;
         Ok(manifest.entry)
     }
@@ -140,12 +163,9 @@ impl Quarantine {
     pub fn purge_all(&self) -> Result<usize, QuarantineError> {
         let mut purged = 0;
         for entry in self.list() {
-            if let Ok(manifest) = self.read_manifest(&entry.id) {
-                let _ = std::fs::remove_file(self.root.join("files").join(manifest.stored_name));
-                let _ = std::fs::remove_file(self.manifest_path(&entry.id));
-                purged += 1;
-            }
+            purged += usize::from(self.delete_entry(&entry.id).is_ok());
         }
+        self.sweep(|_| true);
         Ok(purged)
     }
 
@@ -158,6 +178,42 @@ impl Quarantine {
             .map_err(|_| QuarantineError::Unknown(id.to_owned()))?;
         Ok(serde_json::from_slice(&bytes)?)
     }
+}
+
+/// Moves a file, to another drive by copying it. A file in use stays where it
+/// is, without a second copy that takes up space.
+fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    match std::fs::rename(from, to) {
+        Err(error) if error.kind() == std::io::ErrorKind::CrossesDevices => {
+            std::fs::copy(from, to)?;
+            std::fs::remove_file(from).inspect_err(|_| {
+                let _ = std::fs::remove_file(to);
+            })
+        }
+        result => result,
+    }
+}
+
+/// `path`, or if something is there already, a name next to it.
+fn free_path(path: PathBuf) -> PathBuf {
+    if !path.exists() {
+        return path;
+    }
+    let part =
+        |part: Option<&std::ffi::OsStr>| part.unwrap_or_default().to_string_lossy().into_owned();
+    let (stem, extension) = (part(path.file_stem()), part(path.extension()));
+    let dot = if extension.is_empty() { "" } else { "." };
+    (1u32..)
+        .map(|index| {
+            let count = if index == 1 {
+                String::new()
+            } else {
+                format!(" {index}")
+            };
+            path.with_file_name(format!("{stem} (restored{count}){dot}{extension}"))
+        })
+        .find(|path| !path.exists())
+        .expect("there are fewer files than numbers")
 }
 
 fn sha256_file(path: &Path) -> Result<String, QuarantineError> {
@@ -209,6 +265,79 @@ mod tests {
         quarantine.restore(&entry.id).unwrap();
         assert_eq!(std::fs::read(&source).unwrap(), b"hello");
         assert!(quarantine.list().is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn files_with_the_same_content_all_come_back() {
+        let dir = scratch("same");
+        let quarantine = Quarantine::new(dir.join("q"));
+        let sources: Vec<PathBuf> = (0..3).map(|n| dir.join(format!("{n}.tmp"))).collect();
+        for source in &sources {
+            std::fs::write(source, b"").unwrap();
+        }
+        let entries: Vec<_> = sources
+            .iter()
+            .map(|source| quarantine.stash(source, 1_000).unwrap())
+            .collect();
+        assert_eq!(quarantine.list().len(), 3);
+        for (entry, source) in entries.iter().zip(&sources) {
+            quarantine.restore(&entry.id).unwrap();
+            assert!(source.exists());
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_newer_file_is_not_replaced_by_the_old_one() {
+        let dir = scratch("newer");
+        let source = dir.join("notes.txt");
+        std::fs::write(&source, b"old").unwrap();
+        let quarantine = Quarantine::new(dir.join("q"));
+        let entry = quarantine.stash(&source, 1).unwrap();
+        std::fs::write(&source, b"new").unwrap();
+        let restored = quarantine.restore(&entry.id).unwrap();
+        assert_eq!(std::fs::read(&source).unwrap(), b"new");
+        let beside = dir.join("notes (restored).txt");
+        assert_eq!(restored.original_path, beside.to_string_lossy());
+        assert_eq!(std::fs::read(beside).unwrap(), b"old");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_in_use_stays_and_leaves_no_copy() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = scratch("busy");
+        let source = dir.join("cache.db");
+        std::fs::write(&source, b"busy").unwrap();
+        // Others may read it, but not move it.
+        let open = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&source)
+            .unwrap();
+        let quarantine = Quarantine::new(dir.join("q"));
+        assert!(quarantine.stash(&source, 1).is_err());
+        drop(open);
+        assert!(source.exists() && quarantine.list().is_empty());
+        assert_eq!(std::fs::read_dir(dir.join("q/files")).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn copies_that_nobody_knows_of_go_when_it_is_emptied() {
+        let dir = scratch("sweep");
+        let quarantine = Quarantine::new(dir.join("q"));
+        let source = dir.join("a.tmp");
+        std::fs::write(&source, b"a").unwrap();
+        quarantine.stash(&source, DAY_MS).unwrap();
+        let stray = dir.join("q/files/86400000-abc.bin");
+        std::fs::write(&stray, b"stray").unwrap();
+        quarantine.purge_expired(2 * DAY_MS).unwrap();
+        assert!(stray.exists(), "not yet");
+        assert_eq!(quarantine.purge_all().unwrap(), 1);
+        assert_eq!(std::fs::read_dir(dir.join("q/files")).unwrap().count(), 0);
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use core_metrics::{Sampler, unix_ms_now};
 use core_model::{MetricSample, SystemSnapshot};
@@ -32,7 +32,7 @@ pub struct Telemetry {
 
 impl Telemetry {
     /// Starts sampling. Returns immediately; threads stop via [`Self::stop`].
-    pub fn start(app: AppHandle, db_path: PathBuf, interval_ms: u64) -> Self {
+    pub fn start(app: AppHandle, db_path: PathBuf) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel::<MetricSample>();
 
@@ -47,7 +47,7 @@ impl Telemetry {
         let sampler_stop = Arc::clone(&stop);
         std::thread::Builder::new()
             .name("telemetry-sampler".into())
-            .spawn(move || sampler_loop(app, tx, interval_ms.max(250), sampler_stop))
+            .spawn(move || sampler_loop(app, tx, sampler_stop))
             .ok();
 
         Self { stop, writer }
@@ -68,7 +68,7 @@ impl Drop for Telemetry {
     }
 }
 
-fn sampler_loop(app: AppHandle, tx: Sender<MetricSample>, interval_ms: u64, stop: Arc<AtomicBool>) {
+fn sampler_loop(app: AppHandle, tx: Sender<MetricSample>, stop: Arc<AtomicBool>) {
     let mut sampler = Sampler::new();
     while !stop.load(Ordering::Relaxed) {
         sampler.set_frame_counting(
@@ -82,7 +82,11 @@ fn sampler_loop(app: AppHandle, tx: Sender<MetricSample>, interval_ms: u64, stop
         if app.emit(SNAPSHOT_EVENT, &snapshot).is_err() {
             tracing::debug!("no window to receive snapshot");
         }
-        std::thread::sleep(Duration::from_millis(interval_ms));
+        // Asked each time, so that a new interval counts at once.
+        let interval = app
+            .try_state::<crate::settings::SettingsStore>()
+            .map_or(1000, |settings| settings.get().metrics_interval_ms);
+        std::thread::sleep(Duration::from_millis(u64::from(interval).max(250)));
     }
 }
 
@@ -94,21 +98,22 @@ fn writer_loop(db_path: PathBuf, rx: Receiver<MetricSample>, stop: Arc<AtomicBoo
             return;
         }
     };
-    let mut pending = 0u32;
+    // Adding up reads all samples of two days, so not with every one of them.
+    const ADD_UP_EVERY: Duration = Duration::from_secs(60);
+    let mut added_up = Instant::now();
     while !stop.load(Ordering::Relaxed) {
         match rx.recv_timeout(Duration::from_millis(500)) {
             Ok(sample) => {
                 if let Err(error) = store.record(&sample) {
                     tracing::warn!(%error, "failed to record sample");
                 }
-                pending += 1;
-                if pending >= 10 {
-                    flush(&mut store);
-                    pending = 0;
-                }
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => flush(&mut store),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+        if added_up.elapsed() >= ADD_UP_EVERY {
+            flush(&mut store);
+            added_up = Instant::now();
         }
     }
     // Drain anything queued before shutdown.
@@ -119,7 +124,7 @@ fn writer_loop(db_path: PathBuf, rx: Receiver<MetricSample>, stop: Arc<AtomicBoo
 }
 
 fn flush(store: &mut TelemetryStore) {
-    if let Err(error) = store.rollup() {
+    if let Err(error) = store.rollup(unix_ms_now()) {
         tracing::warn!(%error, "rollup failed");
     }
     if let Err(error) = store.prune(unix_ms_now()) {

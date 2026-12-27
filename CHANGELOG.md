@@ -4,6 +4,73 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Text on the glass** in Widgets > Look: Easy to read, Balanced or More glass.
+- **Undo** after removing a startup entry, and **Back to how it was** in Visual
+  effects.
+
+### Changed
+
+- **Start with Windows** for the widgets is at the top of Widgets > Look, in All
+  settings and at the top of the widgets' own settings. It was far down on the
+  overview.
+- New layout of the bar to start with: disk, memory, clock, apps, processor,
+  status and AI limits, with **Show desktop** in the corner of the screen. A
+  layout you have made stays as it is.
+- Glass behind other apps fits the app in front, dark or light, and no longer
+  lightens dark ones. The window you use is a little clearer than the others, so
+  grey text is easier to read.
+- Uninstalling asks whether to **keep** your settings, and keeping them is the
+  default. If you say no, they go to the Recycle Bin; before, they were deleted
+  for good.
+- Settings that have no effect right now say what they need.
+
+### Fixed
+
+- Your settings, the overlay and the layout of the widgets are no longer reset
+  when their file is damaged or can't be read for a moment. Whatever makes sense
+  in it is kept.
+- **Move to Recycle Bin** deleted for good, without a word, on network drives,
+  most USB sticks and for files bigger than the bin. Now nothing is deleted, and
+  the app says so.
+- **Restart as administrator** really restarts the app.
+- Any change in Visual effects switched off all menu, tooltip and list effects of
+  Windows. Choosing one of them turns them on again. **Enable Peek** works.
+- Tweaks that remove an entry from File Explorer can be reverted, also those
+  applied with an earlier version. Backups are saved before each change, and are
+  never replaced when they can't be read.
+- Files with the same content no longer replace each other in quarantine. Files in
+  use stay where they are instead of taking up space twice, and restoring never
+  replaces a newer file.
+- Emptying the Recycle Bin as administrator only touches your own.
+- Rolling back a driver works when Windows prefers the newer one. A driver update
+  stops if the restore point or the backup you asked for fails.
+- The updater of a portable copy without its helper no longer puts the wrong
+  program in place of the app.
+- After restarting the app, new jobs no longer change old notifications, and Undo
+  belongs to the right one.
+- Large files & duplicates only removes files that you can see and have ticked.
+- The Cleaner no longer says its preview has expired, and shows its result.
+- The space analyzer no longer says "This folder is empty" after deleting one
+  item, and can be stopped and started again.
+- Switches in Settings can be switched back, take effect at once and say when
+  something fails. The metrics interval counts right away.
+- Driver Booster says when Windows Update couldn't be reached instead of "up to
+  date".
+- Removing a startup entry asks first and says when it fails.
+- Widgets: switching desktops no longer replays the opening animation; windows
+  are back to normal after a trial that was ended by force; a settings file that
+  can't be read can be replaced with one click; store apps and game launchers can
+  be switched off under Every other app; calendar addresses from Apple and GitHub
+  profile links are accepted.
+- The app uses less processor time and writes less to the drive in the
+  background.
+- Unreadable colours in the performance and space charts, menus and lists that
+  could not be used with the keyboard, and pages that opened scrolled down.
+
 ## [1.5.2] - 2026-12-27
 
 ### Added

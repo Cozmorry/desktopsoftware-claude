@@ -41,11 +41,14 @@ pub async fn process_list(app: AppHandle) -> Result<Vec<ProcessInfo>, String> {
 }
 
 #[tauri::command]
-pub fn process_kill(
-    state: State<'_, ProcessState>,
-    audit: State<'_, AuditService>,
-    pid: u32,
-) -> Result<String, String> {
+pub async fn process_kill(app: AppHandle, pid: u32) -> Result<String, String> {
+    // The list may be sampling right now, so not on the thread of the window.
+    crate::jobs::blocking(move || kill(&app, pid)).await
+}
+
+fn kill(app: &AppHandle, pid: u32) -> Result<String, String> {
+    let state = app.state::<ProcessState>();
+    let audit = app.state::<AuditService>();
     let mut guard = state.0.lock().unwrap();
     let result = guard.get_or_insert_with(ProcessMonitor::new).kill(pid);
     audit.record(
@@ -98,25 +101,18 @@ fn backups_path(app: &AppHandle) -> PathBuf {
     crate::data_dir(app).join("service-backups.json")
 }
 
-fn load_backups(app: &AppHandle) -> BTreeMap<String, StartType> {
-    std::fs::read_to_string(backups_path(app))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+fn load_backups(app: &AppHandle) -> Result<BTreeMap<String, StartType>, String> {
+    Ok(crate::store::read(&backups_path(app))?.unwrap_or_default())
 }
 
 fn save_backups(app: &AppHandle, backups: &BTreeMap<String, StartType>) -> Result<(), String> {
-    let path = backups_path(app);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    }
-    let temp = path.with_extension("json.tmp");
-    std::fs::write(
-        &temp,
-        serde_json::to_vec_pretty(backups).unwrap_or_default(),
-    )
-    .map_err(|error| error.to_string())?;
-    std::fs::rename(&temp, &path).map_err(|error| error.to_string())
+    crate::store::write(&backups_path(app), backups).map_err(|error| error.to_string())
+}
+
+/// Reading, changing and saving the backups: one at a time.
+fn backups_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|held| held.into_inner())
 }
 
 #[derive(serde::Serialize)]
@@ -132,7 +128,8 @@ pub async fn services_list(app: AppHandle) -> Result<ServicesView, String> {
     crate::jobs::blocking(move || {
         Ok(ServicesView {
             services: services::list()?,
-            changed: load_backups(&app),
+            // The list is worth showing without them.
+            changed: load_backups(&app).unwrap_or_default(),
         })
     })
     .await
@@ -175,19 +172,18 @@ pub async fn service_set_start_type(
     start_type: StartType,
 ) -> Result<(), String> {
     crate::jobs::blocking(move || {
-        let mut backups = load_backups(&app);
+        let _guard = backups_lock();
+        let mut backups = load_backups(&app)?;
         // Back up before writing; keep the very first original only.
-        if !backups.contains_key(&name) {
+        let first = !backups.contains_key(&name);
+        if first {
             let original = services::read_start_type(&name)?;
             backups.insert(name.clone(), original);
             save_backups(&app, &backups)?;
         }
         let result = services::set_start_type(&name, start_type);
-        if result.is_err()
-            && backups
-                .get(&name)
-                .is_some_and(|original| *original == start_type)
-        {
+        if result.is_err() && first {
+            // Nothing changed, so there is nothing to take back.
             backups.remove(&name);
             let _ = save_backups(&app, &backups);
         }
@@ -214,7 +210,8 @@ pub async fn service_set_start_type(
 #[tauri::command]
 pub async fn service_revert(app: AppHandle, name: String) -> Result<StartType, String> {
     crate::jobs::blocking(move || {
-        let mut backups = load_backups(&app);
+        let _guard = backups_lock();
+        let mut backups = load_backups(&app)?;
         let original = *backups
             .get(&name)
             .ok_or("No saved start type for this service.")?;

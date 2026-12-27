@@ -8,7 +8,7 @@ import { springSnappy, springSoft } from '../../lib/motion';
 import { useHealth } from '../../lib/useHealth';
 import { totalJunk, useInsights } from '../../stores/insightsStore';
 import { useUnreadCount } from '../../stores/notificationStore';
-import { useSettingsStore } from '../../stores/settingsStore';
+import { saveSettings, useSettingsStore } from '../../stores/settingsStore';
 import { issueCount, updateCount, useDriverStore } from '../../stores/driverStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useWidgetsStore } from '../../stores/widgetsStore';
@@ -27,10 +27,11 @@ function useBadges(): Partial<Record<ViewId, string>> {
   const unread = useUnreadCount();
   const junk = totalJunk(useInsights((s) => s.junk));
   const update = useInsights((s) => s.update);
+  const skipped = useSettingsStore((s) => s.settings?.skippedVersion);
   const badges: Partial<Record<ViewId, string>> = {};
   if (unread > 0) badges.notifications = unread > 99 ? '99+' : String(unread);
   if (junk !== null && junk > 100 * 1024 * 1024) badges.cleaner = formatBytes(junk);
-  if (update?.available) badges.updater = 'New';
+  if (update?.available && update.available.version !== skipped) badges.updater = 'New';
   return badges;
 }
 
@@ -268,10 +269,13 @@ function DriverCard({ expanded }: { expanded: boolean }) {
   const updates = updateCount(report);
   const issues = issueCount(report);
   const total = report?.items.length ?? 0;
-  const score = report ? Math.round(((total - Math.min(issues, total)) / Math.max(total, 1)) * 100) : null;
+  const score = report?.online ? Math.round(((total - Math.min(issues, total)) / Math.max(total, 1)) * 100) : null;
+  // Without Windows Update nobody knows whether there are updates.
+  const unknown = report !== null && !report.online;
   let status = `${updates} update${updates === 1 ? '' : 's'} · ${issues - updates} other`;
   if (phase === 'scanning') status = 'Scanning…';
   else if (!report) status = 'Not scanned yet';
+  else if (unknown) status = issues === 0 ? 'Could not check for updates' : `${issues} to fix · updates not checked`;
   else if (issues === 0) status = 'All drivers up to date';
   return (
     <button
@@ -281,8 +285,8 @@ function DriverCard({ expanded }: { expanded: boolean }) {
       className={cn('flex w-full items-center gap-3 rounded-[16px] p-2 text-left transition-colors hover:bg-[var(--hover)]', !expanded && 'justify-center')}
       style={{ background: expanded ? 'var(--surface-sunken)' : undefined }}
     >
-      <RingGauge value={score} size={38} stroke={4.5} tone={issues === 0 ? 'good' : 'warn'} label="Driver health">
-        <span className="tabular text-[11px] font-bold text-text">{report ? (issues === 0 ? '✓' : issues) : '–'}</span>
+      <RingGauge value={score} size={38} stroke={4.5} tone={issues === 0 && !unknown ? 'good' : 'warn'} label="Driver health">
+        <span className="tabular text-[11px] font-bold text-text">{report && !(unknown && issues === 0) ? issues || '✓' : '–'}</span>
       </RingGauge>
       <Label show={expanded} className="flex min-w-0 flex-col">
         <span className="text-[12px] font-semibold text-text">Drivers</span>
@@ -361,7 +365,6 @@ export function Sidebar() {
   const peek = useUiStore((s) => s.sidebarPeek);
   const setPeek = useUiStore((s) => s.setSidebarPeek);
   const settings = useSettingsStore((s) => s.settings);
-  const update = useSettingsStore((s) => s.update);
   const badges = useBadges();
   const [toggled, setToggled] = useState<Map<RouteGroup, boolean>>(new Map());
   const closeTimer = useRef<number | undefined>(undefined);
@@ -494,7 +497,7 @@ export function Sidebar() {
             type="button"
             onClick={() => {
               setPeek(false);
-              void update({ sidebarCollapsed: !collapsed });
+              void saveSettings({ sidebarCollapsed: !collapsed });
             }}
             aria-label={collapsed ? 'Pin sidebar open' : 'Collapse sidebar'}
             className={cn('flex h-8 items-center gap-3 rounded-[10px] text-[12px] text-faint transition-colors hover:bg-[var(--hover)] hover:text-text', expanded ? 'px-3' : 'justify-center')}

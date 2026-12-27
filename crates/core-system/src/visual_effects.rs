@@ -3,11 +3,14 @@
 
 //! Windows visual effects ("System Properties > Performance Options").
 //!
-//! Values are read live from the registry every time - the page always shows
-//! the machine's actual state, never a cached copy - and changes are written
-//! back and broadcast so Windows applies them immediately.
+//! Values are read live every time - the page always shows the machine's
+//! actual state, never a cached copy. What Windows has a call for goes through
+//! that call (`SystemParametersInfo`), which applies and saves it; the rest are
+//! registry values of Explorer.
 
-use serde::Serialize;
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
 
 /// One toggle from the Performance Options dialog.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -27,26 +30,44 @@ pub struct VisualEffectsState {
     /// 3 = custom (any individual toggle changed).
     pub mode: u32,
     pub effects: Vec<VisualEffect>,
+    /// There is an [`Original`] to go back to. Set by the app, which keeps it.
+    pub restorable: bool,
+}
+
+/// How everything was before the first change, exactly: `None` stands for a
+/// registry value that didn't exist.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Original {
+    mode: Option<u32>,
+    effects: BTreeMap<String, Option<u32>>,
+}
+
+/// What Windows switches itself when it is asked to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Setting {
+    WindowAnimation,
+    ClientAnimation,
+    Menus,
+    ComboBoxes,
+    ListBoxes,
+    Tooltips,
+    DragFull,
+    FontSmoothing,
 }
 
 /// Where an effect is stored.
 #[derive(Clone, Copy)]
 enum Source {
-    /// `HKCU\Control Panel\Desktop\...` string value: `on` / `off`.
-    DesktopStr {
-        path: &'static str,
-        value: &'static str,
-        on: &'static str,
-        off: &'static str,
-    },
-    /// Bit inside `UserPreferencesMask` (REG_BINARY).
-    Mask { byte: usize, bit: u8 },
+    /// One of the system parameters.
+    System(Setting),
     /// Explorer Advanced dword where 1 means enabled.
     Explorer { value: &'static str },
     /// Explorer Advanced dword where 1 means disabled.
     ExplorerInverted { value: &'static str },
     /// `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`.
     Personalize { value: &'static str },
+    /// `HKCU\Software\Microsoft\Windows\DWM`, on unless it says 0.
+    Dwm { value: &'static str },
 }
 
 struct EffectDef {
@@ -56,8 +77,7 @@ struct EffectDef {
     source: Source,
 }
 
-const DESKTOP: &str = r"Control Panel\Desktop";
-const WINDOW_METRICS: &str = r"Control Panel\Desktop\WindowMetrics";
+const DWM: &str = r"Software\Microsoft\Windows\DWM";
 const EXPLORER_ADVANCED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
 const VISUAL_EFFECTS: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects";
 const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
@@ -68,64 +88,49 @@ const EFFECTS: &[EffectDef] = &[
         id: "animate-windows",
         label: "Animate windows when minimizing and maximizing",
         description: "The classic minimize/maximize animation.",
-        source: Source::DesktopStr {
-            path: WINDOW_METRICS,
-            value: "MinAnimate",
-            on: "1",
-            off: "0",
-        },
+        source: Source::System(Setting::WindowAnimation),
     },
     EffectDef {
         id: "animate-controls",
         label: "Animate controls and elements inside windows",
         description: "Fades and slides inside dialogs and menus.",
-        source: Source::Mask { byte: 0, bit: 0x02 },
+        source: Source::System(Setting::ClientAnimation),
     },
     EffectDef {
         id: "fade-menus",
         label: "Fade or slide menus into view",
         description: "Menus slide or fade in instead of appearing instantly.",
-        source: Source::Mask { byte: 1, bit: 0x40 },
+        source: Source::System(Setting::Menus),
     },
     EffectDef {
         id: "slide-combo",
         label: "Slide open combo boxes",
         description: "Drop-down lists slide open.",
-        source: Source::Mask { byte: 0, bit: 0x04 },
+        source: Source::System(Setting::ComboBoxes),
     },
     EffectDef {
         id: "smooth-scroll",
         label: "Smooth-scroll list boxes",
         description: "Scrolls lists smoothly instead of jumping.",
-        source: Source::Mask { byte: 0, bit: 0x08 },
+        source: Source::System(Setting::ListBoxes),
     },
     EffectDef {
         id: "fade-tooltips",
         label: "Fade or slide ToolTips into view",
         description: "Tooltips fade in.",
-        source: Source::Mask { byte: 1, bit: 0x10 },
+        source: Source::System(Setting::Tooltips),
     },
     EffectDef {
         id: "drag-full-windows",
         label: "Show window contents while dragging",
         description: "Windows show their content while you move them.",
-        source: Source::DesktopStr {
-            path: DESKTOP,
-            value: "DragFullWindows",
-            on: "1",
-            off: "0",
-        },
+        source: Source::System(Setting::DragFull),
     },
     EffectDef {
         id: "font-smoothing",
         label: "Smooth edges of screen fonts",
         description: "ClearType anti-aliasing for text.",
-        source: Source::DesktopStr {
-            path: DESKTOP,
-            value: "FontSmoothing",
-            on: "2",
-            off: "0",
-        },
+        source: Source::System(Setting::FontSmoothing),
     },
     EffectDef {
         id: "thumbnails",
@@ -145,8 +150,8 @@ const EFFECTS: &[EffectDef] = &[
         id: "peek",
         label: "Enable Peek",
         description: "Preview windows by hovering the taskbar.",
-        source: Source::ExplorerInverted {
-            value: "DisallowPeek",
+        source: Source::Dwm {
+            value: "EnableAeroPeek",
         },
     },
     EffectDef {
@@ -178,11 +183,13 @@ pub fn read() -> VisualEffectsState {
         VisualEffectsState {
             mode: 0,
             effects: Vec::new(),
+            restorable: false,
         }
     }
 }
 
-/// Applies a preset (`1` best appearance, `2` best performance) or `3` custom.
+/// Applies a preset (`0` Windows' choice, `1` best appearance, `2` best
+/// performance) or `3` custom.
 pub fn set_mode(mode: u32) -> Result<VisualEffectsState, String> {
     #[cfg(windows)]
     {
@@ -192,6 +199,35 @@ pub fn set_mode(mode: u32) -> Result<VisualEffectsState, String> {
     #[cfg(not(windows))]
     {
         let _ = mode;
+        Err("visual effects are only supported on Windows".to_owned())
+    }
+}
+
+/// Everything as it is now, to go back to with [`restore`].
+pub fn original() -> Original {
+    #[cfg(windows)]
+    {
+        registry::original()
+    }
+    #[cfg(not(windows))]
+    {
+        Original {
+            mode: None,
+            effects: BTreeMap::new(),
+        }
+    }
+}
+
+/// Puts back what [`original`] has noted.
+pub fn restore(original: &Original) -> Result<VisualEffectsState, String> {
+    #[cfg(windows)]
+    {
+        registry::restore(original)?;
+        Ok(read())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = original;
         Err("visual effects are only supported on Windows".to_owned())
     }
 }
@@ -213,13 +249,12 @@ pub fn set_effect(id: &str, enabled: bool) -> Result<VisualEffectsState, String>
 #[cfg(windows)]
 mod registry {
     use super::{
-        EFFECTS, EXPLORER_ADVANCED, EffectDef, PERSONALIZE, Source, VISUAL_EFFECTS, VisualEffect,
-        VisualEffectsState,
+        DWM, EFFECTS, EXPLORER_ADVANCED, EffectDef, Original, PERSONALIZE, Setting, Source,
+        VISUAL_EFFECTS, VisualEffect, VisualEffectsState,
     };
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
     use winreg::RegKey;
     use winreg::enums::HKEY_CURRENT_USER;
-
-    const UPM: &str = r"Control Panel\Desktop";
 
     fn user() -> RegKey {
         RegKey::predef(HKEY_CURRENT_USER)
@@ -233,105 +268,200 @@ mod registry {
             .ok()
     }
 
-    fn read_string(path: &str, name: &str) -> Option<String> {
-        user()
-            .open_subkey(path)
-            .ok()?
-            .get_value::<String, _>(name)
-            .ok()
-    }
-
-    fn read_mask() -> Vec<u8> {
-        user()
-            .open_subkey(UPM)
-            .ok()
-            .and_then(|key| key.get_raw_value("UserPreferencesMask").ok())
-            .map(|raw| raw.bytes.to_vec())
-            .unwrap_or_default()
-    }
-
-    fn is_enabled(effect: &EffectDef, mask: &[u8]) -> bool {
-        match effect.source {
-            Source::DesktopStr {
-                path, value, on, ..
-            } => read_string(path, value).is_none_or(|current| current == on),
-            Source::Mask { byte, bit } => mask.get(byte).is_some_and(|value| value & bit != 0),
-            Source::Explorer { value } => read_dword(EXPLORER_ADVANCED, value).unwrap_or(0) == 1,
-            Source::ExplorerInverted { value } => {
-                read_dword(EXPLORER_ADVANCED, value).unwrap_or(0) == 0
-            }
-            Source::Personalize { value } => read_dword(PERSONALIZE, value).unwrap_or(1) == 1,
-        }
-    }
-
-    pub fn read() -> VisualEffectsState {
-        let mask = read_mask();
-        let mode = read_dword(VISUAL_EFFECTS, "VisualFXSetting").unwrap_or(0);
-        let effects = EFFECTS
-            .iter()
-            .map(|effect| VisualEffect {
-                id: effect.id,
-                label: effect.label,
-                description: effect.description,
-                enabled: is_enabled(effect, &mask),
-            })
-            .collect();
-        VisualEffectsState { mode, effects }
-    }
-
-    fn write_dword(path: &str, name: &str, value: u32) -> Result<(), String> {
-        let (key, _) = user()
-            .create_subkey(path)
-            .map_err(|error| error.to_string())?;
-        key.set_value(name, &value)
-            .map_err(|error| error.to_string())
-    }
-
-    fn write_string(path: &str, name: &str, value: &str) -> Result<(), String> {
-        let (key, _) = user()
-            .create_subkey(path)
-            .map_err(|error| error.to_string())?;
-        key.set_value(name, &value)
-            .map_err(|error| error.to_string())
-    }
-
-    fn write_mask(byte: usize, bit: u8, enabled: bool) -> Result<(), String> {
-        let mut mask = read_mask();
-        if mask.len() < 4 {
-            mask.resize(4, 0);
-        }
-        if enabled {
-            mask[byte] |= bit;
-        } else {
-            mask[byte] &= !bit;
-        }
-        let (key, _) = user()
-            .create_subkey(UPM)
-            .map_err(|error| error.to_string())?;
-        key.set_raw_value(
-            "UserPreferencesMask",
-            &winreg::RegValue {
-                bytes: mask.into(),
-                vtype: winreg::enums::RegType::REG_BINARY,
+    fn write_dword(path: &str, name: &str, value: Option<u32>) -> Result<(), String> {
+        let result = match value {
+            Some(value) => user()
+                .create_subkey(path)
+                .and_then(|(key, _)| key.set_value(name, &value)),
+            None => match user().open_subkey_with_flags(path, winreg::enums::KEY_WRITE) {
+                Ok(key) => key.delete_value(name),
+                Err(error) => Err(error),
             },
-        )
-        .map_err(|error| error.to_string())
+        };
+        match result {
+            Err(error) if value.is_some() || error.kind() != std::io::ErrorKind::NotFound => {
+                Err(error.to_string())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    // -- System parameters ----------------------------------------------------
+
+    /// Reads a yes or no. `None` if Windows doesn't know it.
+    fn ask(action: u32) -> Option<bool> {
+        let mut on = 0i32;
+        // SAFETY: these actions write one BOOL.
+        let ok = unsafe { SystemParametersInfoW(action, 0, (&raw mut on).cast(), 0) };
+        (ok != 0).then_some(on != 0)
+    }
+
+    /// Sets, applies and saves one parameter.
+    fn tell(action: u32, number: u32, pointer: *mut core::ffi::c_void) -> Result<(), String> {
+        // SAFETY: `pointer` is what the action asks for: a structure that
+        // outlives the call, or a yes or no in the place of one.
+        let ok = unsafe {
+            SystemParametersInfoW(
+                action,
+                number,
+                pointer,
+                SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
+            )
+        };
+        if ok != 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error().to_string())
+        }
+    }
+
+    fn animation(enabled: i32) -> ANIMATIONINFO {
+        ANIMATIONINFO {
+            cbSize: size_of::<ANIMATIONINFO>() as u32,
+            iMinAnimate: enabled,
+        }
+    }
+
+    fn read_setting(setting: Setting) -> Option<bool> {
+        // One switch turns off all of these, whatever they say themselves.
+        let shown = || ask(SPI_GETUIEFFECTS).unwrap_or(true);
+        match setting {
+            Setting::WindowAnimation => {
+                let mut info = animation(0);
+                // SAFETY: the structure has its size set and outlives the call.
+                let ok = unsafe {
+                    SystemParametersInfoW(SPI_GETANIMATION, info.cbSize, (&raw mut info).cast(), 0)
+                };
+                (ok != 0).then_some(info.iMinAnimate != 0)
+            }
+            Setting::DragFull => ask(SPI_GETDRAGFULLWINDOWS),
+            Setting::FontSmoothing => ask(SPI_GETFONTSMOOTHING),
+            Setting::ClientAnimation => ask(SPI_GETCLIENTAREAANIMATION),
+            Setting::Menus => ask(SPI_GETMENUANIMATION).map(|on| on && shown()),
+            Setting::ComboBoxes => ask(SPI_GETCOMBOBOXANIMATION).map(|on| on && shown()),
+            Setting::ListBoxes => ask(SPI_GETLISTBOXSMOOTHSCROLLING).map(|on| on && shown()),
+            Setting::Tooltips => ask(SPI_GETTOOLTIPANIMATION).map(|on| on && shown()),
+        }
+    }
+
+    fn write_setting(setting: Setting, enabled: bool) -> Result<(), String> {
+        let number = u32::from(enabled);
+        // Newer parameters take the yes or no where others have a pointer.
+        let yes = std::ptr::without_provenance_mut::<core::ffi::c_void>(number as usize);
+        let effects = |actions: &[u32]| {
+            if enabled && ask(SPI_GETUIEFFECTS) == Some(false) {
+                // Versions before 1.5.3 switched this off by mistake.
+                let on = std::ptr::without_provenance_mut(1);
+                tell(SPI_SETUIEFFECTS, 0, on)?;
+            }
+            actions.iter().try_for_each(|action| tell(*action, 0, yes))
+        };
+        match setting {
+            Setting::WindowAnimation => {
+                let mut info = animation(number as i32);
+                tell(SPI_SETANIMATION, info.cbSize, (&raw mut info).cast())
+            }
+            Setting::DragFull => tell(SPI_SETDRAGFULLWINDOWS, number, std::ptr::null_mut()),
+            Setting::FontSmoothing => tell(SPI_SETFONTSMOOTHING, number, std::ptr::null_mut()),
+            Setting::ClientAnimation => tell(SPI_SETCLIENTAREAANIMATION, 0, yes),
+            Setting::Menus => effects(&[SPI_SETMENUANIMATION, SPI_SETMENUFADE]),
+            Setting::ComboBoxes => effects(&[SPI_SETCOMBOBOXANIMATION]),
+            Setting::ListBoxes => effects(&[SPI_SETLISTBOXSMOOTHSCROLLING]),
+            Setting::Tooltips => effects(&[SPI_SETTOOLTIPANIMATION, SPI_SETTOOLTIPFADE]),
+        }
+    }
+
+    // -- Effects --------------------------------------------------------------
+
+    /// The value an effect has now, as `Original` keeps it.
+    fn raw(effect: &EffectDef) -> Option<u32> {
+        match effect.source {
+            Source::System(setting) => read_setting(setting).map(u32::from),
+            Source::Explorer { value } | Source::ExplorerInverted { value } => {
+                read_dword(EXPLORER_ADVANCED, value)
+            }
+            Source::Personalize { value } => read_dword(PERSONALIZE, value),
+            Source::Dwm { value } => read_dword(DWM, value),
+        }
+    }
+
+    fn write_raw(effect: &EffectDef, value: Option<u32>) -> Result<(), String> {
+        match effect.source {
+            Source::System(setting) => {
+                value.map_or(Ok(()), |value| write_setting(setting, value != 0))
+            }
+            Source::Explorer { value: name } | Source::ExplorerInverted { value: name } => {
+                write_dword(EXPLORER_ADVANCED, name, value)
+            }
+            Source::Personalize { value: name } => write_dword(PERSONALIZE, name, value),
+            Source::Dwm { value: name } => write_dword(DWM, name, value),
+        }
+    }
+
+    fn is_enabled(effect: &EffectDef) -> bool {
+        let raw = raw(effect);
+        match effect.source {
+            Source::Explorer { .. } => raw == Some(1),
+            Source::ExplorerInverted { .. } => raw.unwrap_or(0) == 0,
+            Source::System(_) | Source::Personalize { .. } | Source::Dwm { .. } => {
+                raw.unwrap_or(1) != 0
+            }
+        }
     }
 
     fn write_effect(effect: &EffectDef, enabled: bool) -> Result<(), String> {
-        match effect.source {
-            Source::DesktopStr {
-                path,
-                value,
-                on,
-                off,
-            } => write_string(path, value, if enabled { on } else { off }),
-            Source::Mask { byte, bit } => write_mask(byte, bit, enabled),
-            Source::Explorer { value } => write_dword(EXPLORER_ADVANCED, value, u32::from(enabled)),
-            Source::ExplorerInverted { value } => {
-                write_dword(EXPLORER_ADVANCED, value, u32::from(!enabled))
-            }
-            Source::Personalize { value } => write_dword(PERSONALIZE, value, u32::from(enabled)),
+        let inverted = matches!(effect.source, Source::ExplorerInverted { .. });
+        write_raw(effect, Some(u32::from(enabled != inverted)))
+    }
+
+    pub fn read() -> VisualEffectsState {
+        VisualEffectsState {
+            mode: read_dword(VISUAL_EFFECTS, "VisualFXSetting").unwrap_or(0),
+            effects: EFFECTS
+                .iter()
+                .map(|effect| VisualEffect {
+                    id: effect.id,
+                    label: effect.label,
+                    description: effect.description,
+                    enabled: is_enabled(effect),
+                })
+                .collect(),
+            restorable: false,
+        }
+    }
+
+    pub fn original() -> Original {
+        Original {
+            mode: read_dword(VISUAL_EFFECTS, "VisualFXSetting"),
+            effects: EFFECTS
+                .iter()
+                .map(|effect| (effect.id.to_owned(), raw(effect)))
+                .collect(),
+        }
+    }
+
+    pub fn restore(original: &Original) -> Result<(), String> {
+        let result = all(|effect| match original.effects.get(effect.id) {
+            Some(value) => write_raw(effect, *value),
+            None => Ok(()),
+        });
+        write_dword(VISUAL_EFFECTS, "VisualFXSetting", original.mode)?;
+        broadcast();
+        result
+    }
+
+    /// Every effect gets its turn, even if one is refused; then the result
+    /// says which.
+    fn all(change: impl Fn(&EffectDef) -> Result<(), String>) -> Result<(), String> {
+        let refused: Vec<&str> = EFFECTS
+            .iter()
+            .filter(|effect| change(effect).is_err())
+            .map(|effect| effect.label)
+            .collect();
+        if refused.is_empty() {
+            Ok(())
+        } else {
+            Err(format!("Windows refused to change: {}", refused.join(", ")))
         }
     }
 
@@ -342,42 +472,30 @@ mod registry {
             .ok_or_else(|| format!("unknown visual effect: {id}"))?;
         write_effect(effect, enabled)?;
         // Like Windows: any manual change switches the preset to "Custom".
-        write_dword(VISUAL_EFFECTS, "VisualFXSetting", 3)?;
+        write_dword(VISUAL_EFFECTS, "VisualFXSetting", Some(3))?;
         broadcast();
         Ok(())
     }
 
     pub fn set_mode(mode: u32) -> Result<(), String> {
-        match mode {
-            1 | 2 => {
-                let enabled = mode == 1;
-                for effect in EFFECTS {
-                    // Presets are best effort; locked policies may refuse one.
-                    let _ = write_effect(effect, enabled);
-                }
-                write_dword(VISUAL_EFFECTS, "VisualFXSetting", mode)?;
-            }
-            _ => write_dword(VISUAL_EFFECTS, "VisualFXSetting", 3)?,
-        }
+        let result = match mode {
+            // What Windows chooses on any PC of today is everything.
+            0 | 1 => all(|effect| write_effect(effect, true)),
+            2 => all(|effect| write_effect(effect, false)),
+            _ => Ok(()),
+        };
+        let mode = mode.min(3);
+        write_dword(VISUAL_EFFECTS, "VisualFXSetting", Some(mode))?;
         broadcast();
-        Ok(())
+        result
     }
 
-    /// Tells Windows (and open windows) that the effects changed.
+    /// Tells open windows that registry values of Explorer changed.
     fn broadcast() {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            HWND_BROADCAST, SMTO_ABORTIFHUNG, SPI_SETUIEFFECTS, SPIF_SENDCHANGE,
-            SPIF_UPDATEINIFILE, SendMessageTimeoutW, SystemParametersInfoW, WM_SETTINGCHANGE,
-        };
         let setting: Vec<u16> = "VisualEffects\0".encode_utf16().collect();
+        let mut result = 0usize;
+        // SAFETY: the text outlives the call, which waits for the answers.
         unsafe {
-            SystemParametersInfoW(
-                SPI_SETUIEFFECTS,
-                0,
-                std::ptr::null_mut(),
-                SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
-            );
-            let mut result = 0usize;
             SendMessageTimeoutW(
                 HWND_BROADCAST,
                 WM_SETTINGCHANGE,
@@ -387,6 +505,28 @@ mod registry {
                 200,
                 &mut result,
             );
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn windows_knows_every_setting() {
+            for effect in EFFECTS {
+                if let Source::System(setting) = effect.source {
+                    assert!(read_setting(setting).is_some(), "{setting:?}");
+                }
+            }
+        }
+
+        #[test]
+        fn what_is_noted_covers_every_effect() {
+            let original = original();
+            assert_eq!(original.effects.len(), EFFECTS.len());
+            let text = serde_json::to_string(&original).unwrap();
+            assert_eq!(serde_json::from_str::<Original>(&text).unwrap(), original);
         }
     }
 }

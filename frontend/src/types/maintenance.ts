@@ -176,22 +176,3 @@ export interface DebloatReport {
   appliedCount: number;
   failedCount: number;
 }
-
-export type UpdateChannel = 'stable' | 'beta' | 'off';
-export type UpdatePhase = 'checking' | 'downloading' | 'verifying' | 'ready' | 'idle';
-
-export interface UpdateInfo {
-  version: string;
-  channel: UpdateChannel;
-  notes: string;
-  publishedAt: string;
-  assetName: string;
-  assetSize: number;
-  assetUrl: string;
-}
-
-export interface UpdateStatus {
-  phase: UpdatePhase;
-  detail: string;
-  available: UpdateInfo | null;
-}

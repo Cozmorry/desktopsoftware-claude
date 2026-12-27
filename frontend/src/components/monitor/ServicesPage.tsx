@@ -1,6 +1,7 @@
 import { Lock, Play, RefreshCw, RotateCcw, Search, ShieldAlert, Square } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke } from '../../lib/bridge';
+import { messageOf } from '../../lib/errors';
 import { notify } from '../../stores/notificationStore';
 import { START_TYPE_LABEL } from '../../types/monitor';
 import type { ServiceInfo, ServicesView, StartType } from '../../types/monitor';
@@ -48,7 +49,7 @@ export function ServicesPage() {
     invoke<ServicesView>('services_list')
       .then(setView)
       .catch((err) => {
-        notify('high', 'Could not list services', String(err));
+        notify('high', 'Could not list services', messageOf(err));
         setView({ services: [], changed: {} });
       });
   }, []);
@@ -78,7 +79,7 @@ export function ServicesPage() {
       await invoke('service_control', { name: service.name, action });
       notify('medium', `${service.displayName} ${action === 'start' ? 'started' : action === 'stop' ? 'stopped' : 'restarted'}`);
     } catch (err) {
-      notify('high', `Couldn't ${action} ${service.displayName}`, String(err).replace(/^.*?: /, ''));
+      notify('high', `Couldn't ${action} ${service.displayName}`, messageOf(err));
     } finally {
       setBusy(null);
       load();
@@ -91,7 +92,7 @@ export function ServicesPage() {
       await invoke('service_set_start_type', { name: service.name, startType });
       notify('medium', `${service.displayName}: ${START_TYPE_LABEL[startType]}`, 'The original setting was saved; use Revert to restore it.');
     } catch (err) {
-      notify('high', `Couldn't change ${service.displayName}`, String(err).replace(/^.*?: /, ''));
+      notify('high', `Couldn't change ${service.displayName}`, messageOf(err));
     } finally {
       setBusy(null);
       load();
@@ -104,7 +105,7 @@ export function ServicesPage() {
       const original = await invoke<StartType>('service_revert', { name: service.name });
       notify('low', `${service.displayName} reverted`, `Start type is ${START_TYPE_LABEL[original]} again.`);
     } catch (err) {
-      notify('high', `Couldn't revert ${service.displayName}`, String(err).replace(/^.*?: /, ''));
+      notify('high', `Couldn't revert ${service.displayName}`, messageOf(err));
     } finally {
       setBusy(null);
       load();

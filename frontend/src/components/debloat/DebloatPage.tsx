@@ -2,8 +2,10 @@ import { AlertTriangle, History, LifeBuoy, PackageX, Search, Settings2, Sparkles
 import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke } from '../../lib/bridge';
+import { messageOf } from '../../lib/errors';
 import { cn } from '../../lib/cn';
 import { springSnappy, staggerChildren } from '../../lib/motion';
+import { useUndoCount } from '../../lib/undo';
 import { useInsights } from '../../stores/insightsStore';
 import { notify } from '../../stores/notificationStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -59,6 +61,7 @@ export function DebloatPage() {
   const [reverting, setReverting] = useState<string | null>(null);
   const [showChanges, setShowChanges] = useState(false);
   const refreshInsights = useInsights((s) => s.refresh);
+  const refreshDebloat = useInsights((s) => s.refreshDebloat);
 
   // A global-search result can pre-fill the filter.
   const pendingSearch = useUiStore((s) => s.pendingSearch);
@@ -82,15 +85,18 @@ export function DebloatPage() {
   useEffect(() => {
     invoke<DebloatItem[]>('debloat_list')
       .then(setItems)
-      .catch((err) => setError(String(err)));
+      .catch((err) => setError(messageOf(err)));
     invoke<DebloatPreset[]>('debloat_presets')
       .then((list) => setPresets(Array.isArray(list) ? list : []))
       .catch(() => {});
     invoke<boolean>('app_is_elevated')
       .then((value) => setElevated(value === true))
       .catch(() => setElevated(false));
-    loadApplied();
-  }, [loadApplied]);
+  }, []);
+
+  // Again after an undo from a notification.
+  const undone = useUndoCount((counts) => counts.debloatRevert);
+  useEffect(loadApplied, [loadApplied, undone]);
 
   const filtered = useMemo(() => {
     const needle = query.toLowerCase();
@@ -158,7 +164,7 @@ export function DebloatPage() {
     try {
       setPlan(await invoke<DebloatPlan>('debloat_plan', { ids: [...selected] }));
     } catch (err) {
-      setError(String(err));
+      setError(messageOf(err));
     } finally {
       setBusy(false);
     }
@@ -172,7 +178,7 @@ export function DebloatPage() {
         try {
           await invoke('create_restore_point', { description: `Before debloat: ${plan.items.length} tweaks` });
         } catch (err) {
-          setRestoreError(String(err).replace(/^.*?: /, ''));
+          setRestoreError(messageOf(err));
           return;
         }
       }
@@ -183,9 +189,10 @@ export function DebloatPage() {
       setSelected(new Set());
       setPreset('custom');
       setPlan(null);
-      void refreshInsights();
+      // The rest (an app that is gone may have started with Windows) can wait.
+      void refreshDebloat().then(refreshInsights);
     } catch (err) {
-      setError(String(err));
+      setError(messageOf(err));
     } finally {
       setBusy(false);
     }
@@ -197,12 +204,13 @@ export function DebloatPage() {
       const ok = await invoke<boolean>('debloat_revert', { itemId: item.id });
       if (ok) {
         loadApplied();
+        void refreshDebloat();
         notify('low', 'Reverted', `${item.name} is back to how it was.`);
       } else {
         notify('high', 'Nothing to revert', `No saved original value for ${item.name}.`);
       }
     } catch (err) {
-      notify('high', 'Revert failed', String(err));
+      notify('high', 'Revert failed', messageOf(err));
     } finally {
       setReverting(null);
     }

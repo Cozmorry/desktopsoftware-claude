@@ -217,7 +217,12 @@ fn install_blocking(
         if let Err(error) =
             core_system::restore_point::create("Before driver update (All-in-One Utility)")
         {
-            tracing::warn!(%error, "restore point failed; continuing");
+            let error = format!(
+                "Nothing was installed: Windows didn't create the restore point ({error}). Switch it off in the question to go on without one."
+            );
+            audit(app, "drivers.install", false, error.clone());
+            job.finish(false, error.clone(), None);
+            return Err(error);
         }
     }
 
@@ -256,8 +261,12 @@ fn install_blocking(
         ) {
             Ok(manifest) => Some(manifest),
             Err(error) => {
-                tracing::warn!(%error, "pre-update backup failed");
-                None
+                let error = format!(
+                    "Nothing was installed: the drivers in use couldn't be backed up ({error})."
+                );
+                audit(app, "drivers.install", false, error.clone());
+                job.finish(false, error.clone(), None);
+                return Err(error);
             }
         }
     } else {

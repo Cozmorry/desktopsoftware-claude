@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { invoke } from '../../lib/bridge';
+import { messageOf } from '../../lib/errors';
 import type { AuditEntry, AuditOutcome } from '../../types/maintenance';
 
 const OUTCOME_TONE: Record<AuditOutcome, string> = {
@@ -9,14 +10,22 @@ const OUTCOME_TONE: Record<AuditOutcome, string> = {
   denied: 'var(--warn)',
 };
 
+/** The first part of each operation the shell records ("cleaner.execute"). */
 const OPERATIONS = [
   { id: '', label: 'All' },
-  { id: 'cleaner', label: 'Cleaner' },
-  { id: 'quarantine', label: 'Quarantine' },
-  { id: 'startup', label: 'Startup' },
-  { id: 'debloat', label: 'Debloat' },
-  { id: 'power', label: 'Power' },
-  { id: 'visual', label: 'Visual effects' },
+  { id: 'cleaner.', label: 'Cleaner' },
+  { id: 'quarantine.', label: 'Quarantine' },
+  { id: 'files.', label: 'Files' },
+  { id: 'debloat.', label: 'Debloat' },
+  { id: 'startup.', label: 'Startup' },
+  { id: 'signin.', label: 'Start as administrator' },
+  { id: 'power.', label: 'Power' },
+  { id: 'visual_effects.', label: 'Visual effects' },
+  { id: 'process.', label: 'Processes' },
+  { id: 'service.', label: 'Services' },
+  { id: 'drivers.', label: 'Drivers' },
+  { id: 'widgets.', label: 'Widgets' },
+  { id: 'system.', label: 'Restore points' },
 ];
 
 /** Human-readable size so old entries full of raw byte counts stay readable. */
@@ -40,17 +49,23 @@ export function AuditPage() {
   const [operation, setOperation] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(() => {
+  useEffect(() => {
+    // The answer to an older filter can arrive after the one to a newer.
+    let replaced = false;
+    setError(null);
     invoke<AuditEntry[]>('audit_list', { limit: 500, operation: operation || null })
-      .then(setEntries)
-      .catch((err) => setError(String(err)));
+      .then((list) => !replaced && setEntries(list))
+      .catch((err) => !replaced && setError(messageOf(err)));
+    return () => {
+      replaced = true;
+    };
   }, [operation]);
 
-  useEffect(load, [load]);
+  const chosen = OPERATIONS.find((item) => item.id === operation)?.label;
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Show">
         {OPERATIONS.map((item) => (
           <button
             key={item.id}
@@ -65,64 +80,59 @@ export function AuditPage() {
             {item.label}
           </button>
         ))}
-        <span className="ml-auto text-[13px] text-muted">
-          Target paths are stored as keyed hashes, never in clear text.
-        </span>
       </div>
 
       {error && (
-        <div role="alert" className="panel border p-4 text-[14px]" style={{ borderColor: 'var(--bad)' }}>
+        <div role="alert" className="callout callout-bad text-[13px]">
           {error}
         </div>
       )}
 
       <section className="panel glass overflow-hidden p-0" aria-label="Audit log">
-        <table className="w-full text-left text-[13px]">
-          <thead className="border-b border-border/40 text-muted">
-            <tr>
-              <th className="p-3 font-medium">Time</th>
-              <th className="p-3 font-medium">Operation</th>
-              <th className="p-3 font-medium">Phase</th>
-              <th className="p-3 font-medium">Privilege</th>
-              <th className="p-3 font-medium">Outcome</th>
-              <th className="p-3 font-medium">Detail</th>
-            </tr>
-          </thead>
-          <tbody>
-            {entries === null && (
-              <tr>
-                <td className="p-3 text-muted" colSpan={6}>
-                  Loading…
-                </td>
+        <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Audit log table, scrolls sideways">
+          <table className="w-full text-left text-[13px]">
+            <thead className="border-b border-border text-muted">
+              <tr className="whitespace-nowrap">
+                <th className="p-3 font-medium">Time</th>
+                <th className="p-3 font-medium">Operation</th>
+                <th className="p-3 font-medium">Phase</th>
+                <th className="p-3 font-medium">Privilege</th>
+                <th className="p-3 font-medium">Outcome</th>
+                <th className="p-3 font-medium">Detail</th>
               </tr>
-            )}
-            {entries?.length === 0 && (
-              <tr>
-                <td className="p-3 text-muted" colSpan={6}>
-                  No audit entries yet. Actions such as cleaning or toggling startup items are recorded here.
-                </td>
-              </tr>
-            )}
-            {entries?.map((entry) => (
-              <tr key={entry.id} className="border-b border-border/20 hover:bg-surface-2/40">
-                <td className="whitespace-nowrap p-3 text-muted">{new Date(entry.atMs).toLocaleString()}</td>
-                <td className="p-3 font-mono">{entry.operation}</td>
-                <td className="p-3 text-muted">{entry.phase}</td>
-                <td className="p-3 text-muted">{entry.privilege}</td>
-                <td className="p-3 font-medium" style={{ color: OUTCOME_TONE[entry.outcome] }}>
-                  {entry.outcome}
-                </td>
-                <td
-                  className="max-w-96 truncate p-3 text-muted"
-                  title={humanizeDetail(entry.detail)}
-                >
-                  {humanizeDetail(entry.detail)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {entries === null && !error && (
+                <tr>
+                  <td className="p-3 text-muted" colSpan={6}>
+                    Loading…
+                  </td>
+                </tr>
+              )}
+              {entries?.length === 0 && (
+                <tr>
+                  <td className="p-3 text-muted" colSpan={6}>
+                    {operation ? `Nothing recorded for ${chosen} yet.` : 'Nothing recorded yet. Actions such as cleaning or changing startup apps are listed here.'}
+                  </td>
+                </tr>
+              )}
+              {entries?.map((entry) => (
+                <tr key={entry.id} className="whitespace-nowrap border-b border-border hover:bg-[var(--hover)]">
+                  <td className="p-3 text-muted">{new Date(entry.atMs).toLocaleString()}</td>
+                  <td className="p-3 font-mono">{entry.operation}</td>
+                  <td className="p-3 text-muted">{entry.phase}</td>
+                  <td className="p-3 text-muted">{entry.privilege}</td>
+                  <td className="p-3 font-medium" style={{ color: OUTCOME_TONE[entry.outcome] }}>
+                    {entry.outcome}
+                  </td>
+                  <td className="selectable p-3 text-muted">{humanizeDetail(entry.detail)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
+      <p className="text-[12px] text-faint">File and registry paths are stored as keyed hashes, never in clear text.</p>
     </div>
   );
 }

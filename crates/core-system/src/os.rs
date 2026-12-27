@@ -95,6 +95,21 @@ pub fn accent_colour() -> Option<String> {
     None
 }
 
+/// Whether the transparency effects of Windows are on. Without them there is
+/// no glass anywhere.
+#[cfg(windows)]
+pub fn transparency() -> bool {
+    winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .and_then(|key| key.get_value::<u32, _>("EnableTransparency"))
+        .is_ok_and(|on| on != 0)
+}
+
+#[cfg(not(windows))]
+pub fn transparency() -> bool {
+    true
+}
+
 /// Windows stores colours as 0xAABBGGRR.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn hex_of(abgr: u32) -> String {

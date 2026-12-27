@@ -2,6 +2,7 @@ import { Braces, CheckCircle2, CircleDashed, Cpu, Download, Gamepad2, Info, Laye
 import type { LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke } from '../../lib/bridge';
+import { messageOf } from '../../lib/errors';
 import { notify } from '../../stores/notificationStore';
 import type { ComponentResult, ComponentsReport, GameComponent } from '../../types/drivers';
 import { Button } from '../ui/Button';
@@ -40,7 +41,7 @@ export function GameComponentsPage() {
     try {
       setReport(await invoke<ComponentsReport>('game_components'));
     } catch (error) {
-      notify('high', 'Could not check game components', String(error));
+      notify('high', 'Could not check game components', messageOf(error));
     } finally {
       setLoading(false);
     }
@@ -67,7 +68,7 @@ export function GameComponentsPage() {
       const ok = results.filter((result) => result.ok).length;
       notify(ok === results.length ? 'low' : 'high', `${ok} of ${results.length} components installed`, results.find((result) => !result.ok)?.message);
     } catch (error) {
-      notify('high', 'Install failed', String(error));
+      notify('high', 'Install failed', messageOf(error));
     } finally {
       setInstalling(null);
       void load();

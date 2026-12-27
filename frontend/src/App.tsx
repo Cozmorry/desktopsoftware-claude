@@ -1,5 +1,5 @@
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Sidebar } from './components/sidebar/Sidebar';
 import { TitleBar } from './components/app-shell/TitleBar';
 import { BootLoader } from './components/feedback/BootLoader';
@@ -17,6 +17,7 @@ import { WhatsNew } from './components/updater/WhatsNew';
 import { useJobEvents } from './lib/useJobEvents';
 import { useAppearance, usePreviewSettings } from './lib/appearance';
 import { invoke, sampleDriverData, usingMockBridge } from './lib/bridge';
+import { messageOf } from './lib/errors';
 import { page, reducedMotionFor } from './lib/motion';
 import { SNAPSHOT_EVENT, onBackendEvent } from './lib/events';
 import { useMetricsStore } from './stores/metricsStore';
@@ -51,6 +52,7 @@ export function App() {
   const [bootError, setBootError] = useState<string | null>(null);
   const [bootAttempt, setBootAttempt] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
   const view = useUiStore((s) => s.view);
   const settings = useSettingsStore((s) => s.settings);
   const loadSettings = useSettingsStore((s) => s.load);
@@ -113,7 +115,7 @@ export function App() {
           await new Promise((resolve) => window.setTimeout(resolve, Math.min(250 * 2 ** attempt, 3000)));
         }
       }
-      if (!cancelled) setBootError(lastError instanceof Error ? lastError.message : String(lastError));
+      if (!cancelled) setBootError(messageOf(lastError));
     };
     setBootError(null);
     void boot();
@@ -169,8 +171,15 @@ export function App() {
         <TitleBar onOpenSearch={() => setSearchOpen(true)} resolvedMode={resolvedMode} />
         <div className="relative z-10 flex min-h-0 flex-1">
           <Sidebar />
-          <main className="min-w-0 flex-1 overflow-auto pb-8 pl-4 pr-7 pt-3">
-            <AnimatePresence mode="wait" initial={false}>
+          <main ref={mainRef} className="min-w-0 flex-1 overflow-auto pb-8 pl-4 pr-7 pt-3">
+            {/* Pages share this scroller: each one starts at its top, once the old one is gone. */}
+            <AnimatePresence
+              mode="wait"
+              initial={false}
+              onExitComplete={() => {
+                if (mainRef.current) mainRef.current.scrollTop = 0;
+              }}
+            >
               <motion.div key={view} variants={page} initial="initial" animate="enter" exit="exit" className="flex flex-col gap-4">
                 {usingMockBridge && (
                   <p role="note" className="self-start rounded-full px-3 py-1 text-[11.5px] font-medium text-muted" style={{ background: 'var(--surface-sunken)', border: '1px dashed var(--border-strong)' }}>

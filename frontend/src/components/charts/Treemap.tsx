@@ -1,4 +1,5 @@
 import { motion } from 'motion/react';
+import type { MotionStyle } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatBytes } from '../../lib/format';
 import { squarify } from '../../lib/treemap';
@@ -24,11 +25,14 @@ export function Treemap({
   label,
   onActivate,
   onContextMenu,
+  onItemKeyDown,
 }: {
   items: TreemapItem[];
   label: string;
   onActivate: (item: TreemapItem) => void;
   onContextMenu: (item: TreemapItem, position: { x: number; y: number }) => void;
+  /** Keys on a focused tile, besides Enter and Space (they activate it). */
+  onItemKeyDown: (item: TreemapItem, event: React.KeyboardEvent<HTMLElement>) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -67,24 +71,18 @@ export function Treemap({
               onContextMenu(item, { x: event.clientX, y: event.clientY });
             }}
             onKeyDown={(event) => {
-              if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
-                event.preventDefault();
-                const rect = event.currentTarget.getBoundingClientRect();
-                onContextMenu(item, { x: rect.left + 12, y: rect.top + 12 });
-              }
+              if (event.key === 'Enter' && !event.altKey) return;
+              onItemKeyDown(item, event);
             }}
             title={`${item.label} · ${formatBytes(item.value)} (${share}%)`}
             aria-label={`${item.label}, ${formatBytes(item.value)}, ${share}%${item.drillable ? ', folder' : ''}`}
-            className="group absolute overflow-hidden rounded-[10px] text-left outline-none transition-[filter] hover:brightness-110 focus-visible:ring-2 focus-visible:ring-[var(--text)]"
-            style={{
-              background: `linear-gradient(160deg, color-mix(in srgb, ${item.color} 92%, white), ${item.color})`,
-              boxShadow: 'inset 0 1px 0 rgb(255 255 255 / 0.35), inset 0 0 0 1px rgb(255 255 255 / 0.12)',
-            }}
+            className="treemap-tile group absolute overflow-hidden rounded-[10px] text-left outline-none transition-[filter] hover:brightness-110 focus-visible:ring-2 focus-visible:ring-[var(--text)]"
+            style={{ '--tile': item.color } as MotionStyle}
           >
             {roomy && (
-              <span className="pointer-events-none absolute inset-0 flex flex-col justify-end p-2 text-white" style={{ textShadow: '0 1px 2px rgb(0 0 0 / 0.35)' }}>
+              <span className="pointer-events-none absolute inset-0 flex flex-col justify-end p-2">
                 <span className="truncate text-[12px] font-semibold leading-tight">{item.label}</span>
-                <span className="tabular text-[11px] opacity-90">{formatBytes(item.value)}</span>
+                <span className="tabular text-[11px]">{formatBytes(item.value)}</span>
               </span>
             )}
           </motion.button>

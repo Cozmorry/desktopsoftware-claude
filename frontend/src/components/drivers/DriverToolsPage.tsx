@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { ComponentType } from 'react';
 import { cn } from '../../lib/cn';
 import { invoke } from '../../lib/bridge';
+import { messageOf } from '../../lib/errors';
 import { staggerChildren, fadeRise } from '../../lib/motion';
 import { notify } from '../../stores/notificationStore';
 import { useDriverStore } from '../../stores/driverStore';
@@ -68,7 +69,7 @@ export function DriverToolsPage() {
     try {
       setResult(await invoke<FixReport>('drivers_fix', { tool }));
     } catch (error) {
-      notify('high', 'Fix failed', String(error));
+      notify('high', 'Fix failed', messageOf(error));
     } finally {
       setRunning(null);
     }
@@ -81,7 +82,7 @@ export function DriverToolsPage() {
       setGhosts(list);
       setSelected(new Set(list.map((ghost) => ghost.deviceId)));
     } catch (error) {
-      notify('high', 'Could not list devices', String(error));
+      notify('high', 'Could not list devices', messageOf(error));
     } finally {
       setRunning(null);
     }
@@ -95,7 +96,7 @@ export function DriverToolsPage() {
       setGhosts(null);
       setResult(fix);
     } catch (error) {
-      notify('high', 'Clean up failed', String(error));
+      notify('high', 'Clean up failed', messageOf(error));
     } finally {
       setRunning(null);
     }
@@ -106,7 +107,7 @@ export function DriverToolsPage() {
     try {
       setDisplay(await invoke<DisplayStatus>('drivers_display_status'));
     } catch (error) {
-      notify('high', 'Could not read display adapters', String(error));
+      notify('high', 'Could not read display adapters', messageOf(error));
     } finally {
       setRunning(null);
     }
@@ -118,7 +119,7 @@ export function DriverToolsPage() {
       const path = await invoke<string>('drivers_export_report');
       await invoke('file_open', { path });
     } catch (error) {
-      notify('high', 'Export failed', String(error));
+      notify('high', 'Export failed', messageOf(error));
     } finally {
       setRunning(null);
     }
@@ -128,7 +129,7 @@ export function DriverToolsPage() {
     try {
       setResult(await invoke<FixReport>('drivers_restart_device', { deviceId }));
     } catch (error) {
-      notify('high', 'Restart failed', String(error));
+      notify('high', 'Restart failed', messageOf(error));
     }
   };
 

@@ -5,37 +5,37 @@ import { springSoft } from '../../lib/motion';
 const SIZE = 236;
 const TICKS = 72;
 
-type RingState = 'idle' | 'scanning' | 'done-clean' | 'done-issues';
+/** `done-unknown`: the devices work, but Windows Update could not be asked for newer drivers. */
+type RingState = 'idle' | 'scanning' | 'done-clean' | 'done-issues' | 'done-unknown';
 
 /**
  * Driver Booster's hero control: a ringed button. Idle it invites a scan,
- * scanning it shows progress with a sweeping arc and turns into Stop, and
- * after a scan it shows the result in the accent (clean) or warn color.
+ * scanning it shows progress with a sweeping arc (a scan can't be stopped
+ * halfway, so it offers no Stop), and after a scan it shows the result in the
+ * accent (clean) or warn color.
  */
 export function ScanRing({
   state,
   percent,
   issues,
   onScan,
-  onStop,
 }: {
   state: RingState;
   percent: number | null;
   issues: number;
   onScan: () => void;
-  onStop: () => void;
 }) {
   const reduce = useReducedMotion();
   const scanning = state === 'scanning';
-  const color = state === 'done-issues' ? 'var(--warn)' : 'var(--accent)';
+  const color = state === 'done-issues' || state === 'done-unknown' ? 'var(--warn)' : 'var(--accent)';
   const radius = 92;
   const circumference = 2 * Math.PI * radius;
   const progress = scanning ? (percent ?? 8) / 100 : state === 'idle' ? 0 : 1;
 
-  let label = 'Scan';
-  if (scanning) label = 'Stop';
+  let label = 'Rescan';
+  if (scanning) label = `${Math.round(percent ?? 0)}%`;
   else if (state === 'done-issues') label = String(issues);
-  else if (state === 'done-clean') label = 'Rescan';
+  const caption = { idle: 'Scan', scanning: 'Scanning', 'done-issues': 'to fix', 'done-clean': 'all good', 'done-unknown': 'not checked' }[state];
 
   return (
     <div className="relative grid place-items-center" style={{ width: SIZE, height: SIZE }}>
@@ -111,12 +111,12 @@ export function ScanRing({
       )}
       <motion.button
         type="button"
-        onClick={scanning ? onStop : onScan}
-        whileHover={{ scale: 1.04 }}
-        whileTap={{ scale: 0.96 }}
+        onClick={onScan}
+        disabled={scanning}
+        {...(scanning ? {} : { whileHover: { scale: 1.04 }, whileTap: { scale: 0.96 } })}
         className="relative z-10 grid h-[132px] w-[132px] place-items-center rounded-full text-text outline-none focus-visible:ring-2 focus-visible:ring-accent"
         style={{ background: 'var(--surface-2)', border: '1px solid var(--glass-border)', boxShadow: 'var(--elev-2)' }}
-        aria-label={scanning ? 'Stop scan' : state === 'idle' ? 'Scan drivers' : 'Scan again'}
+        aria-label={scanning ? 'Scanning drivers' : state === 'idle' ? 'Scan drivers' : 'Scan again'}
       >
         <span className="flex flex-col items-center gap-1">
           {state === 'idle' ? (
@@ -127,7 +127,7 @@ export function ScanRing({
             </span>
           )}
           <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted">
-            {scanning ? `${Math.round(percent ?? 0)}%` : state === 'idle' ? 'Scan' : state === 'done-issues' ? 'to fix' : 'all good'}
+            {caption}
           </span>
         </span>
       </motion.button>

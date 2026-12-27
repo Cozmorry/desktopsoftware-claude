@@ -166,6 +166,13 @@ fn package_dir(root: &Path, backup: &BackupManifest, driver: &BackupDriver) -> P
     root.join(&backup.id).join(&driver.folder)
 }
 
+/// Codes of pnputil besides 0 that mean the package is in the driver store:
+/// 3010, a restart is needed, and 259, no device takes it because each has a
+/// driver that is as good or better.
+fn added(code: Option<i32>) -> bool {
+    matches!(code, Some(3010 | 259))
+}
+
 /// Installs the backed-up package(s) on matching devices. `only` limits it
 /// to the given INF names. Needs elevation.
 pub fn restore(
@@ -189,13 +196,12 @@ pub fn restore(
         let pattern = pattern.to_string_lossy().into_owned();
         let (ok, message) = match run_hidden("pnputil.exe", &["/add-driver", &pattern, "/install"])
         {
-            // 3010 = installed, restart required.
-            Ok(output) if output.success || output.code == Some(3010) => (
+            Ok(output) if output.success || added(output.code) => (
                 true,
-                if output.code == Some(3010) {
-                    "Restored. Restart to finish."
-                } else {
-                    "Restored."
+                match output.code {
+                    Some(3010) => "Restored. Restart to finish.",
+                    Some(259) => "Restored. The device keeps the newer driver it has.",
+                    _ => "Restored.",
                 }
                 .to_owned(),
             ),
@@ -241,7 +247,15 @@ pub fn rollback(
         ));
     }
     if let Some(new_inf) = new_inf.filter(|inf| !inf.eq_ignore_ascii_case(old_inf)) {
-        let _ = run_hidden("pnputil.exe", &["/delete-driver", new_inf, "/uninstall"]);
+        // Until then the device keeps the newer one.
+        let removed = run_hidden("pnputil.exe", &["/delete-driver", new_inf, "/uninstall"])
+            .map_err(|error| error.to_string())?;
+        if !removed.success && removed.code != Some(3010) {
+            let why = removed.stdout.lines().last().unwrap_or_default().trim();
+            return Err(format!(
+                "The previous driver is back in Windows, but the newer one couldn't be removed, so the device still uses it: {why}"
+            ));
+        }
     }
     let _ = run_hidden("pnputil.exe", &["/scan-devices"]);
     Ok("Rolled back to the previous driver. Restart if the device misbehaves.".into())
@@ -250,6 +264,12 @@ pub fn rollback(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_device_with_a_better_driver_is_no_failure() {
+        assert!(added(Some(259)) && added(Some(3010)));
+        assert!(!added(Some(1)) && !added(None));
+    }
 
     #[test]
     fn rejects_path_like_ids() {

@@ -2,9 +2,14 @@ import { FolderSearch, Plus, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { cachedInvoke, invalidate } from '../../lib/cache';
 import { invoke } from '../../lib/bridge';
+import { messageOf } from '../../lib/errors';
+import { useUndoCount } from '../../lib/undo';
+import { useInsights } from '../../stores/insightsStore';
 import { notify } from '../../stores/notificationStore';
 import type { StartupEntry, StartupLocation } from '../../types/maintenance';
 import { Switch } from '../common/Switch';
+import { Button } from '../ui/Button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 
 const LOCATION_LABEL: Record<StartupLocation, string> = {
   currentUserRun: 'Your account · registry',
@@ -20,14 +25,20 @@ export function StartupPage() {
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState('');
   const [newCommand, setNewCommand] = useState('');
+  const [removing, setRemoving] = useState<StartupEntry | null>(null);
 
   const load = useCallback(() => {
     cachedInvoke<StartupEntry[]>('startup_list', undefined, 10_000)
-      .then(setEntries)
-      .catch((err) => setError(String(err)));
+      .then((list) => {
+        setEntries(list);
+        useInsights.getState().setStartup(list);
+      })
+      .catch((err) => setError(messageOf(err)));
   }, []);
 
-  useEffect(load, [load]);
+  // Again after an undo from a notification.
+  const undone = useUndoCount((counts) => counts.startupRestore);
+  useEffect(load, [load, undone]);
 
   const refresh = () => {
     invalidate('startup_list');
@@ -39,11 +50,11 @@ export function StartupPage() {
     setError(null);
     try {
       await invoke('startup_set', { id: entry.id, enabled: !entry.enabled });
-      notify('medium', `${entry.name} ${entry.enabled ? 'disabled' : 'enabled'}`, 'Startup change applied.');
+      notify('medium', `${entry.name} ${entry.enabled ? 'no longer starts' : 'starts'} with Windows`);
       refresh();
     } catch (err) {
-      setError(String(err));
-      notify('high', 'Startup change failed', String(err));
+      setError(messageOf(err));
+      notify('high', 'Startup change failed', messageOf(err));
     } finally {
       setPending(null);
     }
@@ -54,12 +65,13 @@ export function StartupPage() {
     setError(null);
     try {
       await invoke('startup_delete', { id: entry.id });
-      notify('medium', 'Startup entry removed', entry.name);
+      notify('medium', 'Startup entry removed', entry.name, { kind: 'startupRestore', id: entry.id });
       refresh();
     } catch (err) {
-      setError(String(err));
-      notify('high', 'Could not remove the entry', String(err));
+      setError(messageOf(err));
+      notify('high', 'Could not remove the entry', messageOf(err));
     } finally {
+      setRemoving(null);
       setPending(null);
     }
   };
@@ -68,7 +80,7 @@ export function StartupPage() {
     try {
       await invoke('startup_reveal', { id: entry.id });
     } catch (err) {
-      setError(String(err));
+      setError(messageOf(err));
     }
   };
 
@@ -82,8 +94,8 @@ export function StartupPage() {
       setAdding(false);
       refresh();
     } catch (err) {
-      setError(String(err));
-      notify('high', 'Could not add the entry', String(err));
+      setError(messageOf(err));
+      notify('high', 'Could not add the entry', messageOf(err));
     }
   };
 
@@ -102,8 +114,8 @@ export function StartupPage() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <p className="min-w-56 flex-1 text-[13px] text-muted">
-          The same entries Task Manager shows. Toggles write the system StartupApproved flags;
-          nothing is deleted unless you ask.
+          The same entries Task Manager shows. Switch one off to stop it from starting with Windows;
+          it stays in the list, so you can switch it on again.
         </p>
         <input
           type="search"
@@ -207,7 +219,7 @@ export function StartupPage() {
                   aria-label={`Remove ${entry.name}`}
                   disabled={pending === entry.id}
                   className="rounded-md p-1.5 text-muted transition-colors hover:bg-surface-2 hover:text-[color:var(--bad)] disabled:opacity-40"
-                  onClick={() => void remove(entry)}
+                  onClick={() => setRemoving(entry)}
                 >
                   <Trash2 size={13} aria-hidden />
                 </button>
@@ -216,6 +228,39 @@ export function StartupPage() {
           </article>
         ))}
       </div>
+
+      <ConfirmDialog
+        open={removing !== null}
+        tone="danger"
+        busy={removing !== null && pending === removing.id}
+        title={`Remove ${removing?.name ?? 'this entry'} from startup?`}
+        body={
+          removing && (
+            <>
+              It no longer starts with Windows and leaves this list. The app itself stays installed.
+              {removing.enabled && (
+                <span className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[var(--r-sm)] px-3 py-2" style={{ background: 'var(--surface-sunken)' }}>
+                  To only stop it from starting, switch it off.
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={pending !== null}
+                    onClick={() => {
+                      setRemoving(null);
+                      void toggle(removing);
+                    }}
+                  >
+                    Switch off instead
+                  </Button>
+                </span>
+              )}
+            </>
+          )
+        }
+        confirmLabel="Remove"
+        onCancel={() => setRemoving(null)}
+        onConfirm={() => removing && void remove(removing)}
+      />
     </div>
   );
 }

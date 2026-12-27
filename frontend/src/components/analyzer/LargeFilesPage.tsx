@@ -1,13 +1,18 @@
 import { CheckSquare, Copy, File as FileIcon, FolderSearch, Search, Square, Trash2 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '../../lib/bridge';
+import { messageOf, wasCancelled } from '../../lib/errors';
 import { onBackendEvent } from '../../lib/events';
+import { applyToDuplicates, applyToFiles, copiesOf, listedMarks, movedPath, withoutFiles } from '../../lib/fileChange';
+import type { FileChange } from '../../lib/fileChange';
+import { runFileScan, stopFileScan } from '../../lib/fileScan';
+import { cn } from '../../lib/cn';
 import { formatBytes } from '../../lib/format';
-import { springSoft } from '../../lib/motion';
+import { openPath } from '../../lib/links';
 import { formatRelative } from '../../lib/time';
 import { CATEGORY_COLOR, CATEGORY_LABEL, DUPLICATES_PROGRESS_EVENT } from '../../types/files';
-import type { Analysis, DuplicateProgress, DuplicateReport, FileCategory, KnownFolder } from '../../types/files';
+import { notify } from '../../stores/notificationStore';
+import type { Analysis, DuplicateFile, DuplicateGroup, DuplicateProgress, DuplicateReport, FileCategory, KnownFolder } from '../../types/files';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { EmptyState, ProgressBar } from '../ui/Display';
@@ -28,6 +33,23 @@ function folderOf(path: string): string {
   return index > 0 ? path.slice(0, index) : path;
 }
 
+/** One line of the duplicates list: the head of a group, or one of its copies. */
+type Line = { group: DuplicateGroup; file?: DuplicateFile; index: number; last: boolean };
+
+const HEAD_HEIGHT = 40;
+const FILE_HEIGHT = 44;
+/** Space below a group. */
+const GROUP_GAP = 12;
+
+const heightOf = (line: Line) => (!line.file ? HEAD_HEIGHT : line.last ? FILE_HEIGHT + GROUP_GAP : FILE_HEIGHT);
+
+function linesOf(report: DuplicateReport): Line[] {
+  return report.groups.flatMap((group) => [
+    { group, index: -1, last: false },
+    ...group.files.map((file, index) => ({ group, file, index, last: index === group.files.length - 1 })),
+  ]);
+}
+
 /** Largest files and byte-identical duplicates, with safe bulk removal. */
 export function LargeFilesPage() {
   const [mode, setMode] = useState<Mode>('duplicates');
@@ -43,6 +65,10 @@ export function LargeFilesPage() {
   const [marked, setMarked] = useState<Set<string>>(new Set());
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
+  /** The user stopped the search. */
+  const [stopped, setStopped] = useState(false);
+  /** Results of an older search are ignored. */
+  const searchId = useRef(0);
 
   useEffect(() => {
     invoke<KnownFolder[]>('known_folders')
@@ -66,24 +92,38 @@ export function LargeFilesPage() {
     };
   }, []);
 
+  // Leaving the page stops the search: nobody waits for it any more.
+  useEffect(
+    () => () => {
+      searchId.current += 1;
+      stopFileScan();
+    },
+    [],
+  );
+
   const run = async () => {
     if (!root) return;
+    const id = ++searchId.current;
     setBusy(true);
+    setStopped(false);
     setError(null);
     setProgress(null);
     try {
       if (mode === 'large') {
-        setAnalysis(await invoke<Analysis>('analyze_folder', { path: root, skipSystem: /^[a-z]:\\?$/i.test(root) }));
+        const found = await runFileScan<Analysis>('analyze_folder', { path: root, skipSystem: /^[a-z]:\\?$/i.test(root) });
+        if (id === searchId.current) setAnalysis(found);
       } else {
-        const found = await invoke<DuplicateReport>('find_duplicates', { path: root, minSize: minMb * MB });
+        const found = await runFileScan<DuplicateReport>('find_duplicates', { path: root, minSize: minMb * MB });
+        if (id !== searchId.current) return;
         setReport(found);
-        // Pre-select every copy except the oldest (the likely original).
-        setMarked(new Set(found.groups.flatMap((group) => group.files.slice(1).map((file) => file.path))));
+        setMarked(copiesOf(found));
       }
     } catch (err) {
-      setError(String(err).replace(/^.*?: /, ''));
+      if (id !== searchId.current) return;
+      if (wasCancelled(err)) setStopped(true);
+      else setError(messageOf(err));
     } finally {
-      setBusy(false);
+      if (id === searchId.current) setBusy(false);
     }
   };
 
@@ -111,25 +151,30 @@ export function LargeFilesPage() {
     const paths = [...marked];
     try {
       const failed = await invoke<string[]>('delete_many_to_bin', { paths });
-      const gone = new Set(paths.filter((path) => !failed.includes(path)));
-      setReport((current) =>
-        current
-          ? {
-              ...current,
-              groups: current.groups
-                .map((group) => ({ ...group, files: group.files.filter((file) => !gone.has(file.path)) }))
-                .filter((group) => group.files.length > 1),
-            }
-          : current,
-      );
-      setMarked(new Set(failed));
+      const left = new Set(failed);
+      const next = report && withoutFiles(report, new Set(paths.filter((path) => !left.has(path))));
+      setReport(next);
+      // What could not be moved stays ticked, for another try.
+      setMarked(next ? listedMarks(next, left) : new Set());
+    } catch (err) {
+      notify('high', 'Could not move the files to the Recycle Bin', messageOf(err));
     } finally {
       setRemoving(false);
       setConfirming(false);
     }
   };
 
-  const menu = useFileMenu({ onChanged: () => void run() });
+  /** A rename or removal from the menu: the search result and the ticks stay. */
+  const applyChange = (change: FileChange) => {
+    setAnalysis((known) => known && { ...known, largest: applyToFiles(known.largest, change) });
+    if (!report) return;
+    const next = applyToDuplicates(report, change);
+    setReport(next);
+    setMarked(listedMarks(next, new Set([...marked].flatMap((path) => movedPath(path, change) ?? []))));
+  };
+
+  const menu = useFileMenu({ onChanged: applyChange });
+  const lines = useMemo(() => (report ? linesOf(report) : []), [report]);
   const largest = (analysis?.largest ?? []).filter((file) => category === 'all' || file.category === category);
   const groupsTotal = report?.groups.length ?? 0;
 
@@ -163,7 +208,7 @@ export function LargeFilesPage() {
           )}
           <div className="ml-auto flex gap-2">
             {busy ? (
-              <Button size="sm" variant="ghost" icon={Square} onClick={() => void invoke('scan_cancel')}>
+              <Button size="sm" variant="ghost" icon={Square} onClick={stopFileScan}>
                 Stop
               </Button>
             ) : (
@@ -190,6 +235,11 @@ export function LargeFilesPage() {
             </p>
           </div>
         )}
+        {stopped && !busy && (
+          <p className="text-[12px] text-muted" role="status">
+            The search was stopped.
+          </p>
+        )}
         {error && (
           <p className="callout callout-bad text-[12.5px]" role="alert">
             {error}
@@ -209,7 +259,7 @@ export function LargeFilesPage() {
             report &&
             groupsTotal > 0 && (
               <>
-                <Button size="sm" variant="ghost" icon={CheckSquare} onClick={() => setMarked(new Set(report.groups.flatMap((g) => g.files.slice(1).map((f) => f.path))))}>
+                <Button size="sm" variant="ghost" icon={CheckSquare} onClick={() => setMarked(copiesOf(report))}>
                   Keep oldest
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => setMarked(new Set())}>
@@ -227,44 +277,46 @@ export function LargeFilesPage() {
           ) : groupsTotal === 0 ? (
             <EmptyState icon={Copy} title="No duplicates here" description="Every file in this folder is unique at this size." />
           ) : (
-            <ul className="flex flex-col gap-2">
-              <AnimatePresence initial={false}>
-                {report.groups.slice(0, 200).map((group) => (
-                  <motion.li key={group.hash} layout exit={{ opacity: 0, height: 0 }} transition={springSoft} className="rounded-[var(--r-md)] p-3" style={{ background: 'var(--surface-sunken)' }}>
-                    <div className="mb-1.5 flex items-center justify-between text-[12px]">
+            <VirtualList
+              className="h-[560px]"
+              label="Duplicate files"
+              items={lines}
+              rowHeight={heightOf}
+              getKey={({ group, file }) => file?.path ?? group.hash}
+              renderRow={({ group, file, index, last }) => {
+                if (!file) {
+                  return (
+                    <div className="flex h-full items-center justify-between gap-3 rounded-t-[var(--r-md)] px-5 text-[12px]" style={{ background: 'var(--surface-sunken)' }}>
                       <span className="font-semibold text-text">
                         {group.files.length} copies · {formatBytes(group.sizeBytes)} each
                       </span>
                       <span className="text-muted">{formatBytes(group.wastedBytes)} wasted</span>
                     </div>
-                    <ul className="flex flex-col">
-                      {group.files.map((file, index) => {
-                        const target = { path: file.path, name: nameOf(file.path), isDir: false, sizeBytes: group.sizeBytes };
-                        return (
-                          <li key={file.path}>
-                            <label
-                              className="flex cursor-pointer items-center gap-2.5 rounded-[8px] px-2 py-1.5 text-[12.5px] transition-colors hover:bg-[var(--hover)]"
-                              onContextMenu={(event) => {
-                                event.preventDefault();
-                                menu.open(target, { x: event.clientX, y: event.clientY });
-                              }}
-                            >
-                              <input type="checkbox" checked={marked.has(file.path)} onChange={() => toggle(file.path)} aria-label={`Recycle ${file.path}`} />
-                              <span className="min-w-0 flex-1">
-                                <span className="block truncate font-medium text-text">{nameOf(file.path)}</span>
-                                <span className="selectable block truncate text-[11px] text-faint">{folderOf(file.path)}</span>
-                              </span>
-                              {index === 0 && <span className="rounded-full px-2 py-0.5 text-[10.5px] font-semibold text-good" style={{ background: 'rgb(var(--good-rgb) / 0.12)' }}>Oldest</span>}
-                              {file.modifiedMs && <span className="text-[11px] text-muted">{formatRelative(file.modifiedMs)}</span>}
-                            </label>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </motion.li>
-                ))}
-              </AnimatePresence>
-            </ul>
+                  );
+                }
+                const target = { path: file.path, name: nameOf(file.path), isDir: false, sizeBytes: group.sizeBytes };
+                return (
+                  <div className={cn('px-3', last && 'rounded-b-[var(--r-md)]')} style={{ height: FILE_HEIGHT, background: 'var(--surface-sunken)' }}>
+                    <label
+                      className="flex h-[42px] cursor-pointer items-center gap-2.5 rounded-[8px] px-2 text-[12.5px] transition-colors hover:bg-[var(--hover)]"
+                      onContextMenu={(event) => {
+                        event.preventDefault();
+                        menu.open(target, { x: event.clientX, y: event.clientY });
+                      }}
+                      onKeyDown={(event) => menu.onRowKeyDown(target, event)}
+                    >
+                      <input type="checkbox" checked={marked.has(file.path)} onChange={() => toggle(file.path)} aria-label={`Recycle ${file.path}`} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium text-text">{nameOf(file.path)}</span>
+                        <span className="selectable block truncate text-[11px] text-faint">{folderOf(file.path)}</span>
+                      </span>
+                      {index === 0 && <span className="rounded-full px-2 py-0.5 text-[10.5px] font-semibold text-good" style={{ background: 'rgb(var(--good-rgb) / 0.12)' }}>Oldest</span>}
+                      {file.modifiedMs && <span className="text-[11px] text-muted">{formatRelative(file.modifiedMs)}</span>}
+                    </label>
+                  </div>
+                );
+              }}
+            />
           )}
         </GlassCard>
       ) : (
@@ -299,7 +351,7 @@ export function LargeFilesPage() {
                     tabIndex={0}
                     role="button"
                     aria-label={`${file.name}, ${formatBytes(file.sizeBytes)}`}
-                    onDoubleClick={() => void invoke('file_open', { path: file.path }).catch(() => {})}
+                    onDoubleClick={() => openPath(file.path)}
                     onContextMenu={(event) => {
                       event.preventDefault();
                       menu.open(target, { x: event.clientX, y: event.clientY });

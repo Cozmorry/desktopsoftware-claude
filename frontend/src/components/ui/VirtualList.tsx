@@ -17,7 +17,8 @@ export function VirtualList<T>({
   overscan = 8,
 }: {
   items: T[];
-  rowHeight: number;
+  /** One height for all rows, or the height of each. */
+  rowHeight: number | ((item: T, index: number) => number);
   renderRow: (item: T, index: number) => ReactNode;
   getKey: (item: T, index: number) => string | number;
   className?: string;
@@ -25,10 +26,15 @@ export function VirtualList<T>({
   overscan?: number;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const heightOf = (index: number) => {
+    const item = items[index];
+    if (typeof rowHeight === 'number') return rowHeight;
+    return item === undefined ? 0 : rowHeight(item, index);
+  };
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => rowHeight,
+    estimateSize: heightOf,
     overscan,
     getItemKey: (index) => {
       const item = items[index];
@@ -46,7 +52,7 @@ export function VirtualList<T>({
               key={row.key}
               role="listitem"
               className="absolute left-0 top-0 w-full"
-              style={{ height: rowHeight, transform: `translateY(${row.start}px)` }}
+              style={{ height: row.size, transform: `translateY(${row.start}px)` }}
             >
               {renderRow(item, row.index)}
             </div>

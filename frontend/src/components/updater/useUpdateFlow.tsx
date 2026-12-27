@@ -1,7 +1,9 @@
 import { Download, ExternalLink, RotateCw, ShieldAlert, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { invoke } from '../../lib/bridge';
+import { messageOf } from '../../lib/errors';
 import { formatBytes } from '../../lib/format';
+import { openLink } from '../../lib/links';
 import { RELEASES_URL } from '../../types/update';
 import type { UpdateInfo, UpdaterInfo, UpdateStatus } from '../../types/update';
 import { Button } from '../ui/Button';
@@ -30,7 +32,7 @@ export function useUpdateFlow(info: UpdateInfo | null, updater: UpdaterInfo | nu
       const status = await invoke<UpdateStatus>('updater_download');
       setStep(status.phase === 'ready' ? 'ready' : 'offer');
     } catch (err) {
-      setError(String(err).replace(/^.*?: /, ''));
+      setError(messageOf(err));
       setStep('offer');
     }
   };
@@ -42,7 +44,7 @@ export function useUpdateFlow(info: UpdateInfo | null, updater: UpdaterInfo | nu
     try {
       await invoke('updater_launch');
     } catch (err) {
-      setError(String(err).replace(/^.*?: /, ''));
+      setError(messageOf(err));
       setStep('offer');
     }
   };
@@ -52,7 +54,7 @@ export function useUpdateFlow(info: UpdateInfo | null, updater: UpdaterInfo | nu
     try {
       await invoke('updater_install');
     } catch (err) {
-      setError(String(err).replace(/^.*?: /, ''));
+      setError(messageOf(err));
     }
   };
 
@@ -92,7 +94,7 @@ export function useUpdateFlow(info: UpdateInfo | null, updater: UpdaterInfo | nu
   );
 
   const primary = !signed ? (
-    <Button variant="primary" icon={ExternalLink} onClick={() => void invoke('file_open', { path: RELEASES_URL }).catch(() => {})}>
+    <Button variant="primary" icon={ExternalLink} onClick={() => openLink(RELEASES_URL)}>
       Open release page
     </Button>
   ) : viaUpdater ? (

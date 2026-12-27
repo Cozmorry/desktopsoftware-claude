@@ -56,8 +56,12 @@ struct ScanProgressPayload {
 
 /// Fast shallow listing: names and file sizes without walking subfolders.
 #[tauri::command]
-pub fn scan_shallow(path: String) -> Result<Vec<ScannedEntry>, String> {
-    shallow_listing(std::path::Path::new(&path), &|| false).map_err(|error| error.to_string())
+pub async fn scan_shallow(path: String) -> Result<Vec<ScannedEntry>, String> {
+    // A network drive that sleeps takes its time.
+    crate::jobs::blocking(move || {
+        shallow_listing(std::path::Path::new(&path), &|| false).map_err(|error| error.to_string())
+    })
+    .await
 }
 
 /// Scans one directory level, streaming progress events on the way. The
@@ -115,8 +119,31 @@ pub fn scan_cancel(state: State<'_, ScanState>) {
 
 /// Moves a file or folder to the Recycle Bin. Never a permanent delete.
 #[tauri::command]
-pub fn delete_to_bin(path: String) -> Result<(), String> {
-    delete_to_recycle_bin(std::path::Path::new(&path)).map_err(|error| error.to_string())
+pub async fn delete_to_bin(app: AppHandle, path: String) -> Result<(), String> {
+    crate::jobs::blocking(move || {
+        let result =
+            delete_to_recycle_bin(std::path::Path::new(&path)).map_err(|error| error.to_string());
+        let audit = app.state::<crate::audit::AuditService>();
+        audit.record(
+            "files.recycle",
+            "end",
+            core_model::Privilege::Standard,
+            if result.is_ok() {
+                core_model::AuditOutcome::Success
+            } else {
+                core_model::AuditOutcome::Failure
+            },
+            audit.hash_path(&path),
+            "medium",
+            result
+                .as_ref()
+                .err()
+                .map_or("moved to the Recycle Bin", String::as_str)
+                .to_owned(),
+        );
+        result
+    })
+    .await
 }
 
 /// Opens a path in File Explorer (selects it when it is a file).

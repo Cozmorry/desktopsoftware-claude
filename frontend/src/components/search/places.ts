@@ -50,10 +50,11 @@ export const COMPONENTS: Place[] = on('driverComponents', [
 /** Options of the widgets. */
 const WIDGETS: Place[] = [
   ...on('widgets', [
-    ['Start with Windows', 'autostart sign in boot'],
     ['Taskbar missing?', 'bring back restore windows taskbar gone hidden'],
   ]),
   ...on('widgetLook', [
+    ['Start with Windows', 'autostart sign in boot restart come back'],
+    ['Text on the glass', 'readable contrast font clear easy to read'],
     ['Theme', 'dark light mode colours'],
     ['Accent', 'colour wallpaper highlight'],
     ['Glass', 'blur transparent live wallpaper solid'],
@@ -138,7 +139,6 @@ const SETTINGS: Place[] = on('settings', [
   ['Desktop notifications', 'toast alerts'],
   ['Elevation', 'administrator admin uac'],
   ['Always start as administrator', 'admin uac elevated'],
-  ['Log level', 'debug logging'],
   ['Credits', 'fursonek smooth raphire thanks license'],
 ]);
 

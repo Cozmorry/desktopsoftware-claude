@@ -1,6 +1,7 @@
 import { Activity } from 'lucide-react';
-import { formatBytes, formatMb, formatPercent, formatRate, formatUptime } from '../../lib/format';
-import { useMetricsStore } from '../../stores/metricsStore';
+import { formatMb, formatPercent, formatRate, formatUptime } from '../../lib/format';
+import { formatSpan } from '../../lib/time';
+import { HISTORY_CAPACITY, useMetricsInterval, useMetricsStore } from '../../stores/metricsStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { metricValue } from '../../types/metrics';
 import { LineChart } from '../charts/LineChart';
@@ -20,7 +21,7 @@ function Legend({ color, label }: { color: string; label: string }) {
   );
 }
 
-/** Live CPU, memory, GPU and network detail with ~5 minutes of history. */
+/** Live CPU, memory, GPU and network detail with the last few minutes of history. */
 export function PerformancePage() {
   const latest = useMetricsStore((s) => s.latest);
   const cpu = useMetricsStore((s) => s.cpuHistory);
@@ -30,11 +31,14 @@ export function PerformancePage() {
   const diskRead = useMetricsStore((s) => s.diskReadHistory);
   const diskWrite = useMetricsStore((s) => s.diskWriteHistory);
   const unit = useSettingsStore((s) => s.settings?.networkUnit ?? 'bytes');
+  const interval = useMetricsInterval();
+  const span = formatSpan(HISTORY_CAPACITY * interval);
+  const diskSpan = formatSpan(90 * interval);
 
   if (!latest) {
     return (
       <GlassCard>
-        <EmptyState icon={Activity} title="Waiting for the first sample…" description="Live metrics start a second after the app opens." />
+        <EmptyState icon={Activity} title="Waiting for the first sample…" description="Live numbers appear a few seconds after the app opens." />
       </GlassCard>
     );
   }
@@ -115,17 +119,17 @@ export function PerformancePage() {
         subtitle={`${formatRate(latest.disk?.writeBytesPerSec ?? 0, 'bytes')} written`}
       >
         <div className="relative mt-auto">
-          <Sparkline values={diskRead.slice(-90)} max={Math.max(1024, ...diskRead.slice(-90), ...diskWrite.slice(-90))} height={56} label="Disk read speed" />
+          <Sparkline values={diskRead.slice(-90)} max={Math.max(1024, ...diskRead.slice(-90), ...diskWrite.slice(-90))} height={56} label={`Disk read speed, last ${diskSpan}`} />
           <div className="absolute inset-0 opacity-70">
-            <Sparkline values={diskWrite.slice(-90)} max={Math.max(1024, ...diskRead.slice(-90), ...diskWrite.slice(-90))} height={56} color="var(--warn)" label="Disk write speed" />
+            <Sparkline values={diskWrite.slice(-90)} max={Math.max(1024, ...diskRead.slice(-90), ...diskWrite.slice(-90))} height={56} color="var(--warn)" label={`Disk write speed, last ${diskSpan}`} />
           </div>
         </div>
       </GlassCard>
 
-      <GlassCard span={8} rows={3} eyebrow="Live" title="CPU & memory" subtitle="Last 5 minutes">
+      <GlassCard span={8} rows={3} eyebrow="Live" title="CPU & memory" subtitle={`Last ${span}`}>
         <div className="min-h-40 flex-1">
           <LineChart
-            ariaLabel="CPU and memory usage over the last few minutes"
+            ariaLabel={`CPU and memory usage, last ${span}`}
             formatValue={(value) => formatPercent(value)}
             series={[
               { values: cpu, color: 'var(--accent)', label: 'CPU' },
@@ -138,10 +142,10 @@ export function PerformancePage() {
           <Legend color="var(--good)" label="Memory" />
         </div>
       </GlassCard>
-      <GlassCard span={4} rows={3} eyebrow="Live" title="Network" subtitle={`Peak ${formatBytes(netMax, unit)}/s`}>
+      <GlassCard span={4} rows={3} eyebrow="Live" title="Network" subtitle={`Last ${span} · peak ${formatRate(netMax, unit)}`}>
         <div className="min-h-40 flex-1">
           <LineChart
-            ariaLabel="Network receive and transmit speed"
+            ariaLabel={`Download and upload speed, last ${span}`}
             max={netMax}
             formatValue={(value) => formatRate(value, unit)}
             series={[

@@ -14,6 +14,7 @@ pub mod logging;
 pub mod overlay;
 pub mod settings;
 pub mod signin;
+mod store;
 pub mod telemetry;
 pub mod tray;
 
@@ -184,6 +185,7 @@ pub fn run() {
             app.manage(jobs::Jobs::new());
             app.manage(ipc::monitor::ProcessState::new());
             app.manage(ipc::maintenance::CleanerState::new());
+            app.manage(ipc::maintenance::RemovedStartup::default());
             app.manage(ipc::debloat::DebloatState::new());
             let overlay_store = overlay::OverlayStore::load(&data);
             let overlay_saved = overlay_store.get();
@@ -247,7 +249,6 @@ pub fn run() {
                 }
             });
 
-            let interval = u64::from(store.get().metrics_interval_ms);
             let db_path = data.join("telemetry.sqlite3");
             match tray::create(&handle) {
                 Ok(()) => tray::keep_visible(),
@@ -272,7 +273,7 @@ pub fn run() {
 
             // Owned by AppState so it is stopped when the app exits.
             app.manage(AppState {
-                telemetry: Mutex::new(Some(telemetry::Telemetry::start(handle, db_path, interval))),
+                telemetry: Mutex::new(Some(telemetry::Telemetry::start(handle, db_path))),
             });
             tracing::info!(version = env!("CARGO_PKG_VERSION"), "application started");
             Ok(())
@@ -295,9 +296,11 @@ pub fn run() {
             ipc::maintenance::clean_execute,
             ipc::maintenance::quarantine_list,
             ipc::maintenance::quarantine_restore,
+            ipc::maintenance::quarantine_restore_many,
             ipc::maintenance::startup_list,
             ipc::maintenance::startup_set,
             ipc::maintenance::startup_delete,
+            ipc::maintenance::startup_restore,
             ipc::maintenance::startup_add,
             ipc::maintenance::startup_reveal,
             ipc::maintenance::audit_list,
@@ -326,6 +329,7 @@ pub fn run() {
             ipc::widgets::widgets_stop,
             ipc::widgets::widgets_configure,
             ipc::widgets::widgets_autostart,
+            ipc::widgets::widgets_repair,
             ipc::widgets::widgets_open_settings,
             ipc::widgets::widgets_programs,
             ipc::widgets::widgets_towns,
@@ -372,6 +376,7 @@ pub fn run() {
             ipc::maintenance::quarantine_delete,
             ipc::system::visual_effects_get,
             ipc::system::visual_effects_mode,
+            ipc::system::visual_effects_restore,
             ipc::system::visual_effect_set,
             ipc::system::power_plans_list,
             ipc::system::power_plan_set,

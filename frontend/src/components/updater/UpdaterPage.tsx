@@ -1,8 +1,11 @@
 import { ArrowRight, CheckCircle2, History, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '../../lib/bridge';
+import { messageOf } from '../../lib/errors';
 import { formatReleaseDate } from '../../lib/changelog';
-import { useSettingsStore } from '../../stores/settingsStore';
+import { useInsights } from '../../stores/insightsStore';
+import { notify } from '../../stores/notificationStore';
+import { saveSettings, useSettingsStore } from '../../stores/settingsStore';
 import { useUiStore } from '../../stores/uiStore';
 import { INSTALL_KIND_LABEL } from '../../types/update';
 import type { UpdateChannel, UpdaterInfo, UpdateStatus } from '../../types/update';
@@ -38,11 +41,12 @@ function AvailableUpdate({ status, updater }: { status: UpdateStatus; updater: U
 
 /** Version, update channel, manual check and the available update. */
 export function UpdaterPage() {
-  const [status, setStatus] = useState<UpdateStatus | null>(null);
   const [updater, setUpdater] = useState<UpdaterInfo | null>(null);
   const [checking, setChecking] = useState(false);
   const settings = useSettingsStore((s) => s.settings);
-  const update = useSettingsStore((s) => s.update);
+  // Shared with the sidebar badge and the dashboard.
+  const status = useInsights((s) => s.update);
+  const setStatus = useInsights((s) => s.setUpdate);
   const navigate = useUiStore((s) => s.navigate);
 
   const loadInfo = useCallback(() => {
@@ -54,14 +58,14 @@ export function UpdaterPage() {
   useEffect(() => {
     loadInfo();
     invoke<UpdateStatus>('updater_status').then(setStatus).catch(() => {});
-  }, [loadInfo]);
+  }, [loadInfo, setStatus]);
 
   const check = async () => {
     setChecking(true);
     try {
       setStatus(await invoke<UpdateStatus>('updater_check'));
     } catch (err) {
-      setStatus({ phase: 'idle', detail: `Couldn't check for updates: ${String(err)}`, available: null });
+      setStatus({ phase: 'idle', detail: `Couldn't check for updates: ${messageOf(err)}`, available: null });
     } finally {
       setChecking(false);
       loadInfo();
@@ -69,8 +73,12 @@ export function UpdaterPage() {
   };
 
   const setChannel = async (channel: UpdateChannel) => {
-    setStatus(await invoke<UpdateStatus>('updater_set_channel', { channel }));
-    void useSettingsStore.getState().load();
+    try {
+      setStatus(await invoke<UpdateStatus>('updater_set_channel', { channel }));
+      await useSettingsStore.getState().load();
+    } catch (err) {
+      notify('high', 'Could not change the update channel', messageOf(err));
+    }
     loadInfo();
   };
 
@@ -132,7 +140,7 @@ export function UpdaterPage() {
               label="Check for updates when the app opens"
               checked={settings?.autoCheckUpdates ?? true}
               disabled={channel === 'off'}
-              onChange={() => void update({ autoCheckUpdates: !(settings?.autoCheckUpdates ?? true) })}
+              onChange={() => void saveSettings({ autoCheckUpdates: !(settings?.autoCheckUpdates ?? true) })}
             />
           </div>
           <div className="flex items-center justify-between gap-3 py-2.5">
@@ -142,7 +150,7 @@ export function UpdaterPage() {
           {settings?.skippedVersion && (
             <div className="flex items-center justify-between gap-3 py-2.5">
               <p className="text-[12.5px] text-muted">Skipping version {settings.skippedVersion}</p>
-              <Button size="sm" variant="ghost" onClick={() => void update({ skippedVersion: '' })}>
+              <Button size="sm" variant="ghost" onClick={() => void saveSettings({ skippedVersion: '' })}>
                 Stop skipping
               </Button>
             </div>

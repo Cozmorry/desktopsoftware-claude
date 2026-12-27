@@ -1,6 +1,6 @@
 import { AlignVerticalSpaceAround, Rows3, StretchHorizontal } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import { MASONRY_GRID } from '../lib/useMasonry';
 import { MasonryCell } from '../components/ui/MasonryCell';
 import { cn } from '../lib/cn';
@@ -92,7 +92,8 @@ export function OverlayControls({
   columns = 'md:grid-cols-2 2xl:grid-cols-3',
 }: {
   settings: OverlaySettings;
-  update: (patch: Partial<OverlaySettings>) => Promise<string | null> | void;
+  /** Saves a change; resolves to the reason when it is refused. */
+  update: (patch: Partial<OverlaySettings>) => Promise<string | null>;
   snapshot: SystemSnapshot | null;
   hotkeys: string[];
   sections?: ControlSection[];
@@ -101,6 +102,11 @@ export function OverlayControls({
   /** Column classes for the bento grid. */
   columns?: string;
 }) {
+  const [shortcutError, setShortcutError] = useState<string | null>(null);
+  const setShortcut = async (hotkey: string) => {
+    setShortcutError(null);
+    setShortcutError(await update({ hotkey }));
+  };
   const show = (section: ControlSection) => sections.includes(section);
   const toggleMetric = (id: string) =>
     update({ metrics: settings.metrics.includes(id) ? settings.metrics.filter((item) => item !== id) : [...settings.metrics, id] });
@@ -242,7 +248,7 @@ export function OverlayControls({
       {show('shortcut') && (
         <Cell span="">
         <Block title="Shortcut" hint="Opens and closes these controls from anywhere.">
-          <ShortcutRecorder hotkey={settings.hotkey} onSave={async (hotkey) => (await update({ hotkey })) ?? null} />
+          <ShortcutRecorder hotkey={settings.hotkey} error={shortcutError} onRecord={() => setShortcutError(null)} onSave={setShortcut} />
           <p className="text-[11px] font-medium text-faint">Or pick one</p>
           <div className="flex flex-wrap gap-1.5">
             {hotkeys.map((hotkey) => (
@@ -250,7 +256,7 @@ export function OverlayControls({
                 key={hotkey}
                 type="button"
                 aria-pressed={settings.hotkey === hotkey}
-                onClick={() => update({ hotkey })}
+                onClick={() => void setShortcut(hotkey)}
                 className={cn(
                   'rounded-[8px] border px-2.5 py-1 font-mono text-[12px] transition-colors',
                   settings.hotkey === hotkey ? 'border-transparent bg-accent text-[var(--on-accent)]' : 'border-[var(--border)] text-muted hover:text-text',

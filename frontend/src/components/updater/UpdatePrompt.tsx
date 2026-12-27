@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '../../lib/bridge';
 import { formatReleaseDate } from '../../lib/changelog';
-import { useSettingsStore } from '../../stores/settingsStore';
+import { useInsights } from '../../stores/insightsStore';
+import { saveSettings, useSettingsStore } from '../../stores/settingsStore';
 import type { UpdateInfo, UpdaterInfo, UpdateStatus } from '../../types/update';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
@@ -11,7 +12,6 @@ import { useUpdateFlow } from './useUpdateFlow';
 const CHECK_DELAY_MS = 4000;
 
 function PromptBody({ info, updater, onClose }: { info: UpdateInfo; updater: UpdaterInfo; onClose: () => void }) {
-  const update = useSettingsStore((s) => s.update);
   const flow = useUpdateFlow(info, updater);
   return (
     <Dialog
@@ -29,7 +29,7 @@ function PromptBody({ info, updater, onClose }: { info: UpdateInfo; updater: Upd
             className="mr-auto"
             disabled={flow.busy}
             onClick={() => {
-              void update({ skippedVersion: info.version });
+              void saveSettings({ skippedVersion: info.version });
               onClose();
             }}
           >
@@ -68,7 +68,12 @@ export function UpdatePrompt() {
     const timer = window.setTimeout(() => {
       const settings = useSettingsStore.getState().settings;
       if (!settings?.autoCheckUpdates || settings.updateChannel === 'off') return;
-      void Promise.all([invoke<UpdateStatus>('updater_check'), invoke<UpdaterInfo>('updater_info')])
+      const check = invoke<UpdateStatus>('updater_check').then((status) => {
+        // The badge in the sidebar and the dashboard know it, too.
+        useInsights.getState().setUpdate(status);
+        return status;
+      });
+      void Promise.all([check, invoke<UpdaterInfo>('updater_info')])
         .then(([status, updater]) => {
           const info = status.available;
           if (info && info.version !== settings.skippedVersion) setOffer({ info, updater });

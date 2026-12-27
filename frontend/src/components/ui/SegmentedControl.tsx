@@ -12,7 +12,8 @@ export interface SegmentOption<T extends string | number> {
 
 /**
  * Pill segmented control whose highlighted thumb glides between options
- * (shared layoutId). Behaves as a radiogroup for assistive tech.
+ * (shared layoutId). Behaves as a radiogroup for assistive tech: one Tab
+ * stop (the chosen option, or the first), arrow keys choose.
  */
 export function SegmentedControl<T extends string | number>({
   options,
@@ -30,17 +31,22 @@ export function SegmentedControl<T extends string | number>({
   className?: string;
 }) {
   const id = useId();
-  const onKeyDown = (event: React.KeyboardEvent) => {
+  const chosen = options.findIndex((option) => option.value === value);
+  const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
     event.preventDefault();
-    const index = options.findIndex((option) => option.value === value);
-    const step = event.key === 'ArrowRight' ? 1 : -1;
-    const next = options[(index + step + options.length) % options.length];
-    if (next) onChange(next.value);
+    const forward = event.key === 'ArrowRight';
+    // Nothing chosen yet: Right takes the first option, Left the last.
+    const from = chosen >= 0 ? chosen : forward ? -1 : options.length;
+    const index = (from + (forward ? 1 : -1) + options.length) % options.length;
+    const next = options[index];
+    if (!next) return;
+    event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')[index]?.focus();
+    onChange(next.value);
   };
   return (
     <div role="radiogroup" aria-label={label} onKeyDown={onKeyDown} className={cn('glass-pill inline-flex p-[3px]', className)}>
-      {options.map((option) => {
+      {options.map((option, index) => {
         const selected = option.value === value;
         const Icon = option.icon;
         return (
@@ -49,7 +55,7 @@ export function SegmentedControl<T extends string | number>({
             type="button"
             role="radio"
             aria-checked={selected}
-            tabIndex={selected ? 0 : -1}
+            tabIndex={index === Math.max(chosen, 0) ? 0 : -1}
             onClick={() => onChange(option.value)}
             className={cn(
               'relative inline-flex items-center gap-1.5 rounded-full font-medium transition-colors',

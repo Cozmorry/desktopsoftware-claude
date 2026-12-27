@@ -296,19 +296,37 @@ impl DebloatBackups {
         self.dir.join("debloat-backups.json")
     }
 
+    /// What can be shown. A file that can't be read counts as empty here, so
+    /// nothing may be saved on top of this: that is what `load_for_change` is for.
     pub fn load(&self) -> Vec<DebloatBackup> {
-        std::fs::read_to_string(self.path())
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+        self.load_for_change().unwrap_or_default()
+    }
+
+    /// Only a missing file is an empty list. Anything else is an error, or the
+    /// next save would throw away every backup there is.
+    fn load_for_change(&self) -> Result<Vec<DebloatBackup>, DebloatError> {
+        let text = match std::fs::read(self.path()) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error.into()),
+        };
+        serde_json::from_slice(&text).map_err(|error| {
+            DebloatError::Storage(std::io::Error::other(format!(
+                "{} is damaged ({error}); rename it to start with new backups",
+                self.path().display()
+            )))
+        })
     }
 
     fn save(&self, backups: &[DebloatBackup]) -> Result<(), DebloatError> {
+        use std::io::Write;
         let temp = self.dir.join("debloat-backups.json.tmp");
-        std::fs::write(
-            &temp,
-            serde_json::to_vec_pretty(backups).unwrap_or_default(),
-        )?;
+        let text = serde_json::to_vec_pretty(backups).map_err(std::io::Error::other)?;
+        let mut file = std::fs::File::create(&temp)?;
+        file.write_all(&text)?;
+        // Or a power cut could leave the new name with nothing behind it.
+        file.sync_all()?;
+        drop(file);
         std::fs::rename(&temp, self.path())?;
         Ok(())
     }
@@ -316,7 +334,8 @@ impl DebloatBackups {
     /// Revert one item: every backed-up value is restored in reverse order.
     /// Returns true when something was restored.
     pub fn revert(&self, item_id: &str) -> Result<bool, DebloatError> {
-        let mut backups = self.load();
+        let _guard = change_lock();
+        let mut backups = self.load_for_change()?;
         let mut restored = 0;
         while let Some(index) = backups.iter().rposition(|backup| backup.item_id == item_id) {
             let backup = backups.remove(index);
@@ -324,7 +343,8 @@ impl DebloatBackups {
                 tasks::set_enabled(task, backup.original.as_deref() != Some("disabled"))
                     .map_err(DebloatError::Registry)?;
             } else {
-                registry::write_backup(&backup.key, &backup.value_name, backup.original.as_deref())
+                let key = with_hive(item_id, &backup.key);
+                registry::write_backup(&key, &backup.value_name, backup.original.as_deref())
                     .map_err(DebloatError::Registry)?;
             }
             restored += 1;
@@ -335,6 +355,32 @@ impl DebloatBackups {
         self.save(&backups)?;
         Ok(true)
     }
+}
+
+/// Applying and reverting read the file, change it and save it: one at a time.
+fn change_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|held| held.into_inner())
+}
+
+/// Backups of whole keys made before 1.5.3 lack the hive. It is the one of the
+/// catalog's key that they lie under.
+fn with_hive(item_id: &str, key: &str) -> String {
+    if key.starts_with("HK") {
+        return key.to_owned();
+    }
+    let lower = key.to_ascii_lowercase();
+    all_features()
+        .filter(|feature| feature.id == item_id)
+        .flat_map(|feature| &feature.apply)
+        .filter(|change| change.value == "deleteKey")
+        .find_map(|change| {
+            let (hive, rest) = change.key.split_once('\\')?;
+            lower
+                .starts_with(&rest.to_ascii_lowercase())
+                .then(|| format!("{hive}\\{key}"))
+        })
+        .unwrap_or_else(|| key.to_owned())
 }
 
 // -- Live state ------------------------------------------------------------
@@ -468,7 +514,11 @@ pub fn apply(
     backups: &DebloatBackups,
     now_ms: i64,
 ) -> Result<DebloatReport, DebloatError> {
-    let mut saved = backups.load();
+    let _guard = change_lock();
+    let mut saved = Saved {
+        list: backups.load_for_change()?,
+        store: backups,
+    };
     let mut receipts = Vec::new();
     for item in &plan.items {
         let result = if item.kind == ChangeKind::Appx {
@@ -496,7 +546,6 @@ pub fn apply(
             }),
         }
     }
-    backups.save(&saved)?;
     let applied_count = receipts.iter().filter(|receipt| receipt.applied).count();
     let failed_count = receipts.len() - applied_count;
     Ok(DebloatReport {
@@ -507,10 +556,36 @@ pub fn apply(
     })
 }
 
+/// The backups while a plan is applied. They are on the disk before the change
+/// they are for: removing apps takes minutes, and a PC can go off any time.
+struct Saved<'a> {
+    list: Vec<DebloatBackup>,
+    store: &'a DebloatBackups,
+}
+
+impl Saved<'_> {
+    fn add(&mut self, backups: Vec<DebloatBackup>) -> Result<(), DebloatError> {
+        if backups.is_empty() {
+            return Ok(());
+        }
+        let before = self.list.len();
+        self.list.extend(backups);
+        self.store
+            .save(&self.list)
+            .inspect_err(|_| self.list.truncate(before))
+    }
+
+    /// The change didn't happen, so there is nothing to take back.
+    fn forget(&mut self, count: usize) {
+        self.list.truncate(self.list.len() - count);
+        let _ = self.store.save(&self.list);
+    }
+}
+
 fn apply_item(
     item: &DebloatItem,
     changes: &[&RegistryChange],
-    saved: &mut Vec<DebloatBackup>,
+    saved: &mut Saved,
     now_ms: i64,
 ) -> Result<String, DebloatError> {
     if changes.is_empty() {
@@ -521,46 +596,57 @@ fn apply_item(
         if change.value == "deleteKey" {
             // Snapshot every value below the key before deleting it.
             let snapshot = registry::snapshot_key(&change.key).map_err(DebloatError::Registry)?;
-            for (offset, (key, value_name, original)) in snapshot.into_iter().enumerate() {
-                saved.push(DebloatBackup {
+            let backups: Vec<DebloatBackup> = snapshot
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(offset, (key, value_name, original))| DebloatBackup {
                     id: format!("{}-{now_ms}-{index}-{offset}", item.id),
                     item_id: item.id.clone(),
                     applied_at_ms: now_ms,
                     key,
                     value_name,
                     original,
-                });
+                })
+                .collect();
+            let count = backups.len();
+            saved.add(backups)?;
+            if let Err(error) = registry::delete_key(&change.key) {
+                // Part of it may be gone already; then the backup stays.
+                if registry::snapshot_key(&change.key).is_ok_and(|now| now == snapshot) {
+                    saved.forget(count);
+                }
+                return Err(DebloatError::Registry(error));
             }
-            registry::delete_key(&change.key).map_err(DebloatError::Registry)?;
             applied += 1;
             continue;
         }
         let original =
             registry::read_raw(&change.key, &change.value_name).map_err(DebloatError::Registry)?;
-        // Back up first; if this write fails the original is still safe.
-        saved.push(DebloatBackup {
+        saved.add(vec![DebloatBackup {
             id: format!("{}-{now_ms}-{index}", item.id),
             item_id: item.id.clone(),
             applied_at_ms: now_ms,
             key: change.key.clone(),
             value_name: change.value_name.clone(),
             original,
-        });
-        registry::write(&change.key, &change.value_name, &change.value)
-            .map_err(DebloatError::Registry)?;
+        }])?;
+        if let Err(error) = registry::write(&change.key, &change.value_name, &change.value) {
+            saved.forget(1);
+            return Err(DebloatError::Registry(error));
+        }
         applied += 1;
     }
     Ok(format!("{applied} registry value(s) updated"))
 }
 
+/// Stands for a key without values in a backup.
+const EMPTY_KEY: &str = "emptykey";
+
 /// Backup key prefix marking a scheduled-task backup.
 const TASK_PREFIX: &str = "TASK:";
 
-fn apply_tasks(
-    item: &DebloatItem,
-    saved: &mut Vec<DebloatBackup>,
-    now_ms: i64,
-) -> Result<String, DebloatError> {
+fn apply_tasks(item: &DebloatItem, saved: &mut Saved, now_ms: i64) -> Result<String, DebloatError> {
     let task = extras_file()
         .tasks
         .iter()
@@ -574,15 +660,18 @@ fn apply_tasks(
             missing += 1;
             continue;
         };
-        saved.push(DebloatBackup {
+        saved.add(vec![DebloatBackup {
             id: format!("{}-{now_ms}-{index}", item.id),
             item_id: item.id.clone(),
             applied_at_ms: now_ms,
             key: format!("{TASK_PREFIX}{path}"),
             value_name: String::new(),
             original: Some(if enabled { "enabled" } else { "disabled" }.to_owned()),
-        });
-        tasks::set_enabled(path, false).map_err(DebloatError::Registry)?;
+        }])?;
+        if let Err(error) = tasks::set_enabled(path, false) {
+            saved.forget(1);
+            return Err(DebloatError::Registry(error));
+        }
         disabled += 1;
     }
     if disabled == 0 && missing > 0 {
@@ -691,8 +780,16 @@ fn remove_app(package: &str) -> Result<(), DebloatError> {
         if package.contains('\'') || package.contains('"') {
             return Err(DebloatError::Appx("invalid package name".to_owned()));
         }
+        // A few apps have changed their name: "Old,New", as in `app_installed`.
+        let names: Vec<String> = package
+            .split(',')
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(|name| format!("'{name}*'"))
+            .collect();
+        let names = names.join(",");
         let script = format!(
-            "$p = Get-AppxPackage -Name '{package}*' -ErrorAction SilentlyContinue; \
+            "$p = {names} | ForEach-Object {{ Get-AppxPackage -Name $_ -ErrorAction SilentlyContinue }}; \
              if (-not $p) {{ Write-Error 'package is not installed for this user'; exit 3 }}; \
              $p | Remove-AppxPackage -ErrorAction Stop"
         );
@@ -832,13 +929,23 @@ mod registry {
     pub fn write(path: &str, name: &str, value: &str) -> Result<(), String> {
         let (hive, subkey) = split_key(path)?;
         let root = RegKey::predef(hive.handle());
+        let name = value_name(name);
+        if value == "delete" {
+            // Neither a missing value nor a missing key needs anything done.
+            let result = root
+                .open_subkey_with_flags(subkey, KEY_WRITE)
+                .and_then(|key| key.delete_value(name));
+            return match result {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    Err(error.to_string())
+                }
+                _ => Ok(()),
+            };
+        }
         let (key, _) = root
             .create_subkey_with_flags(subkey, KEY_READ | KEY_WRITE)
             .map_err(|error| error.to_string())?;
-        let name = value_name(name);
-
-        if value == "delete" {
-            let _ = key.delete_value(name);
+        if value == super::EMPTY_KEY {
             return Ok(());
         }
         if let Some(hex) = value.strip_prefix("binary:") {
@@ -908,7 +1015,7 @@ mod registry {
             return Ok(Vec::new());
         };
         let mut values = Vec::new();
-        collect(&key, subkey, &mut values)?;
+        collect(&key, path, &mut values)?;
         Ok(values)
     }
 
@@ -917,9 +1024,15 @@ mod registry {
         path: &str,
         values: &mut Vec<(String, String, Option<String>)>,
     ) -> Result<(), String> {
+        let before = values.len();
         for item in key.enum_values() {
             let (name, raw) = item.map_err(|error| error.to_string())?;
             values.push((path.to_owned(), name, Some(serialize_raw(&raw))));
+        }
+        if values.len() == before {
+            // Being there is all that such a key says.
+            let empty = Some(super::EMPTY_KEY.to_owned());
+            values.push((path.to_owned(), String::new(), empty));
         }
         for item in key.enum_keys() {
             let name = item.map_err(|error| error.to_string())?;
@@ -934,8 +1047,11 @@ mod registry {
     pub fn delete_key(path: &str) -> Result<(), String> {
         let (hive, subkey) = split_key(path)?;
         let root = RegKey::predef(hive.handle());
-        root.delete_subkey_all(subkey)
-            .map_err(|error| error.to_string())
+        match root.delete_subkey_all(subkey) {
+            // Two paths can lead to one key, which is gone after the first.
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -1173,6 +1289,69 @@ mod tests {
 
         registry::delete_key(key).unwrap();
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_damaged_list_of_backups_is_never_written_over() {
+        let dir = std::env::temp_dir().join(format!("debloat-damaged-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let backups = DebloatBackups::open(&dir);
+        std::fs::write(backups.path(), "[{").unwrap();
+        let plan = build_plan(&[], 1).unwrap();
+        assert!(apply(&plan, &backups, 1).is_err());
+        assert!(backups.revert("anything").is_err());
+        assert_eq!(std::fs::read(backups.path()).unwrap(), b"[{");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_deleted_key_comes_back_with_everything_in_it() {
+        let dir = std::env::temp_dir().join(format!("debloat-key-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let backups = DebloatBackups::open(&dir);
+        let key = r"HKEY_CURRENT_USER\Software\WindowsAllInOneUtility\tests-key";
+        registry::write(key, "@", "string:default").unwrap();
+        registry::write(&format!(r"{key}\Sub"), "Number", "dword:3").unwrap();
+        registry::write(&format!(r"{key}\Empty"), "", EMPTY_KEY).unwrap();
+        let before = registry::snapshot_key(key).unwrap();
+        assert_eq!(before.len(), 3);
+        let mut item = catalog().remove(0);
+        item.id = "test-key".to_owned();
+        item.kind = ChangeKind::Registry;
+        let change = RegistryChange {
+            item_id: item.id.clone(),
+            key: key.to_owned(),
+            value_name: String::new(),
+            value: "deleteKey".to_owned(),
+        };
+        let plan = DebloatPlan {
+            plan_id: "test-key".to_owned(),
+            items: vec![item],
+            // The same key by two ways, as with HKCR and HKLM\Software\Classes.
+            changes: vec![change.clone(), change],
+            created_at_ms: 1,
+        };
+        let report = apply(&plan, &backups, 1).unwrap();
+        assert_eq!(report.failed_count, 0, "{:?}", report.receipts);
+        assert!(registry::snapshot_key(key).unwrap().is_empty());
+        assert!(backups.revert("test-key").unwrap());
+        assert_eq!(registry::snapshot_key(key).unwrap(), before);
+        registry::delete_key(key).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn backups_without_a_hive_find_theirs() {
+        let (item, change) = all_features()
+            .find_map(|feature| {
+                let change = feature.apply.iter().find(|c| c.value == "deleteKey")?;
+                Some((feature.id.clone(), change.key.clone()))
+            })
+            .expect("some tweaks delete a key");
+        let (_, rest) = change.split_once('\\').unwrap();
+        assert_eq!(with_hive(&item, rest), change);
+        assert_eq!(with_hive(&item, &change), change);
     }
 
     #[test]

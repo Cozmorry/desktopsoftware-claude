@@ -1,8 +1,10 @@
 import { ArchiveRestore, Search, ShieldCheck, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke } from '../../lib/bridge';
+import { messageOf } from '../../lib/errors';
 import { formatBytes } from '../../lib/format';
 import { formatRelative } from '../../lib/time';
+import { useUndoCount } from '../../lib/undo';
 import { notify } from '../../stores/notificationStore';
 import type { QuarantineEntry } from '../../types/maintenance';
 import { Button } from '../ui/Button';
@@ -34,9 +36,13 @@ export function QuarantinePage() {
   const load = useCallback(() => {
     invoke<QuarantineEntry[]>('quarantine_list')
       .then((list) => setEntries([...list].sort((a, b) => b.quarantinedAtMs - a.quarantinedAtMs)))
-      .catch(() => setEntries([]));
+      .catch((err) => {
+        notify('high', 'Could not read the quarantine', messageOf(err));
+        setEntries((current) => current ?? []);
+      });
   }, []);
-  useEffect(load, [load]);
+  const undone = useUndoCount((counts) => counts.quarantineRestore);
+  useEffect(load, [load, undone]);
 
   const shown = useMemo(
     () => (entries ?? []).filter((entry) => entry.originalPath.toLowerCase().includes(query.toLowerCase())),
@@ -51,7 +57,7 @@ export function QuarantinePage() {
       notify('low', 'Restored', entry.originalPath);
       setEntries((current) => current?.filter((item) => item.id !== entry.id) ?? null);
     } catch (err) {
-      notify('high', 'Could not restore', String(err));
+      notify('high', 'Could not restore', messageOf(err));
     } finally {
       setBusyId(null);
     }
@@ -65,7 +71,7 @@ export function QuarantinePage() {
       setEntries((current) => current?.filter((item) => item.id !== deleting.id) ?? null);
       notify('medium', 'Deleted permanently', nameOf(deleting.originalPath));
     } catch (err) {
-      notify('high', 'Could not delete', String(err));
+      notify('high', 'Could not delete', messageOf(err));
     } finally {
       setWorking(false);
       setDeleting(null);
@@ -79,7 +85,7 @@ export function QuarantinePage() {
       notify('medium', 'Quarantine emptied', `${removed} item(s) deleted permanently, ${formatBytes(totalBytes)} reclaimed.`);
       setEntries([]);
     } catch (err) {
-      notify('high', 'Could not empty quarantine', String(err));
+      notify('high', 'Could not empty quarantine', messageOf(err));
     } finally {
       setWorking(false);
       setConfirmPurge(false);

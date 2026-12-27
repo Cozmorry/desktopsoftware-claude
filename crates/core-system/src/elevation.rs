@@ -99,10 +99,12 @@ mod windows_impl {
         if result as isize > 32 {
             Ok(())
         } else {
-            Err(format!(
-                "elevation was refused or failed (ShellExecuteW -> {})",
-                result as isize
-            ))
+            // 5: the question of Windows was answered with No.
+            Err(match result as isize {
+                5 => "Windows didn't get your permission, so the app keeps its ordinary rights."
+                    .to_owned(),
+                code => format!("The app couldn't be started as administrator (error {code})."),
+            })
         }
     }
 }

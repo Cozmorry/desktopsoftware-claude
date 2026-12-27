@@ -8,20 +8,35 @@ import { comboFromEvent, prettyHotkey } from './keys';
  * Records a new shortcut: press "Record", then the combination. While it
  * listens, the current shortcut is paused in the shell (so pressing it is
  * recorded, not acted on). Esc cancels. The shell validates and registers
- * the result; its reason is shown if it refuses (taken by another app, owned
+ * the result; `error` is its reason if it refuses (taken by another app, owned
  * by Windows, no modifier).
  */
-export function ShortcutRecorder({ hotkey, onSave }: { hotkey: string; onSave: (hotkey: string) => Promise<string | null> }) {
+export function ShortcutRecorder({
+  hotkey,
+  error,
+  onRecord,
+  onSave,
+}: {
+  hotkey: string;
+  error: string | null;
+  /** Recording starts: an older error no longer matters. */
+  onRecord: () => void;
+  onSave: (hotkey: string) => Promise<void>;
+}) {
   const [recording, setRecording] = useState(false);
   const [held, setHeld] = useState('');
-  const [error, setError] = useState<string | null>(null);
   // A ref, so a new callback each render doesn't restart the listener mid-recording.
   const save = useRef(onSave);
   save.current = onSave;
+  /** Pausing, saving and resuming the shortcut in the shell, one after the other. */
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
     if (!recording) return;
-    void invoke('overlay_capture', { active: true }).catch(() => {});
+    const then = (step: () => Promise<unknown>) => {
+      queue.current = queue.current.then(step).catch(() => {});
+    };
+    then(() => invoke('overlay_capture', { active: true }));
     const onKeyDown = (event: KeyboardEvent) => {
       event.preventDefault();
       event.stopPropagation();
@@ -34,7 +49,8 @@ export function ShortcutRecorder({ hotkey, onSave }: { hotkey: string; onSave: (
       const combo = comboFromEvent(event);
       if (!combo) return;
       setRecording(false);
-      void save.current(combo).then(setError);
+      // Before the shortcut is resumed below, or the shell would register the old one again.
+      then(() => save.current(combo));
     };
     const onKeyUp = (event: KeyboardEvent) => {
       event.preventDefault();
@@ -47,7 +63,7 @@ export function ShortcutRecorder({ hotkey, onSave }: { hotkey: string; onSave: (
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp, true);
       setHeld('');
-      void invoke('overlay_capture', { active: false }).catch(() => {});
+      then(() => invoke('overlay_capture', { active: false }));
     };
   }, [recording]);
 
@@ -74,7 +90,7 @@ export function ShortcutRecorder({ hotkey, onSave }: { hotkey: string; onSave: (
           <button
             type="button"
             onClick={() => {
-              setError(null);
+              onRecord();
               setRecording(true);
             }}
             className="rounded-[10px] bg-accent px-3 py-2 text-[12.5px] font-semibold text-[var(--on-accent)]"

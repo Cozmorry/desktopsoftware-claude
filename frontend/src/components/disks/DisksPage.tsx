@@ -1,6 +1,7 @@
 import { Clock, HardDrive, RefreshCw, ShieldAlert, Thermometer, Waves } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '../../lib/bridge';
+import { messageOf } from '../../lib/errors';
 import { formatBytes } from '../../lib/format';
 import { RingGauge } from '../ui/RingGauge';
 import type { DiskHealth, DiskInfo } from '../../types/metrics';
@@ -188,7 +189,7 @@ export function DisksPage() {
     setError(null);
     invoke<DiskInfo[]>('list_disks')
       .then(setDisks)
-      .catch((err) => setError(String(err)));
+      .catch((err) => setError(messageOf(err)));
   }, []);
 
   useEffect(load, [load]);

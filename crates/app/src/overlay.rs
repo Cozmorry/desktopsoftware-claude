@@ -180,11 +180,11 @@ pub struct OverlayStore {
 impl OverlayStore {
     pub fn load(data_dir: &std::path::Path) -> Self {
         let path = data_dir.join("overlay.json");
-        let current = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<OverlaySettings>(&text).ok())
-            .filter(|settings| settings.validate().is_ok())
-            .unwrap_or_default();
+        let current: OverlaySettings = crate::store::read_settings(&path);
+        let current = match current.validate() {
+            Ok(()) => current,
+            Err(_) => OverlaySettings::default(),
+        };
         Self {
             path,
             current: Mutex::new(current),
@@ -203,8 +203,7 @@ impl OverlayStore {
 
     fn set(&self, settings: OverlaySettings) -> Result<(), String> {
         settings.validate()?;
-        let text = serde_json::to_string_pretty(&settings).map_err(|error| error.to_string())?;
-        std::fs::write(&self.path, text).map_err(|error| error.to_string())?;
+        crate::store::write(&self.path, &settings).map_err(|error| error.to_string())?;
         *self.current.lock().unwrap() = settings;
         Ok(())
     }

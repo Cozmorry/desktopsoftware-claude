@@ -178,8 +178,9 @@ mod imp {
         }
     }
 
-    /// Reads a variable-size QueryServiceConfig2W block.
-    fn config2(service: &Handle, level: u32) -> Option<Vec<u8>> {
+    /// Reads a variable-size QueryServiceConfig2W block. Its texts are pointers
+    /// into this very buffer, so it must not be copied before they are read.
+    fn config2(service: &Handle, level: u32) -> Option<Vec<u64>> {
         let mut needed = 0u32;
         // SAFETY: a zero-size probe to learn the buffer size.
         unsafe { QueryServiceConfig2W(service.0, level, std::ptr::null_mut(), 0, &mut needed) };
@@ -198,11 +199,7 @@ mod imp {
                 &mut needed,
             )
         };
-        (ok != 0).then(|| {
-            // SAFETY: reinterpreting the initialised u64 buffer as bytes.
-            unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), buffer.len() * 8) }
-                .to_vec()
-        })
+        (ok != 0).then_some(buffer)
     }
 
     fn start_type(service: &Handle) -> StartType {

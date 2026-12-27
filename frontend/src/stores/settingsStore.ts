@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { invoke } from '../lib/bridge';
+import { messageOf } from '../lib/errors';
 import type { AppSettings } from '../types/models';
+import { notify } from './notificationStore';
 
 interface SettingsState {
   settings: AppSettings | null;
@@ -22,3 +24,12 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     set({ settings });
   },
 }));
+
+/** Saves a setting that applies at once (a switch, a button), and says so when that fails. */
+export async function saveSettings(patch: Partial<AppSettings>): Promise<void> {
+  try {
+    await useSettingsStore.getState().update(patch);
+  } catch (error) {
+    notify('high', 'Could not save the setting', messageOf(error));
+  }
+}

@@ -1,6 +1,8 @@
 import { Activity, Keyboard, PanelLeftOpen } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { invoke } from '../../lib/bridge';
+import { messageOf } from '../../lib/errors';
+import { notify } from '../../stores/notificationStore';
 import { useMetricsStore } from '../../stores/metricsStore';
 import { OverlayControls } from '../../overlay/OverlayControls';
 import { OverlayPreview } from '../../overlay/OverlayPreview';
@@ -14,7 +16,7 @@ import { Switch } from '../ui/Switch';
 
 /** Overlay settings inside the app: the same controls as the Alt+W panel. */
 export function OverlayPage() {
-  const { settings, update } = useOverlaySettings();
+  const { settings, update, error } = useOverlaySettings();
   const snapshot = useMetricsStore((s) => s.latest);
   const [hotkeys, setHotkeys] = useState<string[]>([]);
   const [elevated, setElevated] = useState(true);
@@ -42,6 +44,11 @@ export function OverlayPage() {
           <AdminBanner what="Windows only lets administrators count a game’s frames, so FPS shows N/A." rest="Everything else in the overlay works without them." />
         </div>
       )}
+      {error && (
+        <p className="callout callout-bad text-[12.5px] text-text xl:col-span-12" role="alert">
+          {error}
+        </p>
+      )}
       <GlassCard className="xl:col-span-12">
         <div className="flex flex-wrap items-center gap-4">
           <span className="grid h-11 w-11 place-items-center rounded-[14px] text-accent" style={{ background: 'rgb(var(--accent-rgb) / 0.14)' }}>
@@ -54,7 +61,7 @@ export function OverlayPage() {
               <kbd className="rounded border border-[var(--border)] px-1 font-mono text-[11px]">{prettyHotkey(settings.hotkey)}</kbd> anywhere for its controls.
             </p>
           </div>
-          <Button variant="secondary" icon={PanelLeftOpen} onClick={() => void invoke('overlay_panel_toggle')}>
+          <Button variant="secondary" icon={PanelLeftOpen} onClick={() => void invoke('overlay_panel_toggle').catch((err) => notify('high', 'Could not open the overlay controls', messageOf(err)))}>
             Open controls
           </Button>
           <Switch label="Show the overlay" checked={settings.enabled} onChange={() => void update({ enabled: !settings.enabled })} />

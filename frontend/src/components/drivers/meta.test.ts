@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { packTiles } from './meta';
+import type { ScanItem, ScanReport } from '../../types/drivers';
+import { packTiles, scannedItems } from './meta';
 
 describe('packTiles', () => {
   it('fills every row of 12 columns', () => {
@@ -18,5 +19,15 @@ describe('packTiles', () => {
   it('gives a lone category and big ones the whole row', () => {
     expect(packTiles([1])).toEqual([12]);
     expect(packTiles([26, 1])).toEqual([12, 12]);
+  });
+});
+
+describe('scannedItems', () => {
+  const items = [{ status: 'upToDate' }, { status: 'missing' }] as ScanItem[];
+  const statuses = (online: boolean) => scannedItems({ items, online } as ScanReport).map((item) => item.status);
+
+  it('calls no driver up to date when Windows Update was not reached', () => {
+    expect(statuses(true)).toEqual(['upToDate', 'missing']);
+    expect(statuses(false)).toEqual(['unchecked', 'missing']);
   });
 });

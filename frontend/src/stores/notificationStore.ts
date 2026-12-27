@@ -33,13 +33,26 @@ interface NotificationState {
   history: Notice[];
   /** Ids currently shown as toasts. */
   toasts: number[];
-  notify: (notice: { tier: NoticeTier; title: string; message?: string }) => void;
+  notify: (notice: { tier: NoticeTier; title: string; message?: string; undo?: JobUndo }) => void;
   jobProgress: (progress: JobProgress) => void;
   jobDone: (done: JobDone) => void;
   dismissToast: (id: number) => void;
   markAllRead: () => void;
   markUndone: (id: number) => void;
+  /** Part of an undo failed: keeps what is left, for another try. */
+  keepUndo: (id: number, undo: JobUndo) => void;
   clear: () => void;
+}
+
+/**
+ * The shell remembers only the startup entry removed last, and only while the
+ * app runs. After that the notice stays, without its Undo.
+ */
+function withoutStartupUndo(notice: Notice): Notice {
+  if (notice.undo?.kind !== 'startupRestore') return notice;
+  const rest = { ...notice };
+  delete rest.undo;
+  return rest;
 }
 
 let nextId = Date.now();
@@ -61,21 +74,30 @@ export const useNotifications = create<NotificationState>()(
       const add = (notice: Omit<Notice, 'id' | 'atMs' | 'read'>, dismissAfter: number | null): number => {
         const id = nextId++;
         set((state) => ({
-          history: [{ ...notice, id, atMs: Date.now(), read: false }, ...state.history].slice(0, HISTORY_LIMIT),
+          history: [
+            { ...notice, id, atMs: Date.now(), read: false },
+            ...(notice.undo?.kind === 'startupRestore' ? state.history.map(withoutStartupUndo) : state.history),
+          ].slice(0, HISTORY_LIMIT),
           toasts: [...state.toasts.slice(-3), id],
         }));
         if (dismissAfter !== null) scheduleDismiss(id, dismissAfter);
         return id;
       };
 
+      // Finished notices stay as they are: a later job can have the same id.
+      const runningNotice = (jobId: string) => get().history.find((notice) => notice.running && notice.jobId === jobId);
+
       return {
         history: [],
         toasts: [],
-        notify: ({ tier, title, message }) => {
-          add({ tone: TIER_TONE[tier], title, ...(message ? { message } : {}) }, TOAST_MS);
+        notify: ({ tier, title, message, undo }) => {
+          add(
+            { tone: TIER_TONE[tier], title, ...(message ? { message } : {}), ...(undo ? { undo } : {}) },
+            undo ? TOAST_WITH_UNDO_MS : TOAST_MS,
+          );
         },
         jobProgress: (progress) => {
-          const existing = get().history.find((notice) => notice.jobId === progress.id);
+          const existing = runningNotice(progress.id);
           if (!existing) {
             add(
               { tone: 'accent', title: progress.title, message: progress.message, jobId: progress.id, running: true, percent: progress.percent },
@@ -90,7 +112,7 @@ export const useNotifications = create<NotificationState>()(
           }));
         },
         jobDone: (done) => {
-          const existing = get().history.find((notice) => notice.jobId === done.id);
+          const existing = runningNotice(done.id);
           const finished = {
             tone: (done.ok ? 'good' : 'bad') as Tone,
             title: done.title,
@@ -123,6 +145,8 @@ export const useNotifications = create<NotificationState>()(
           set((state) => ({
             history: state.history.map((notice) => (notice.id === id ? { ...notice, undone: true } : notice)),
           })),
+        keepUndo: (id, undo) =>
+          set((state) => ({ history: state.history.map((notice) => (notice.id === id ? { ...notice, undo } : notice)) })),
         clear: () => set((state) => ({ history: state.history.filter((notice) => notice.running) })),
       };
     },
@@ -130,7 +154,7 @@ export const useNotifications = create<NotificationState>()(
       name: 'aio-notifications',
       storage: createJSONStorage(() => localStorage),
       // Only finished history survives a restart; toasts and running jobs don't.
-      partialize: (state) => ({ history: state.history.filter((notice) => !notice.running) }),
+      partialize: (state) => ({ history: state.history.filter((notice) => !notice.running).map(withoutStartupUndo) }),
     },
   ),
 );
@@ -141,6 +165,6 @@ export function useUnreadCount(): number {
 }
 
 /** Convenience helper usable outside React components. */
-export function notify(tier: NoticeTier, title: string, message?: string) {
-  useNotifications.getState().notify({ tier, title, ...(message ? { message } : {}) });
+export function notify(tier: NoticeTier, title: string, message?: string, undo?: JobUndo) {
+  useNotifications.getState().notify({ tier, title, ...(message ? { message } : {}), ...(undo ? { undo } : {}) });
 }

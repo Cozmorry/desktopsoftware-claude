@@ -80,4 +80,26 @@ describe('ContextMenu', () => {
     fireEvent.click(screen.getByText('Rename'));
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  it('gives the focus back when it closes, and keeps it when the page renders again', () => {
+    const page = (open: boolean, onClose: () => void) => (
+      <>
+        <button type="button">Row</button>
+        <ContextMenu position={open ? { x: 10, y: 10 } : null} entries={entries()} onClose={onClose} label="File" />
+      </>
+    );
+    const { rerender } = render(page(false, vi.fn()));
+    const row = screen.getByRole('button', { name: 'Row' });
+    row.focus();
+    rerender(page(true, vi.fn()));
+    const menu = screen.getByRole('menu', { name: 'File' });
+    expect(menu).toHaveFocus();
+    const onClose = vi.fn();
+    rerender(page(true, onClose));
+    expect(menu).toHaveFocus();
+    fireEvent(window, new Event('resize'));
+    expect(onClose).toHaveBeenCalledOnce();
+    rerender(page(false, onClose));
+    expect(row).toHaveFocus();
+  });
 });

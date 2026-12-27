@@ -1,7 +1,10 @@
 import { ClipboardCopy, ExternalLink, FolderOpen, FolderSearch, Info, MoreHorizontal, PenLine, SquareTerminal, Trash2, Type } from 'lucide-react';
 import { useCallback, useRef, useState } from 'react';
 import { invoke } from '../../lib/bridge';
+import { messageOf } from '../../lib/errors';
+import type { FileChange } from '../../lib/fileChange';
 import { formatBytes } from '../../lib/format';
+import { openPath } from '../../lib/links';
 import { notify } from '../../stores/notificationStore';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -36,8 +39,9 @@ async function copy(text: string, what: string) {
  * file list. Returns `open(target, position)` and the element to render
  * (menu + rename and delete dialogs). Deletion always confirms and goes to
  * the Recycle Bin; "Show more options" opens the real Explorer menu.
+ * `onChanged` says what was renamed or removed.
  */
-export function useFileMenu({ onScanFolder, onChanged }: { onScanFolder?: (path: string) => void; onChanged?: () => void } = {}) {
+export function useFileMenu({ onScanFolder, onChanged }: { onScanFolder?: (path: string) => void; onChanged?: (change: FileChange) => void } = {}) {
   const [target, setTarget] = useState<FileTarget | null>(null);
   const [position, setPosition] = useState<MenuPosition | null>(null);
   const [renaming, setRenaming] = useState<FileTarget | null>(null);
@@ -54,12 +58,12 @@ export function useFileMenu({ onScanFolder, onChanged }: { onScanFolder?: (path:
   const close = useCallback(() => setPosition(null), []);
 
   const run = (command: string, args: Record<string, unknown>, failure: string) => {
-    invoke(command, args).catch((err) => notify('high', failure, String(err)));
+    invoke(command, args).catch((err) => notify('high', failure, messageOf(err)));
   };
 
   const entries: MenuEntry[] = target
     ? [
-        { id: 'open', label: 'Open', icon: ExternalLink, shortcut: 'Enter', onSelect: () => run('file_open', { path: target.path }, 'Could not open') },
+        { id: 'open', label: 'Open', icon: ExternalLink, shortcut: 'Enter', onSelect: () => openPath(target.path) },
         {
           id: 'reveal',
           label: target.isDir ? 'Open in File Explorer' : 'Show in File Explorer',
@@ -106,7 +110,6 @@ export function useFileMenu({ onScanFolder, onChanged }: { onScanFolder?: (path:
           id: 'more',
           label: 'Show more options',
           icon: MoreHorizontal,
-          shortcut: 'Shift+F10',
           onSelect: () => {
             const at = position ?? { x: 0, y: 0 };
             run('shell_context_menu', { path: target.path, x: at.x, y: at.y }, 'Could not open the Windows menu');
@@ -120,12 +123,12 @@ export function useFileMenu({ onScanFolder, onChanged }: { onScanFolder?: (path:
     setBusy(true);
     setRenameError(null);
     try {
-      await invoke<string>('file_rename', { path: renaming.path, newName });
+      const newPath = await invoke<string>('file_rename', { path: renaming.path, newName });
       notify('low', 'Renamed', `${renaming.name} → ${newName.trim()}`);
       setRenaming(null);
-      onChanged?.();
+      onChanged?.({ kind: 'renamed', path: renaming.path, newPath, newName: newPath.split('\\').pop() ?? newName.trim() });
     } catch (err) {
-      setRenameError(String(err).replace(/^.*?: /, ''));
+      setRenameError(messageOf(err));
     } finally {
       setBusy(false);
     }
@@ -138,9 +141,9 @@ export function useFileMenu({ onScanFolder, onChanged }: { onScanFolder?: (path:
       await invoke('delete_to_bin', { path: deleting.path });
       notify('medium', 'Moved to the Recycle Bin', deleting.path);
       setDeleting(null);
-      onChanged?.();
+      onChanged?.({ kind: 'removed', path: deleting.path, sizeBytes: deleting.sizeBytes ?? 0 });
     } catch (err) {
-      notify('high', 'Could not move to the Recycle Bin', String(err));
+      notify('high', 'Could not move to the Recycle Bin', messageOf(err));
       setDeleting(null);
     } finally {
       setBusy(false);
@@ -215,12 +218,12 @@ export function useFileMenu({ onScanFolder, onChanged }: { onScanFolder?: (path:
     </>
   );
 
-  /** Keyboard shortcuts for a focused file row (Del, F2, Enter, Alt+Enter). */
+  /** The shortcuts the menu names, for a focused file row. */
   const onRowKeyDown = (file: FileTarget, event: React.KeyboardEvent<HTMLElement>) => {
     if (event.key === 'Delete' && !/^[a-z]:\\?$/i.test(file.path)) {
       event.preventDefault();
       setDeleting(file);
-    } else if (event.key === 'F2') {
+    } else if (event.key === 'F2' && !/^[a-z]:\\?$/i.test(file.path)) {
       event.preventDefault();
       setRenaming(file);
       setNewName(file.name);
@@ -228,6 +231,12 @@ export function useFileMenu({ onScanFolder, onChanged }: { onScanFolder?: (path:
     } else if (event.key === 'Enter' && event.altKey) {
       event.preventDefault();
       run('file_properties', { path: file.path }, 'Could not open Properties');
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      openPath(file.path);
+    } else if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'c') {
+      event.preventDefault();
+      void copy(file.path, 'Path');
     } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
       event.preventDefault();
       const rect = event.currentTarget.getBoundingClientRect();

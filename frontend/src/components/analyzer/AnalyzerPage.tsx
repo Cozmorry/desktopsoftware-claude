@@ -1,9 +1,14 @@
 import { ArrowUp, ChevronRight, File as FileIcon, Folder, FolderSearch, LayoutList, Map as MapIcon, RefreshCw, Square } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '../../lib/bridge';
+import { messageOf, wasCancelled } from '../../lib/errors';
 import { cn } from '../../lib/cn';
 import { onBackendEvent } from '../../lib/events';
+import { applyToEntries, applyToFiles, mergeListing } from '../../lib/fileChange';
+import type { FileChange } from '../../lib/fileChange';
+import { runFileScan, stopFileScan } from '../../lib/fileScan';
 import { formatBytes } from '../../lib/format';
+import { openPath } from '../../lib/links';
 import { formatRelative } from '../../lib/time';
 import { useInsights } from '../../stores/insightsStore';
 import { CATEGORY_COLOR, CATEGORY_LABEL, SCAN_PROGRESS_EVENT } from '../../types/files';
@@ -67,11 +72,16 @@ export function AnalyzerPage() {
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [scanning, setScanning] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
+  /** The folder that is being opened, while its contents load. */
+  const [opening, setOpening] = useState<string | null>(null);
   const [progress, setProgress] = useState<ScanProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<View>('list');
   const [selected, setSelected] = useState<string | null>(null);
+  /** Results of an older scan are ignored. */
   const scanId = useRef(0);
+  /** What was renamed or removed since the scan; the shell's copy of it is older. */
+  const changed = useRef<FileChange[]>([]);
 
   useEffect(() => {
     invoke<KnownFolder[]>('known_folders').then(setFolders).catch(() => setFolders([]));
@@ -91,8 +101,18 @@ export function AnalyzerPage() {
     };
   }, []);
 
+  // Leaving the page stops the scan: nobody waits for it any more.
+  useEffect(
+    () => () => {
+      scanId.current += 1;
+      stopFileScan();
+    },
+    [],
+  );
+
   const scan = useCallback(async (path: string) => {
     const id = ++scanId.current;
+    changed.current = [];
     setRoot(path);
     setCurrent(path);
     setListings(new Map());
@@ -100,6 +120,8 @@ export function AnalyzerPage() {
     setAnalysis(null);
     setSelected(null);
     setError(null);
+    setOpening(null);
+    setAnalyzing(false);
     setScanning(true);
     setProgress(null);
     try {
@@ -109,18 +131,18 @@ export function AnalyzerPage() {
       // The full scan reports the real error.
     }
     try {
-      const scanned = await invoke<ScanResult>('scan_directory', { path });
+      const scanned = await runFileScan<ScanResult>('scan_directory', { path });
       if (id !== scanId.current) return;
       setResult(scanned);
-      setListings((map) => new Map(map).set(path, scanned.entries));
+      setListings((map) => new Map(map).set(path, changed.current.reduce(applyToEntries, scanned.entries)));
       setScanning(false);
       setAnalyzing(true);
       // Second pass for types and largest files; mostly served from the OS
       // file cache the first pass just warmed.
-      const analyzed = await invoke<Analysis>('analyze_folder', { path, skipSystem: isDriveRoot(path) });
-      if (id === scanId.current) setAnalysis(analyzed);
+      const analyzed = await runFileScan<Analysis>('analyze_folder', { path, skipSystem: isDriveRoot(path) });
+      if (id === scanId.current) setAnalysis({ ...analyzed, largest: changed.current.reduce(applyToFiles, analyzed.largest) });
     } catch (err) {
-      if (id === scanId.current) setError(String(err).replace(/^.*?: /, ''));
+      if (id === scanId.current && !wasCancelled(err)) setError(messageOf(err));
     } finally {
       if (id === scanId.current) {
         setScanning(false);
@@ -138,48 +160,58 @@ export function AnalyzerPage() {
 
   const drill = useCallback(
     async (path: string) => {
+      const id = scanId.current;
       setSelected(null);
       setCurrent(path);
+      setError(null);
       if (listings.has(path)) return;
+      setOpening(path);
       try {
         const cached = await invoke<ScanEntry[] | null>('scan_children', { path });
-        if (cached) {
-          setListings((map) => new Map(map).set(path, cached));
-          return;
-        }
-        const scanned = await invoke<ScanResult>('scan_directory', { path });
-        setListings((map) => new Map(map).set(path, scanned.entries));
+        // The shell's copy is from the last scan; a new one already has the changes.
+        const entries = cached ? changed.current.reduce(applyToEntries, cached) : (await invoke<ScanResult>('scan_directory', { path })).entries;
+        if (id !== scanId.current) return;
+        setListings((map) => new Map(map).set(path, entries));
       } catch (err) {
-        setError(String(err).replace(/^.*?: /, ''));
+        if (id === scanId.current && !wasCancelled(err)) setError(messageOf(err));
+      } finally {
+        setOpening((folder) => (folder === path ? null : folder));
       }
     },
     [listings],
   );
 
-  const cancel = () => void invoke('scan_cancel');
+  /** Shows a rename or removal at once, then checks the open folder again. */
+  const applyChange = (change: FileChange) => {
+    const id = scanId.current;
+    changed.current.push(change);
+    setSelected(null);
+    setListings((map) => new Map([...map].map(([folder, entries]) => [folder, applyToEntries(entries, change)])));
+    setAnalysis((known) => known && { ...known, largest: applyToFiles(known.largest, change) });
+    invoke<ScanEntry[]>('scan_shallow', { path: current })
+      .then((listed) => {
+        if (id !== scanId.current) return;
+        setListings((map) => (map.has(current) ? new Map(map).set(current, mergeListing(map.get(current) ?? [], listed)) : map));
+      })
+      // The list already shows the change; the next scan finds the rest.
+      .catch(() => {});
+  };
+
+  const listed = listings.has(current);
   const entries = useMemo(() => listings.get(current) ?? [], [listings, current]);
+  const busy = scanning || analyzing;
   const currentTotal = entries.reduce((sum, entry) => sum + entry.sizeBytes, 0);
   const trail = root ? crumbs(root, current) : [];
   const parent = trail.length > 1 ? trail[trail.length - 2] : undefined;
 
   const menu = useFileMenu({
     onScanFolder: (path) => void scan(path),
-    onChanged: () => {
-      // Re-list the folder that changed; the cached tree is now stale there.
-      setListings((map) => {
-        const next = new Map(map);
-        next.delete(current);
-        return next;
-      });
-      void invoke<ScanResult>('scan_directory', { path: current }).then((scanned) =>
-        setListings((map) => new Map(map).set(current, scanned.entries)),
-      );
-    },
+    onChanged: applyChange,
   });
 
   const activate = (entry: ScanEntry) => {
     if (entry.isDir) void drill(entry.path);
-    else void invoke('file_open', { path: entry.path }).catch(() => {});
+    else openPath(entry.path);
   };
 
   const treemapItems: TreemapItem[] = useMemo(
@@ -200,6 +232,12 @@ export function AnalyzerPage() {
     ...(disks ?? []).map((disk) => ({ value: disk.mount, label: disk.mount.replace(/\\$/, '') })),
     ...folders.slice(0, 4).map((folder) => ({ value: folder.path, label: folder.label })),
   ];
+
+  const scanButton = (
+    <Button size="sm" variant="primary" icon={FolderSearch} onClick={() => void scan(root)}>
+      Scan
+    </Button>
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -222,13 +260,13 @@ export function AnalyzerPage() {
                 { value: 'map', label: 'Treemap', icon: MapIcon },
               ]}
             />
-            {scanning || analyzing ? (
-              <Button size="sm" variant="ghost" icon={Square} onClick={cancel}>
+            {busy ? (
+              <Button size="sm" variant="ghost" icon={Square} onClick={stopFileScan}>
                 Stop
               </Button>
             ) : (
-              <Button size="sm" variant="secondary" icon={RefreshCw} onClick={() => root && void scan(root)} disabled={!root}>
-                Rescan
+              <Button size="sm" variant="secondary" icon={RefreshCw} onClick={() => void scan(root)} disabled={!root}>
+                {result ? 'Scan again' : 'Scan'}
               </Button>
             )}
           </div>
@@ -251,7 +289,7 @@ export function AnalyzerPage() {
             ))}
           </nav>
         </div>
-        {(scanning || analyzing) && (
+        {busy && (
           <div className="flex flex-col gap-1.5" aria-live="polite">
             <ProgressBar value={null} tone="accent" label="Scanning" />
             <p className="tabular text-[11.5px] text-muted">
@@ -259,6 +297,11 @@ export function AnalyzerPage() {
               {formatBytes(progress?.bytes ?? 0)}
             </p>
           </div>
+        )}
+        {root && !busy && !result && !error && (
+          <p className="callout text-[12.5px] text-muted" role="status">
+            The scan was stopped, so folder sizes are missing. Press Scan to measure them.
+          </p>
         )}
         {error && (
           <p className="callout callout-bad text-[12.5px]" role="alert">
@@ -277,14 +320,19 @@ export function AnalyzerPage() {
             <p className="text-[11px] text-faint">Right-click for actions · double-click to open</p>
           </div>
           {entries.length === 0 ? (
-            scanning ? (
+            root && !listed && (scanning || opening === current) ? (
               <div className="flex flex-col gap-2 p-5">
                 {Array.from({ length: 8 }, (_, i) => (
                   <Skeleton key={i} className="h-8 w-full" />
                 ))}
               </div>
             ) : (
-              <EmptyState icon={FolderSearch} title={root ? 'This folder is empty' : 'Pick a drive or folder'} description="Sizes include everything inside each folder." />
+              <EmptyState
+                icon={FolderSearch}
+                title={!root ? 'Pick a drive or folder' : listed ? 'This folder is empty' : 'Not scanned yet'}
+                description="Sizes include everything inside each folder."
+                action={root && !listed && !busy ? scanButton : undefined}
+              />
             )
           ) : view === 'map' ? (
             <div className="h-[520px] p-3">
@@ -298,6 +346,10 @@ export function AnalyzerPage() {
                 onContextMenu={(item, at) => {
                   const entry = entries.find((candidate) => candidate.path === item.key);
                   if (entry) menu.open({ path: entry.path, name: entry.name, isDir: entry.isDir, sizeBytes: entry.sizeBytes }, at);
+                }}
+                onItemKeyDown={(item, event) => {
+                  const entry = entries.find((candidate) => candidate.path === item.key);
+                  if (entry) menu.onRowKeyDown({ path: entry.path, name: entry.name, isDir: entry.isDir, sizeBytes: entry.sizeBytes }, event);
                 }}
               />
             </div>
@@ -358,7 +410,7 @@ export function AnalyzerPage() {
           )}
         </GlassCard>
 
-        <GlassCard span={4} rows={3} eyebrow="Breakdown" title={result ? formatBytes(result.totalSize) : 'Size'} subtitle={result ? `${result.totalFiles.toLocaleString()} files · ${result.totalFolders.toLocaleString()} folders · ${(result.elapsedMs / 1000).toFixed(1)} s` : 'Scanning…'}>
+        <GlassCard span={4} rows={3} eyebrow="Breakdown" title={result ? formatBytes(result.totalSize) : 'Size'} subtitle={result ? `${result.totalFiles.toLocaleString()} files · ${result.totalFolders.toLocaleString()} folders · ${(result.elapsedMs / 1000).toFixed(1)} s` : scanning ? 'Scanning…' : 'Not scanned yet'}>
           {analysis ? (
             <>
               <div className="flex h-3 w-full overflow-hidden rounded-full" role="img" aria-label="File types by size">
@@ -378,15 +430,18 @@ export function AnalyzerPage() {
               </ul>
               {isDriveRoot(root) && <p className="mt-auto pt-2 text-[11px] text-faint">Windows, Program Files and ProgramData are left out of the breakdown.</p>}
             </>
-          ) : (
+          ) : busy ? (
             <div className="flex flex-col gap-2">
               <Skeleton className="h-3 w-full" />
               <Skeleton className="h-24 w-full" />
             </div>
+          ) : (
+            <EmptyState icon={FolderSearch} title="No breakdown yet" description="A full scan sorts the files by type." action={root ? scanButton : undefined} />
           )}
         </GlassCard>
 
-        <GlassCard span={4} rows={3} eyebrow="Largest files" title={analysis ? `Top ${Math.min(8, analysis.largest.length)}` : 'Finding big files…'}>
+        <GlassCard span={4} rows={3} eyebrow="Largest files" title={analysis ? `Top ${Math.min(8, analysis.largest.length)}` : busy ? 'Finding big files…' : 'Not searched yet'}>
+          {!analysis && !busy && <p className="text-[12.5px] text-muted">A full scan also lists the biggest files.</p>}
           <ul className="-mx-2 flex flex-col">
             {analysis?.largest.slice(0, 8).map((file) => {
               const target = { path: file.path, name: file.name, isDir: false, sizeBytes: file.sizeBytes };
@@ -395,7 +450,7 @@ export function AnalyzerPage() {
                   <button
                     type="button"
                     title={file.path}
-                    onDoubleClick={() => void invoke('file_open', { path: file.path }).catch(() => {})}
+                    onDoubleClick={() => openPath(file.path)}
                     onContextMenu={(event) => {
                       event.preventDefault();
                       menu.open(target, { x: event.clientX, y: event.clientY });
@@ -410,7 +465,7 @@ export function AnalyzerPage() {
                 </li>
               );
             })}
-            {!analysis && <Skeleton className="mx-2 h-40" />}
+            {!analysis && busy && <Skeleton className="mx-2 h-40" />}
           </ul>
         </GlassCard>
       </BentoGrid>

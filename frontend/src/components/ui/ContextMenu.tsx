@@ -18,6 +18,7 @@ function MenuList({
   label,
   autoFocus,
   isSubmenu,
+  onTakeFocus,
 }: {
   entries: MenuEntry[];
   position: MenuPosition;
@@ -26,6 +27,8 @@ function MenuList({
   label: string;
   autoFocus: boolean;
   isSubmenu: boolean;
+  /** Called right before the list takes the focus. */
+  onTakeFocus?: () => void;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(() => (autoFocus ? nextEnabledIndex(entries, -1, 1) : -1));
@@ -45,8 +48,11 @@ function MenuList({
     if (y + rect.height > window.innerHeight - MARGIN) y = Math.max(MARGIN, window.innerHeight - rect.height - MARGIN);
     list.style.left = `${Math.max(MARGIN, x)}px`;
     list.style.top = `${Math.max(MARGIN, y)}px`;
-    if (autoFocus) list.focus();
-  }, [position, autoFocus, isSubmenu]);
+    if (autoFocus) {
+      onTakeFocus?.();
+      list.focus();
+    }
+  }, [position, autoFocus, isSubmenu, onTakeFocus]);
 
   useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
 
@@ -255,29 +261,38 @@ export function ContextMenu({ position, entries, onClose, label = 'Context menu'
   const rootRef = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef<HTMLElement | null>(null);
 
+  // The caller's function can be a new one on every render; the open menu must
+  // not notice.
+  const closeRef = useRef(onClose);
   useEffect(() => {
-    if (!position) return;
-    restoreFocus.current = document.activeElement as HTMLElement | null;
-    const onPointer = (event: PointerEvent) => {
-      if (rootRef.current?.contains(event.target as Node)) return;
-      onClose();
+    closeRef.current = onClose;
+  });
+  const open = position !== null;
+
+  const rememberFocus = useCallback(() => {
+    const focused = document.activeElement as HTMLElement | null;
+    // The menu can move while it is open; what had the focus before it still counts.
+    if (!rootRef.current?.contains(focused)) restoreFocus.current = focused;
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = () => closeRef.current();
+    const closeOutside = (event: Event) => {
+      if (!rootRef.current?.contains(event.target as Node)) close();
     };
-    const onScroll = (event: Event) => {
-      if (rootRef.current?.contains(event.target as Node)) return;
-      onClose();
-    };
-    window.addEventListener('pointerdown', onPointer, true);
-    window.addEventListener('scroll', onScroll, true);
-    window.addEventListener('resize', onClose);
-    window.addEventListener('blur', onClose);
+    window.addEventListener('pointerdown', closeOutside, true);
+    window.addEventListener('scroll', closeOutside, true);
+    window.addEventListener('resize', close);
+    window.addEventListener('blur', close);
     return () => {
-      window.removeEventListener('pointerdown', onPointer, true);
-      window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('resize', onClose);
-      window.removeEventListener('blur', onClose);
-      restoreFocus.current?.focus?.();
+      window.removeEventListener('pointerdown', closeOutside, true);
+      window.removeEventListener('scroll', closeOutside, true);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('blur', close);
+      restoreFocus.current?.focus?.({ preventScroll: true });
     };
-  }, [position, onClose]);
+  }, [open]);
 
   return (
     <Portal>
@@ -291,6 +306,7 @@ export function ContextMenu({ position, entries, onClose, label = 'Context menu'
               label={label}
               autoFocus
               isSubmenu={false}
+              onTakeFocus={rememberFocus}
               onClose={onClose}
               onCloseAll={onClose}
             />

@@ -2,13 +2,15 @@ import { ArrowRight, Gauge, HardDrive, MemoryStick, RefreshCw, Rocket, Sparkles,
 import { useEffect } from 'react';
 import type { ComponentType } from 'react';
 import { invoke } from '../../lib/bridge';
+import { messageOf } from '../../lib/errors';
 import { formatBytes, formatMb, formatRate } from '../../lib/format';
+import { formatSpan } from '../../lib/time';
 import { GRADE_LABEL, GRADE_TONE } from '../../lib/health';
 import { useHealth } from '../../lib/useHealth';
 import { JUNK_TARGETS, totalJunk, useInsights } from '../../stores/insightsStore';
-import { useMetricsStore } from '../../stores/metricsStore';
+import { useMetricsInterval, useMetricsStore } from '../../stores/metricsStore';
 import { notify } from '../../stores/notificationStore';
-import { useSettingsStore } from '../../stores/settingsStore';
+import { saveSettings, useSettingsStore } from '../../stores/settingsStore';
 import { useUiStore } from '../../stores/uiStore';
 import { CLEAN_TARGETS } from '../../types/maintenance';
 import { metricValue } from '../../types/metrics';
@@ -143,6 +145,7 @@ function HealthHero() {
 function CpuTile() {
   const latest = useMetricsStore((s) => s.latest);
   const history = useMetricsStore((s) => s.cpuHistory);
+  const interval = useMetricsInterval();
   return (
     <GlassCard span={3} rows={3} eyebrow="Processor" title={latest?.cpu.name ?? 'CPU'} actions={<OpenLink view="performance" label="Open performance" />}>
       {latest ? (
@@ -157,7 +160,7 @@ function CpuTile() {
             </div>
           </div>
           <div className="mt-auto pt-3">
-            <Sparkline values={history.slice(-60)} max={100} height={48} label="CPU usage, last minute" />
+            <Sparkline values={history.slice(-60)} max={100} height={48} label={`CPU usage, last ${formatSpan(60 * interval)}`} />
           </div>
         </>
       ) : (
@@ -251,6 +254,7 @@ function NetworkTile() {
   const rx = useMetricsStore((s) => s.rxHistory);
   const tx = useMetricsStore((s) => s.txHistory);
   const unit = useSettingsStore((s) => s.settings?.networkUnit ?? 'bytes');
+  const span = formatSpan(90 * useMetricsInterval());
   const recentRx = rx.slice(-90);
   const recentTx = tx.slice(-90);
   const max = Math.max(1024, ...recentRx, ...recentTx);
@@ -270,9 +274,9 @@ function NetworkTile() {
       }
     >
       <div className="relative mt-auto">
-        <Sparkline values={recentRx} max={max} height={64} label="Download speed, last 90 seconds" />
+        <Sparkline values={recentRx} max={max} height={64} label={`Download speed, last ${span}`} />
         <div className="absolute inset-0 opacity-60">
-          <Sparkline values={recentTx} max={max} height={64} color="var(--muted)" label="Upload speed, last 90 seconds" />
+          <Sparkline values={recentTx} max={max} height={64} color="var(--muted)" label={`Upload speed, last ${span}`} />
         </div>
       </div>
     </GlassCard>
@@ -368,7 +372,6 @@ function QuickTogglesTile() {
   const visualMode = useInsights((s) => s.visualMode);
   const setVisualMode = useInsights((s) => s.setVisualMode);
   const settings = useSettingsStore((s) => s.settings);
-  const update = useSettingsStore((s) => s.update);
   const active = plans?.find((plan) => plan.active);
 
   const setPlan = async (guid: string) => {
@@ -377,7 +380,7 @@ function QuickTogglesTile() {
       await invoke('power_plan_set', { guid });
       notify('medium', 'Power plan activated', `${plan?.name ?? 'Plan'} is now kept active.`);
     } catch (err) {
-      notify('high', 'Could not change the power plan', String(err));
+      notify('high', 'Could not change the power plan', messageOf(err));
     }
     await refreshPower();
   };
@@ -387,7 +390,7 @@ function QuickTogglesTile() {
       const state = await invoke<{ mode: number }>('visual_effects_mode', { mode });
       setVisualMode(state.mode);
     } catch (err) {
-      notify('high', 'Could not change visual effects', String(err));
+      notify('high', 'Could not change visual effects', messageOf(err));
     }
   };
 
@@ -428,13 +431,13 @@ function QuickTogglesTile() {
         </div>
         <div className="flex items-center justify-between gap-3 py-2.5">
           <div>
-            <p className="text-[13px] font-medium text-text">Launch with Windows</p>
+            <p className="text-[13px] font-medium text-text">Start with Windows</p>
             <p className="text-[11.5px] text-muted">Open the utility when you sign in</p>
           </div>
           <Switch
-            label="Launch with Windows"
+            label="Start with Windows"
             checked={settings?.startWithWindows ?? false}
-            onChange={() => void update({ startWithWindows: !(settings?.startWithWindows ?? false) })}
+            onChange={() => void saveSettings({ startWithWindows: !(settings?.startWithWindows ?? false) })}
           />
         </div>
       </div>

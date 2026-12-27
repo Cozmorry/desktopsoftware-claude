@@ -1,18 +1,15 @@
 import { Pin, PinOff, Plus, RotateCcw, Trash2, Zap } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '../../lib/bridge';
+import { messageOf } from '../../lib/errors';
 import { cachedInvoke, invalidate } from '../../lib/cache';
 import { cn } from '../../lib/cn';
+import { useInsights } from '../../stores/insightsStore';
+import type { PowerPlan } from '../../stores/insightsStore';
 import { notify } from '../../stores/notificationStore';
 import { Button, IconButton } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { GlassCard } from '../ui/GlassCard';
-
-interface PowerPlan {
-  guid: string;
-  name: string;
-  active: boolean;
-}
 
 interface RemovedPlan {
   guid: string;
@@ -35,8 +32,11 @@ export function PowerPage() {
 
   const load = useCallback(() => {
     cachedInvoke<PowerPlan[]>('power_plans_list', undefined, 10_000)
-      .then(setPlans)
-      .catch((err) => setError(String(err)));
+      .then((list) => {
+        setPlans(list);
+        useInsights.getState().setPowerPlans(list);
+      })
+      .catch((err) => setError(messageOf(err)));
     invoke<string | null>('power_plan_pinned')
       .then(setPinned)
       .catch(() => {});
@@ -72,8 +72,8 @@ export function PowerPage() {
       notify('low', ...success);
       refresh();
     } catch (err) {
-      setError(String(err));
-      notify('high', failure, String(err));
+      setError(messageOf(err));
+      notify('high', failure, messageOf(err));
     } finally {
       setBusy(null);
     }

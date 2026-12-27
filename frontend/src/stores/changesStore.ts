@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import { messageOf } from '../lib/errors';
+import { notify } from './notificationStore';
 
 export type ChangeKind = 'modified' | 'added' | 'deleted';
 
@@ -18,28 +20,31 @@ export interface StagedChange {
 
 interface ChangesState {
   changes: StagedChange[];
+  /** The review panel is open. It starts folded to a button: open, it covers the settings that are being tried. */
+  reviewOpen: boolean;
+  setReviewOpen: (open: boolean) => void;
   stage: (change: Omit<StagedChange, 'id'> & { id?: string }) => void;
-  /** The staged value for a section + label, if any. */
-  stagedValue: (section: string, label: string) => string | undefined;
   discard: (id: string) => void;
   discardSection: (section: string) => void;
   discardAll: () => void;
-  save: (id: string) => Promise<void>;
+  /**
+   * Applies changes one after the other. One that fails stays staged and is
+   * named in a notification; the others are still applied.
+   */
+  save: (...ids: string[]) => Promise<void>;
   saveSection: (section: string) => Promise<void>;
   saveAll: () => Promise<void>;
 }
 
 export const useChanges = create<ChangesState>((set, get) => ({
   changes: [],
+  reviewOpen: false,
+  setReviewOpen: (reviewOpen) => set({ reviewOpen }),
   stage: (change) => {
     const id = change.id ?? `${change.section}:${change.label}`;
     set((state) => ({
       changes: [...state.changes.filter((item) => item.id !== id), { ...change, id }],
     }));
-  },
-  stagedValue: (section, label) => {
-    const change = get().changes.find((item) => item.section === section && item.label === label);
-    return change?.after;
   },
   discard: (id) => {
     get()
@@ -57,20 +62,28 @@ export const useChanges = create<ChangesState>((set, get) => ({
     for (const change of get().changes) change.discard?.();
     set({ changes: [] });
   },
-  save: async (id) => {
-    const change = get().changes.find((item) => item.id === id);
-    if (!change) return;
-    await change.apply();
-    set((state) => ({ changes: state.changes.filter((item) => item.id !== id) }));
-  },
-  saveSection: async (section) => {
-    for (const change of get().changes.filter((item) => item.section === section)) {
-      await get().save(change.id);
+  save: async (...ids) => {
+    const failed: string[] = [];
+    for (const id of ids) {
+      const change = get().changes.find((item) => item.id === id);
+      if (!change) continue;
+      try {
+        await change.apply();
+        // The same setting may have been staged again meanwhile: that one stays.
+        set((state) => ({ changes: state.changes.filter((item) => item !== change) }));
+      } catch (error) {
+        failed.push(`${change.label}: ${messageOf(error)}`);
+      }
+    }
+    if (failed.length > 0) {
+      notify('high', failed.length === 1 ? 'A change was not saved' : `${failed.length} changes were not saved`, failed.join(' · '));
     }
   },
-  saveAll: async () => {
-    for (const change of [...get().changes]) {
-      await get().save(change.id);
-    }
-  },
+  saveSection: (section) =>
+    get().save(
+      ...get()
+        .changes.filter((item) => item.section === section)
+        .map((item) => item.id),
+    ),
+  saveAll: () => get().save(...get().changes.map((item) => item.id)),
 }));

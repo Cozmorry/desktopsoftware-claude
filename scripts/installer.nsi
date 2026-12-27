@@ -254,6 +254,20 @@ FunctionEnd
 
 ; -- Uninstall ---------------------------------------------------------------
 
+; To the Recycle Bin, never away for good. $1 is the folder.
+!macro RECYCLE FOLDER
+  StrCpy $1 "${FOLDER}"
+  ${If} ${FileExists} "$1\*.*"
+    ; The path ends with two zeros: the buffer is filled with them.
+    System::Call '*(&w1024 "$1")p.r2'
+    ; FO_DELETE; undo, no question, no window, but a warning before anything is lost.
+    System::Call '*(p 0, i 3, p r2, p 0, &i2 0x4454, i 0, p 0, p 0)p.r3'
+    System::Call 'shell32::SHFileOperationW(p r3)i.r4'
+    System::Free $3
+    System::Free $2
+  ${EndIf}
+!macroend
+
 Function un.onInit
   !insertmacro CLOSE_RUNNING_APP
 FunctionEnd
@@ -316,14 +330,15 @@ Section "Uninstall"
   ; User data (settings, quarantine, audit log, logs) stays unless asked:
   ; quarantined files may still be needed.
   ${IfNot} ${Silent}
-    MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also delete your settings, audit log, logs, quarantined files, and the notes and clipboard list of the widgets?$\r$\n$\r$\nChoose No to keep them for a future install." IDNO keep_data
-      RMDir /r "$APPDATA\${APP_ID}"
-      RMDir /r "$LOCALAPPDATA\${APP_ID}"
+    MessageBox MB_YESNO|MB_ICONQUESTION "Keep your settings for the next time you install the app?$\r$\n$\r$\nYes: your settings, the layout of the widgets, notes, clipboard list and quarantined files stay as they are.$\r$\n$\r$\nNo: they are moved to the Recycle Bin." IDYES keep_data
+      !insertmacro RECYCLE "$APPDATA\${APP_ID}"
+      ; Only what the browser part keeps for itself.
+      !insertmacro RECYCLE "$LOCALAPPDATA\${APP_ID}"
       ; The original Smooth keeps its data in the same folder.
       ${IfNot} ${FileExists} "$LOCALAPPDATA\Programs\Smooth\smooth.exe"
-        RMDir /r "$LOCALAPPDATA\Smooth"
+        !insertmacro RECYCLE "$LOCALAPPDATA\Smooth"
       ${EndIf}
-      RMDir /r "$LOCALAPPDATA\rafatahmed210907\WindowsAllInOneUtility"
+      !insertmacro RECYCLE "$LOCALAPPDATA\rafatahmed210907\WindowsAllInOneUtility"
     keep_data:
   ${EndIf}
 SectionEnd

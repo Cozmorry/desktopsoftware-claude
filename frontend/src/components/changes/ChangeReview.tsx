@@ -1,27 +1,33 @@
-import { Check, ChevronDown, ChevronUp, GitCompareArrows, Trash2, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, GitCompareArrows, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useChanges, type ChangeKind } from '../../stores/changesStore';
+import { Button, IconButton } from '../ui/Button';
+import { Badge } from '../ui/Display';
+import type { Tone } from '../ui/tone';
 
-const KIND_STYLE: Record<ChangeKind, { label: string; color: string; background: string }> = {
-  modified: { label: 'modified', color: '#60a5fa', background: 'rgb(96 165 250 / 0.14)' },
-  added: { label: 'added', color: 'var(--good)', background: 'rgb(74 222 128 / 0.14)' },
-  deleted: { label: 'deleted', color: 'var(--bad)', background: 'rgb(251 113 133 / 0.14)' },
+const KIND: Record<ChangeKind, { label: string; tone: Tone }> = {
+  modified: { label: 'Changed', tone: 'accent' },
+  added: { label: 'Added', tone: 'good' },
+  deleted: { label: 'Removed', tone: 'bad' },
 };
 
+const countOf = (count: number) => `${count} change${count === 1 ? '' : 's'}`;
+
 /**
- * Floating review panel for staged changes (settings toggles and anything else
- * that stages instead of applying immediately): per-change accept/discard,
- * per-section save, and save-all / discard-all.
+ * Floating review panel for staged changes (the look of the app and anything
+ * else that stages instead of applying immediately): save or discard one
+ * change, a section, or everything.
  */
 export function ChangeReview() {
   const changes = useChanges((s) => s.changes);
+  const open = useChanges((s) => s.reviewOpen);
+  const setOpen = useChanges((s) => s.setReviewOpen);
   const save = useChanges((s) => s.save);
   const discard = useChanges((s) => s.discard);
   const saveSection = useChanges((s) => s.saveSection);
   const discardSection = useChanges((s) => s.discardSection);
   const saveAll = useChanges((s) => s.saveAll);
   const discardAll = useChanges((s) => s.discardAll);
-  const [open, setOpen] = useState(true);
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set());
 
   const sections = useMemo(() => {
@@ -41,11 +47,11 @@ export function ChangeReview() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="panel glass glow-sm fixed bottom-4 right-4 z-[65] flex items-center gap-2 px-3 py-2 text-[12px] text-text"
-        aria-label="Open change review"
+        className="glass-raised fixed bottom-4 right-4 z-[65] flex items-center gap-2 px-3 py-2 text-[12px] text-text"
+        aria-label={`Review ${countOf(changes.length)} not saved yet`}
       >
-        <GitCompareArrows size={13} className="text-accent" />
-        {changes.length} pending change{changes.length === 1 ? '' : 's'}
+        <GitCompareArrows size={13} className="text-accent" aria-hidden />
+        {countOf(changes.length)} not saved
       </button>
     );
   }
@@ -60,79 +66,38 @@ export function ChangeReview() {
   };
 
   return (
-    <aside
-      aria-label="Pending changes"
-      className="panel glass animate-rise-in fixed bottom-4 right-4 z-[65] flex max-h-[70vh] w-96 flex-col overflow-hidden"
-    >
-      <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-2.5">
-        <div className="flex items-center gap-2">
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[rgb(var(--accent-rgb)/0.12)] text-accent">
-            <GitCompareArrows size={14} aria-hidden />
-          </span>
-          <div>
-            <p className="text-[13px] font-medium">Change review</p>
-            <p className="text-[10.5px] text-faint">Workspace / Pending modifications</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <span
-            className="rounded-full border px-2 py-0.5 text-[10px]"
-            style={{ color: 'var(--warn)', borderColor: 'var(--warn)' }}
-          >
-            {changes.length} pending
-          </span>
-          <button
-            type="button"
-            aria-label="Minimize change review"
-            className="text-faint transition-colors hover:text-text"
-            onClick={() => setOpen(false)}
-          >
-            <ChevronDown size={13} />
-          </button>
-        </div>
+    <aside aria-label="Changes not saved yet" className="glass-raised animate-rise-in fixed bottom-4 right-4 z-[65] flex max-h-[70vh] w-96 flex-col overflow-hidden">
+      <header className="flex items-center gap-2.5 border-b border-border px-4 py-2.5">
+        <span className="grid h-7 w-7 place-items-center rounded-[10px] text-accent" style={{ background: 'rgb(var(--accent-rgb) / 0.12)' }}>
+          <GitCompareArrows size={14} aria-hidden />
+        </span>
+        <p className="flex-1 text-[13px] font-semibold text-text">Review your changes</p>
+        <Badge tone="warn">{countOf(changes.length)} not saved</Badge>
+        <IconButton icon={ChevronDown} label="Fold the change review" size={14} className="h-7 w-7" onClick={() => setOpen(false)} />
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
-        <div className="flex items-center justify-between px-1">
-          <p className="text-[13px] font-medium">Review your changes</p>
-          <span className="rounded border border-border px-1.5 text-[10px] text-muted">
-            {sections.length} sections
-          </span>
-        </div>
-
         {sections.map(([section, items]) => {
           const collapsed = collapsedSections.has(section);
           return (
-            <section
-              key={section}
-              className="rounded-xl border border-border bg-[rgb(255_255_255_/_0.015)]"
-              aria-label={section}
-            >
+            <section key={section} className="rounded-[var(--r-sm)] border border-border" style={{ background: 'var(--surface-sunken)' }} aria-label={section}>
               <header className="flex items-center gap-2 px-3 py-2">
-                <span className="h-5 w-5 shrink-0 rounded-md border border-border bg-surface-2" aria-hidden />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[12.5px] font-medium">{section}</p>
-                </div>
-                <span
-                  className="rounded-full border px-2 py-0.5 text-[10px]"
-                  style={{ color: 'var(--warn)', borderColor: 'var(--warn)' }}
-                >
-                  {items.length} changes
-                </span>
-                <button
-                  type="button"
-                  aria-label={collapsed ? `Expand ${section}` : `Collapse ${section}`}
-                  className="text-faint transition-colors hover:text-text"
+                <p className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-text">{section}</p>
+                <span className="text-[11px] text-muted">{countOf(items.length)}</span>
+                <IconButton
+                  icon={collapsed ? ChevronDown : ChevronUp}
+                  label={collapsed ? `Expand ${section}` : `Collapse ${section}`}
+                  size={13}
+                  className="h-6 w-6"
+                  aria-expanded={!collapsed}
                   onClick={() => toggleSection(section)}
-                >
-                  {collapsed ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
-                </button>
+                />
               </header>
 
               {!collapsed && (
-                <div className="flex flex-col gap-1 border-t border-border/50 px-3 py-2">
+                <div className="flex flex-col gap-1 border-t border-border px-3 py-2">
                   {items.map((change) => {
-                    const kind = KIND_STYLE[change.kind];
+                    const kind = KIND[change.kind];
                     const detail =
                       change.before !== undefined && change.after !== undefined
                         ? `${change.before} → ${change.after}`
@@ -140,56 +105,28 @@ export function ChangeReview() {
                     return (
                       <div key={change.id} className="flex items-center gap-2 py-1">
                         <div className="min-w-0 flex-1">
-                          <p className="flex items-center gap-1.5 text-[12px]">
+                          <p className="flex items-center gap-1.5 text-[12px] text-text">
                             <span className="truncate">{change.label}</span>
-                            <span
-                              className="rounded px-1 text-[8.5px] uppercase"
-                              style={{ color: kind.color, background: kind.background }}
-                            >
-                              {kind.label}
-                            </span>
+                            <Badge tone={kind.tone}>{kind.label}</Badge>
                           </p>
-                          {detail && <p className="truncate text-[10.5px] text-faint">{detail}</p>}
+                          {detail && <p className="truncate text-[11px] text-muted">{detail}</p>}
                         </div>
-                        <button
-                          type="button"
-                          aria-label={`Accept ${change.label}`}
-                          className="flex h-6 w-6 items-center justify-center rounded-full text-[#04120a] transition-transform hover:scale-105"
-                          style={{ background: 'var(--good)' }}
-                          onClick={() => void save(change.id)}
-                        >
-                          <Check size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Discard ${change.label}`}
-                          className="flex h-6 w-6 items-center justify-center rounded-full text-white transition-transform hover:scale-105"
-                          style={{ background: 'var(--bad)' }}
-                          onClick={() => discard(change.id)}
-                        >
-                          <X size={12} />
-                        </button>
+                        <IconButton icon={Check} label={`Save ${change.label}`} size={14} className="h-7 w-7 text-good" onClick={() => void save(change.id)} />
+                        <IconButton icon={X} label={`Discard ${change.label}`} size={14} className="h-7 w-7 text-bad" onClick={() => discard(change.id)} />
                       </div>
                     );
                   })}
-                  <div className="mt-1 flex items-center justify-between">
-                    <button
-                      type="button"
-                      className="flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-[#04120a]"
-                      style={{ background: 'var(--good)' }}
-                      onClick={() => void saveSection(section)}
-                    >
-                      <Check size={11} /> Save changes
-                    </button>
-                    <button
-                      type="button"
-                      className="text-[11px]"
-                      style={{ color: 'var(--bad)' }}
-                      onClick={() => discardSection(section)}
-                    >
-                      Discard section
-                    </button>
-                  </div>
+                  {/* With one section, "Save all" below already does this. */}
+                  {sections.length > 1 && (
+                    <div className="mt-1 flex items-center justify-between">
+                      <Button size="sm" variant="secondary" icon={Check} onClick={() => void saveSection(section)}>
+                        Save section
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => discardSection(section)}>
+                        Discard section
+                      </Button>
+                    </div>
+                  )}
                 </div>
               )}
             </section>
@@ -197,23 +134,13 @@ export function ChangeReview() {
         })}
       </div>
 
-      <footer className="flex items-center justify-between gap-2 border-t border-border px-3 py-2">
-        <button
-          type="button"
-          className="glow-sm flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-[12px] font-medium text-[#04120a]"
-          style={{ background: 'var(--good)' }}
-          onClick={() => void saveAll()}
-        >
-          <Check size={12} /> Save all
-        </button>
-        <button
-          type="button"
-          className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border py-1.5 text-[12px]"
-          style={{ borderColor: 'var(--bad)', color: 'var(--bad)' }}
-          onClick={discardAll}
-        >
-          <Trash2 size={12} /> Discard all
-        </button>
+      <footer className="flex items-center justify-end gap-2 border-t border-border px-3 py-2.5">
+        <Button size="sm" variant="ghost" onClick={discardAll}>
+          Discard all
+        </Button>
+        <Button size="sm" variant="primary" icon={Check} onClick={() => void saveAll()}>
+          Save all
+        </Button>
       </footer>
     </aside>
   );

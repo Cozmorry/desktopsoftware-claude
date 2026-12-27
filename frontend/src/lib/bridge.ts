@@ -105,8 +105,11 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
     case 'find_duplicates':
       return mockDuplicates(String(args?.path ?? 'C:\\Users\\you')) as T;
     case 'delete_many_to_bin':
-    case 'file_rename':
       return [] as T;
+    case 'file_rename': {
+      const path = String(args?.path ?? '');
+      return `${path.slice(0, path.lastIndexOf('\\') + 1)}${String(args?.newName ?? '')}` as T;
+    }
     case 'file_open':
     case 'file_properties':
     case 'open_terminal_here':
@@ -183,8 +186,11 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
       return false as T;
     case 'quarantine_restore':
       return { id: args?.id, originalPath: '', sizeBytes: 0, quarantinedAtMs: 1 } as T;
+    case 'quarantine_restore_many':
+      return { restored: args?.ids ?? [], failed: [] } as T;
     case 'startup_set':
     case 'startup_delete':
+    case 'startup_restore':
     case 'startup_reveal':
     case 'quarantine_purge':
     case 'power_plan_set':
@@ -212,7 +218,9 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
     case 'visual_effects_get':
       return mockVisualEffects(3) as T;
     case 'visual_effects_mode':
-      return mockVisualEffects(Number((args as { mode?: number })?.mode ?? 0)) as T;
+      return { ...mockVisualEffects(Number((args as { mode?: number })?.mode ?? 0)), restorable: true } as T;
+    case 'visual_effects_restore':
+      return mockVisualEffects(3) as T;
     case 'visual_effect_set':
       return mockVisualEffects(3) as T;
     case 'startup_add':

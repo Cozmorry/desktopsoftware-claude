@@ -99,8 +99,12 @@ impl AuditService {
     }
 
     /// Newest entries first.
-    pub fn recent(&self, limit: usize) -> Vec<AuditEntry> {
-        self.log.read_recent(limit.min(1000))
+    /// The newest entries whose operation starts with `prefix`.
+    pub fn recent_of(&self, prefix: &str, limit: usize) -> Vec<AuditEntry> {
+        let mut entries = self.log.read_recent(usize::MAX);
+        entries.retain(|entry| entry.operation.starts_with(prefix));
+        entries.truncate(limit.min(1000));
+        entries
     }
 }
 
