@@ -40,6 +40,8 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
   pane.rs, sheets.rs, config.rs, views/settings.rs, lang).
 - The islands start in another order, with the button for the desktop in the corner,
   where it stays when more are added (config.rs, views/settings.rs).
+- Tray icons come to the bar by themselves; those the user takes off stay off
+  (config.rs, app.rs, views/settings.rs, lang).
 - When the islands do not fit, everything can get a little smaller instead of some
   of them being left out (core/layout.rs, config.rs, overlay.rs, app.rs,
   views/settings.rs, lang).
@@ -51,4 +53,5 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
   entry instead of removing it (install.rs, main.rs, acts.rs, util.rs).
 - --session: a short-lived copy sleeps, restarts or shuts down where the running one
   may not, because a program with administrator rights started it (util.rs, main.rs).
+- Saving a file waits for a moment when something else holds it (store.rs).
 - The name of the program in Windows (build.rs).

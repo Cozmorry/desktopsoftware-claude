@@ -86,6 +86,8 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
   alone, and nothing is loaded into other programs.
 - Put as much on the bar as you like: when it is full, the app offers to make
   everything a little smaller so that all of it fits.
+- New tray icons show up on the bar by themselves, and one you switch off stays
+  off.
 - They come back after a restart if they were on.
 - Every setting is in the app, with a search, and shows on the desktop right
   away. In 16 languages. Try them beside your taskbar first; it comes back when
@@ -143,7 +145,7 @@ or [GitHub Releases](https://github.com/rafatahmed210907/desktopsoftware-claude/
 | Remove it | Settings > Apps > Installed apps | Delete the folder |
 
 Requirements: Windows 10 or 11 (64-bit) with the WebView2 runtime, which is
-part of Windows 11 and current Windows 10. The installer is about 5 MB.
+part of Windows 11 and current Windows 10. The installer is about 6 MB.
 
 To check a download, compare its hash with `SHA256SUMS` on the release page:
 

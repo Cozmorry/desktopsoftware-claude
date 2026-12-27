@@ -94,7 +94,21 @@ pub fn write(path: &Path, value: &impl Serialize) -> Result<(), Error> {
     // Or a power cut could leave the new name with nothing behind it.
     file.sync_all()?;
     drop(file);
-    std::fs::rename(&temp, path)
+    replace(&temp, path)
+}
+
+/// A virus scanner or an index holds new files for a moment, and Windows
+/// doesn't replace them then.
+fn replace(from: &Path, to: &Path) -> Result<(), Error> {
+    for wait in [10, 40, 150, 400] {
+        match std::fs::rename(from, to) {
+            Err(error) if error.kind() == ErrorKind::PermissionDenied => {
+                std::thread::sleep(Duration::from_millis(wait));
+            }
+            result => return result,
+        }
+    }
+    std::fs::rename(from, to)
 }
 
 #[cfg(test)]

@@ -2012,6 +2012,12 @@ impl App {
                 drop(icons);
                 self.st.tray = v;
                 self.dirty |= topic::TRAY;
+                let now: Vec<String> = self.st.tray.iter().filter(|t| t.available()).map(|t| t.pin_key.clone()).collect();
+                if self.st.cfg.bar.clone().tray_seen(&now) {
+                    self.set(|c| {
+                        c.bar.tray_seen(&now);
+                    });
+                }
             }
             tray::Event::Balloon { hwnd, title, body } => {
                 let exe = self.st.tray.iter().find(|i| i.hwnd == hwnd).and_then(|i| util::process_path(tray::owner_pid(i))).unwrap_or_default();

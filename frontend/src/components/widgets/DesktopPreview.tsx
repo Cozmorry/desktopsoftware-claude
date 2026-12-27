@@ -29,7 +29,9 @@ function pixelSize(rendering: Rendering, options: WidgetOptions, order: string[]
 /** The islands as they are shown on this screen. */
 function useOrder(options: WidgetOptions): string[] {
   const tray = useWidgetsStore((s) => s.status?.trayIcons ?? 0);
-  return options.appsInMiddle ? balanced(options.islands, tray, window.screen.width / SIZE[options.size]) : options.islands;
+  // Without icons the tray takes no room.
+  const islands = options.islands.filter((id) => id !== 'tray' || tray > 0);
+  return options.appsInMiddle ? balanced(islands, tray, window.screen.width / SIZE[options.size]) : islands;
 }
 
 function Island({ id, options, rendering }: { id: string; options: WidgetOptions; rendering: Rendering }) {

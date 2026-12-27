@@ -18,7 +18,7 @@ const status: WidgetStatus = {
   transparency: query.get('transparency') !== '0',
   taskbarHidden: false,
   startWithWindows: false,
-  trayIcons: 4,
+  trayIcons: 0,
   options: { ...WIDGET_DEFAULTS },
   optionsError: null,
 };

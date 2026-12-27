@@ -237,6 +237,10 @@ pub struct Bar {
     pub start_pins: Option<Vec<String>>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
+    /// Utility: tray icons come to the bar by themselves.
+    pub tray_auto: bool,
+    /// Utility: except for these, which the user has taken off.
+    pub tray_off: Vec<String>,
 }
 
 impl Look {
@@ -261,7 +265,9 @@ impl Bar {
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
+            self.tray_off.push(key.to_owned());
         } else {
+            self.tray_off.retain(|k| !same_tray_icon(k, key));
             self.tray_pins.push(key.to_owned());
             if !self.order.contains(&Island::Tray) {
                 let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
@@ -271,7 +277,43 @@ impl Bar {
     }
 }
 
+/// The program behind a tray icon, without the number it gave the icon.
+fn tray_program(key: &str) -> &str {
+    if key.starts_with("guid:") {
+        return key;
+    }
+    key.rsplit_once(':').map_or(key, |k| k.0)
+}
+fn same_tray_icon(a: &str, b: &str) -> bool {
+    tray_program(a) == tray_program(b)
+}
+
 impl Bar {
+    /// Utility: how many tray icons there can be at once. The bar shows no more, whatever is pinned.
+    pub fn tray_room(&self) -> usize {
+        self.tray_pins.len().min(10)
+    }
+    /// Utility: these are in the tray now. New ones come to the bar, unless the user has taken them off, or the whole
+    /// island. `true` if anything has changed.
+    pub fn tray_seen(&mut self, now: &[String]) -> bool {
+        if !self.tray_auto || !self.order.contains(&Island::Tray) {
+            return false;
+        }
+        let mut changed = false;
+        for key in now {
+            // Some programs give their icon another number with every start. It is the same one if the old is gone.
+            let renamed = |k: &String| k == key || same_tray_icon(k, key) && !now.contains(k);
+            if self.tray_pins.contains(key) || self.tray_off.iter().any(renamed) {
+                continue;
+            }
+            match self.tray_pins.iter().position(renamed) {
+                Some(at) => self.tray_pins[at] = key.clone(),
+                None => self.tray_pins.push(key.clone()),
+            }
+            changed = true;
+        }
+        changed
+    }
     /// Utility: put an island on the bar. The button for the desktop keeps its corner, which is behind all others.
     pub fn put(&mut self, i: Island) {
         let at = self.order.len() - (i != Island::ShowDesktop && self.order.last() == Some(&Island::ShowDesktop)) as usize;
@@ -398,7 +440,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Pill, Apps, Cpu, Status, Ai, ShowDesktop],
+            order: vec![Disk, Memory, Pill, Apps, Cpu, Tray, Status, Ai, ShowDesktop],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -418,6 +460,8 @@ impl Default for Bar {
             icons: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
+            tray_auto: true,
+            tray_off: vec![],
         }
     }
 }
@@ -563,6 +607,30 @@ mod tests {
     }
 
     #[test]
+    fn tray_icons_come_by_themselves_until_they_are_taken_off() {
+        let keys = |k: &[&str]| k.iter().map(|k| k.to_string()).collect::<Vec<_>>();
+        let mut bar = Bar::default();
+        assert!(bar.tray_seen(&keys(&["app:chat:1", "guid:22"])));
+        assert_eq!(bar.tray_pins, ["app:chat:1", "guid:22"]);
+        assert!(!bar.tray_seen(&keys(&["app:chat:1", "guid:22"])), "nothing new");
+        // Taken off, they stay off, also with another number after the next start.
+        bar.toggle_tray_pin("app:chat:1");
+        assert!(!bar.tray_seen(&keys(&["app:chat:1", "guid:22"])) && !bar.tray_seen(&keys(&["app:chat:7"])));
+        assert_eq!(bar.tray_pins, ["guid:22"]);
+        // Switched on again, that is forgotten.
+        bar.toggle_tray_pin("app:chat:7");
+        assert!(bar.tray_off.is_empty());
+        // The place stays when the number changes, and nothing piles up.
+        assert!(bar.tray_seen(&keys(&["guid:33", "app:chat:9"])));
+        assert_eq!(bar.tray_pins, ["guid:22", "app:chat:9", "guid:33"]);
+        // Two icons of one program are two.
+        assert!(bar.tray_seen(&keys(&["app:chat:9", "app:chat:10"])));
+        assert_eq!(bar.tray_pins.len(), 4);
+        bar.tray_auto = false;
+        assert!(!bar.tray_seen(&keys(&["app:new:1"])));
+    }
+
+    #[test]
     fn a_new_island_leaves_the_desktop_button_in_its_corner() {
         let mut bar = Bar::default();
         bar.put(Island::Network);
@@ -607,6 +675,7 @@ mod tests {
     fn tray_pins_keep_their_order_and_their_place_on_the_bar() {
         let mut c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\"]");
         assert!(c.bar.tray_pins.is_empty() && !c.bar.order.contains(&Island::Tray));
+        assert!(!c.bar.tray_seen(&["app:chat:1".into()]), "not without a place for them");
         c.bar.toggle_tray_pin("app:chat:1");
         c.bar.toggle_tray_pin("guid:2222");
         assert_eq!(c.bar.tray_pins, ["app:chat:1", "guid:2222"]);

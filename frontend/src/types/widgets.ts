@@ -28,6 +28,8 @@ export interface WidgetOptions {
   appsInMiddle: boolean;
   /** Everything gets a little smaller when the bar is full, instead of leaving something out. */
   shrink: boolean;
+  /** Tray icons come to the bar by themselves. */
+  trayAuto: boolean;
   allScreens: boolean;
   floatingPanels: boolean;
   magnify: boolean;

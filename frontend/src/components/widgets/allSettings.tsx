@@ -117,6 +117,7 @@ export const SETTING_PAGES: SettingPage[] = [
           choose('barGlass', 'Glass behind the whole bar', [['maximised', 'Maximised'], ['always', 'Always'], ['never', 'Never']], { hint: 'Like the taskbar of Windows.', words: 'background blur' }),
           choose('startAt', 'Start opens', [['apps', 'Apps'], ['pill', 'Pill'], ['left', 'Left'], ['middle', 'Middle'], ['right', 'Right']], { words: 'start menu position' }),
           toggle('floatingPanels', 'Floating panels', { hint: 'Panels open above the bar, so nothing on it moves.' }),
+          toggle('trayAuto', 'Show new tray icons by themselves', { hint: 'Those you switch off in quick settings stay off.', words: 'background automatic pin notification area systray' }),
           toggle('shrink', 'Make room for all widgets', { hint: 'Everything gets a little smaller when the bar is full.', words: 'overlap fit space shrink' }),
           choose('hide', 'Hide by itself', [['never', 'Never'], ['covered', 'When covered'], ['always', 'Always']], { hint: 'Touch the edge of the screen to bring it back.', words: 'autohide' }),
           toggle('reserveSpace', 'Keep space for the bar', { hint: 'Maximised windows end where it begins.', when: (options) => options.hide === 'never', otherwise: 'Only for a bar that never hides.' }),

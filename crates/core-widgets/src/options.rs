@@ -137,6 +137,7 @@ const FIELDS: &[Field] = &[
     ),
     field("appsInMiddle", "bar", "apps_in_middle", Kind::Switch(true)),
     field("shrink", "bar", "shrink", Kind::Switch(false)),
+    field("trayAuto", "bar", "tray_auto", Kind::Switch(true)),
     field("allScreens", "bar", "all_screens", Kind::Switch(true)),
     field(
         "floatingPanels",
@@ -313,6 +314,7 @@ const DEFAULT_ISLANDS: &[&str] = &[
     "pill",
     "apps",
     "cpu",
+    "tray",
     "status",
     "ai",
     "show-desktop",
@@ -489,7 +491,21 @@ fn store(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     }
     let partial = path.with_extension("part");
     std::fs::write(&partial, bytes)?;
-    std::fs::rename(&partial, path)
+    replace(&partial, path)
+}
+
+/// A virus scanner or an index holds new files for a moment, and Windows
+/// doesn't replace them then.
+fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    for wait in [10, 40, 150, 400] {
+        match std::fs::rename(from, to) {
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+            }
+            result => return result,
+        }
+    }
+    std::fs::rename(from, to)
 }
 
 /// Whether a setting has the value it was given. Numbers count as equal
@@ -570,12 +586,14 @@ pub fn read(path: &Path) -> Result<Map<String, Json>, WidgetError> {
         .collect())
 }
 
-/// How many tray icons are pinned to the bar. They are chosen in the widgets.
+/// How many tray icons are pinned to the bar, as far as there is room for them.
+/// They are chosen in the widgets.
 pub fn tray_icons(path: &Path) -> usize {
     load(path)
         .ok()
         .and_then(|file| Some(file.get("bar")?.get("tray_pins")?.as_array()?.len()))
         .unwrap_or(0)
+        .min(10)
 }
 
 /// Changes the settings in `patch` and keeps the rest of the file. Nothing is

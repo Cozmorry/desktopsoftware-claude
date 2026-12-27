@@ -355,6 +355,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Make room for all of them"), tr("Everything gets a little smaller when the bar is full"), cfg.bar.shrink, |c| c.bar.shrink ^= true);
             l.note(tr("Drag islands along the bar to arrange them."));
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
+            l.toggle(tr("Show new tray icons by themselves"), tr("Those you switch off stay off"), cfg.bar.tray_auto, |c| c.bar.tray_auto ^= true);
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
                 let on = cfg.bar.order.contains(&i);
                 l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.put(i) })));

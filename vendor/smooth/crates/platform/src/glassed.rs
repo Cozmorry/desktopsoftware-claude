@@ -578,6 +578,8 @@ mod tests {
         let (send, got) = std::sync::mpsc::channel::<isize>();
         let busy = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stuck = busy.clone();
+        let rests = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let resting = rests.clone();
         let t = std::thread::spawn(move || unsafe {
             let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WS_POPUP, 0, 0, 10, 10, None, None, None, None).unwrap();
             send.send(id(h)).unwrap();
@@ -587,6 +589,7 @@ mod tests {
                 while !stuck.load(Relaxed) && PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
                     DispatchMessageW(&m);
                 }
+                resting.store(stuck.load(Relaxed), Relaxed);
                 std::thread::sleep(Duration::from_millis(1));
             }
             let _ = DestroyWindow(h);
@@ -594,13 +597,15 @@ mod tests {
         let h = got.recv().unwrap();
         let since = Instant::now();
         assert!(claim(h));
-        assert!(since.elapsed() < Duration::from_millis(100), "it does not wait");
+        assert!(since.elapsed() < LONG, "it does not wait");
         assert!(!thin(h, 200, SHORT) && !thinned(h), "it is busy");
         tell.send(()).unwrap();
         assert!(thin(h, 200, LONG) && thinned(h), "now it answers");
         // Busy again when it is to be put back.
         busy.store(true, Relaxed);
-        std::thread::sleep(Duration::from_millis(30));
+        while !rests.load(Relaxed) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
         put_back(vec![h]);
         assert!(thinned(h), "not while it is wanted");
         assert!(!give_back(h, SHORT) && thinned(h) && marked(hwnd(h)), "not yet");

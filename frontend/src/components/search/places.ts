@@ -70,6 +70,7 @@ const WIDGETS: Place[] = [
     ['Start opens', 'start menu position left middle right centre apps pill'],
     ['Hide by itself', 'autohide auto-hide taskbar'],
     ['Keep the apps in the middle', 'centre center align taskbar icons'],
+    ['Show new tray icons by themselves', 'automatic auto pin background systray notification area'],
     ['Make room for all widgets', 'overlap overlapping full fit shrink smaller space too many'],
     ['App icons', 'size bigger smaller'],
     ['Icons grow under the pointer', 'magnify zoom dock mac hover'],

@@ -139,6 +139,7 @@ function Controls({ options }: { options: WidgetOptions }) {
           />
           <SwitchRow options={options} name="appsInMiddle" title="Keep the apps in the middle" hint="Always in the middle of the screen. When one side is full, the widgets at its end move to the other side." />
           <SwitchRow options={options} name="shrink" title="Make room for all widgets" hint="Everything gets a little smaller when the bar is full. Otherwise some of it is left out." />
+          <SwitchRow options={options} name="trayAuto" title="Show new tray icons by themselves" hint="Apps in the background come to the bar on their own. Switch one off in quick settings and it stays off." />
           <IconSize value={options.iconSize} />
           <SwitchRow options={options} name="magnify" title="Icons grow under the pointer" />
           <SwitchRow options={options} name="floatingPanels" title="Floating panels" hint="Panels open above the bar, so nothing on it moves." />

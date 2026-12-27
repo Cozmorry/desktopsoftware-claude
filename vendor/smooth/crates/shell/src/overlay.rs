@@ -200,7 +200,7 @@ pub fn scale_of(st: &State, m: &Monitor) -> f32 {
     let scale = m.scale * st.cfg.general.size.factor();
     let bar = &st.cfg.bar;
     // Utility: a full bar takes everything down with it, or the panels would not match what they grow out of.
-    scale * if bar.shrink { smooth_core::layout::bar_fit(&bar.order, bar.tray_pins.len(), bar.apps_in_middle, m.w as f32 / scale) } else { 1.0 }
+    scale * if bar.shrink { smooth_core::layout::bar_fit(&bar.order, bar.tray_room(), bar.apps_in_middle, m.w as f32 / scale) } else { 1.0 }
 }
 
 impl Overlay {

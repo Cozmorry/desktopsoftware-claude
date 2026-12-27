@@ -58,10 +58,11 @@ jobs:
         working-directory: frontend
 
       - name: Build and test the widgets
-        working-directory: vendor/smooth
+        shell: pwsh
         run: |
-          cargo build --release --locked -p smooth-shell
-          cargo test --workspace --locked
+          cargo build --release --locked -p smooth-shell --manifest-path vendor/smooth/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/test-widgets.ps1
 
       - name: Verify Rust
         run: |

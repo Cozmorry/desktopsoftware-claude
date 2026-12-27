@@ -54,7 +54,17 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     // Or a power cut could leave the new name with nothing behind it.
     f.sync_all()?;
     drop(f);
-    std::fs::rename(&tmp, path)
+    replace(&tmp, path)
+}
+/// Utility: a virus scanner or an index holds new files for a moment, and Windows does not replace them then.
+fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    for wait in [10, 40, 150, 400] {
+        match std::fs::rename(from, to) {
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => std::thread::sleep(std::time::Duration::from_millis(wait)),
+            r => return r,
+        }
+    }
+    std::fs::rename(from, to)
 }
 
 /// A timer that outlives a restart of the program.

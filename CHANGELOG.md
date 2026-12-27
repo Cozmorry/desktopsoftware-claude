@@ -8,6 +8,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Tray icons come to the bar by themselves**: new apps in the background show up
+  next to the clock. One you switch off stays off. If you have taken the tray icons
+  off the bar, switch them on in Widgets > Bar.
 - **Make room for all widgets**: when a widget doesn't fit on the bar any more, the
   app asks whether to make everything a little smaller or to leave it off. A bar
   that is too full already can be made to fit with one click. It grows back when
@@ -26,7 +29,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
   settings and at the top of the widgets' own settings. It was far down on the
   overview.
 - New layout of the bar to start with: disk, memory, clock, apps, processor,
-  status and AI limits, with **Show desktop** in the corner of the screen. A
+  tray icons, status and AI limits, with **Show desktop** in the corner of the screen. A
   layout you have made stays as it is.
 - Glass behind other apps fits the app in front, dark or light, and no longer
   lightens dark ones. The window you use is a little clearer than the others, so

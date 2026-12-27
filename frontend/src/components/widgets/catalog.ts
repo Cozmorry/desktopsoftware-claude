@@ -51,7 +51,7 @@ export const ISLANDS: IslandInfo[] = [
   { id: 'github', label: 'GitHub activity', hint: 'Needs your user name, under All settings', icon: GitBranch },
   { id: 'screen-time', label: 'Screen time', hint: 'Time spent in apps today', icon: Smartphone },
   { id: 'wallpaper', label: 'Wallpaper', hint: 'Change it from the bar', icon: Image },
-  { id: 'tray', label: 'Tray icons', hint: 'Background apps you pin in quick settings', icon: Pin },
+  { id: 'tray', label: 'Tray icons', hint: 'Apps in the background. Switch single ones off in quick settings', icon: Pin },
   { id: 'show-desktop', label: 'Show desktop', hint: 'Hides all windows and brings them back', icon: Monitor },
 ];
 

@@ -17,7 +17,7 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
     let centred = st.cfg.bar.apps_in_middle;
-    let order = &if centred { balanced(&st.cfg.bar.order, st.cfg.bar.tray_pins.len(), ctx.w) } else { st.cfg.bar.order.clone() };
+    let order = &if centred { balanced(&st.cfg.bar.order, st.cfg.bar.tray_room(), ctx.w) } else { st.cfg.bar.order.clone() };
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
