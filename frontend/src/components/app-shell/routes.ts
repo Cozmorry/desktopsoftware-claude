@@ -16,6 +16,7 @@ import {
   Keyboard,
   LayoutGrid,
   LayoutPanelLeft,
+  PackageCheck,
   ListChecks,
   Palette,
   PanelBottom,
@@ -202,6 +203,12 @@ export const ROUTES: RouteDef[] = [
     lead: 'Driver Booster.', sub: 'Find outdated, missing and broken drivers.',
     keywords: 'driver update outdated missing scan windows update whql gpu audio network',
     page: named(() => import('../drivers/DriverScanPage'), 'DriverScanPage'),
+  },
+  {
+    id: 'programs', mode: 'drivers', label: 'Program updates', group: 'booster', icon: PackageCheck,
+    lead: 'Program updates.', sub: 'Your programs and device software.',
+    keywords: 'software update winget outdated apps programs mouse keyboard controller logitech razer redragon atk mchose gamesir firmware',
+    page: named(() => import('../drivers/ProgramsPage'), 'ProgramsPage'),
   },
   {
     id: 'driverComponents', mode: 'drivers', label: 'Game components', group: 'booster', icon: Gamepad2,

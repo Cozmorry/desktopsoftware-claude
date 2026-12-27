@@ -1,4 +1,4 @@
-import { ArchiveRestore, Download, Gamepad2, History, RotateCcw, Undo2, Wrench } from 'lucide-react';
+import { ArchiveRestore, Download, Gamepad2, History, PackageCheck, RotateCcw, Undo2, Wrench } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '../../lib/bridge';
 import { messageOf } from '../../lib/errors';
@@ -17,6 +17,7 @@ const KIND: Record<HistoryKind, { label: string; icon: typeof Download }> = {
   restore: { label: 'Restore', icon: RotateCcw },
   rollback: { label: 'Rollback', icon: Undo2 },
   component: { label: 'Game component', icon: Gamepad2 },
+  program: { label: 'Program update', icon: PackageCheck },
   fix: { label: 'Fix', icon: Wrench },
 };
 

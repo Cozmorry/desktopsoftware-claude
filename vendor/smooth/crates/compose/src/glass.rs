@@ -385,18 +385,58 @@ impl Glass {
         fade(&self.root, None, 0.0, time, Duration::ZERO)?;
         zoom(&self.root, None, 0.96, time)
     }
+    /// Utility: come out of `home`, solid nearly from the start.
+    pub fn unfold(&self, home: Home, time: Duration) -> Result<()> {
+        self.show()?;
+        if time.is_zero() {
+            return Ok(());
+        }
+        self.root.SetCenterPoint(Vector3 { X: home.at.0, Y: home.at.1, Z: 0.0 })?;
+        // Fast at first, and a long soft landing.
+        let ease = self.gfx.compositor.CreateCubicBezierEasingFunction(Vector2 { X: 0.12, Y: 0.9 }, Vector2 { X: 0.2, Y: 1.0 })?;
+        self.run(&SIDES, Some(home.small), 0.0, 1.0, 1.0, &ease, time)?;
+        self.run(&[h!("Opacity")], Some(0.0), 0.0, 1.0, 0.3, &ease, time)
+    }
+    /// Utility: fly into `home`. It stays solid until it is nearly there. The compositor does all of it.
+    pub fn stow(&self, home: Home, time: Duration) -> Result<()> {
+        if time.is_zero() || !self.visible() {
+            return self.hide();
+        }
+        self.visible.set(false);
+        self.fade_until.set(Some(Instant::now() + time));
+        self.root.SetCenterPoint(Vector3 { X: home.at.0, Y: home.at.1, Z: 0.0 })?;
+        // Sets out gently and gets faster: it goes, it does not arrive.
+        let ease = self.gfx.compositor.CreateCubicBezierEasingFunction(Vector2 { X: 0.45, Y: 0.05 }, Vector2 { X: 0.8, Y: 0.55 })?;
+        self.run(&SIDES, None, 0.0, home.small, 1.0, &ease, time)?;
+        self.run(&[h!("Opacity")], None, 0.7, 0.0, 1.0, &ease, time)
+    }
+    /// From `from`, or from where it is, to `to`: it sets out at `out` and is there at `there`, both shares of the time.
+    #[allow(clippy::too_many_arguments)]
+    fn run(&self, names: &[&HSTRING], from: Option<f32>, out: f32, to: f32, there: f32, ease: &CubicBezierEasingFunction, time: Duration) -> Result<()> {
+        let a = self.gfx.compositor.CreateScalarKeyFrameAnimation()?;
+        match from {
+            Some(f) => a.InsertKeyFrame(out, f)?,
+            None => a.InsertExpressionKeyFrame(out, h!("this.StartingValue"))?,
+        }
+        a.InsertKeyFrameWithEasingFunction(there, to, ease)?;
+        if there < 1.0 {
+            a.InsertKeyFrame(1.0, to)?;
+        }
+        a.SetDuration(span(time))?;
+        names.iter().try_for_each(|n| self.root.StartAnimation(n, &a))
+    }
     /// Utility: a sheet that lies under others: it throws no shadow on what is around it.
     pub fn flat(&self) -> Result<()> {
         self.shadow.SetIsVisible(false)
     }
-    /// Utility: come or go without moving.
-    pub fn dim(&self, on: bool, time: Duration) -> Result<()> {
-        if on {
+    /// Utility: come or go without moving. `to`: how much of it can be seen then.
+    pub fn dim(&self, to: f32, time: Duration) -> Result<()> {
+        if to > 0.0 {
             let from = (!self.root.IsVisible()?).then_some(0.0);
             self.visible.set(true);
             self.fade_until.set(None);
             self.root.SetIsVisible(true)?;
-            return fade(&self.root, from, 1.0, time, Duration::ZERO);
+            return fade(&self.root, from, to.min(1.0), time, Duration::ZERO);
         }
         if time.is_zero() || !self.visible() {
             return self.hide();
@@ -459,6 +499,21 @@ pub fn fade(v: &impl Interface, from: Option<f32>, to: f32, time: Duration, dela
     v.StartAnimation(h!("Opacity"), &a)
 }
 
+/// Utility: where something comes from and goes back to: the point that stays while it shrinks, and how small it gets.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Home {
+    pub at: (f32, f32),
+    pub small: f32,
+}
+impl Home {
+    /// `panel` shrinks until it fits into `from`, the button or island it came from, and its middle ends up on that.
+    pub fn new(panel: Rect, from: Rect) -> Home {
+        let small = (from.w.min(from.h * 1.6) / panel.w.max(1.0)).clamp(0.04, 0.6);
+        let stays = |from: f32, own: f32| (from - small * own) / (1.0 - small);
+        Home { at: (stays(from.cx(), panel.cx()), stays(from.cy(), panel.cy())), small }
+    }
+}
+
 /// Both sides of a visual's size, each animated on its own: other movements touch only one of them.
 const SIDES: [&HSTRING; 2] = [h!("Scale.X"), h!("Scale.Y")];
 
@@ -515,4 +570,42 @@ pub fn scale(v: &impl Interface, from: Option<f32>, to: f32, on: Option<Spring>,
 /// Quick start, long soft landing.
 pub fn ease(c: &Compositor) -> Result<CubicBezierEasingFunction> {
     c.CreateCubicBezierEasingFunction(Vector2 { X: 0.16, Y: 1.0 }, Vector2 { X: 0.3, Y: 1.0 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::WinRT::*;
+
+    /// Windows looks at the formulas of an animation only when it starts.
+    #[test]
+    fn a_panel_comes_and_flies_back() {
+        let options = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        let _queue = unsafe { CreateDispatcherQueueController(options) }.unwrap();
+        let gfx = Gfx::new().unwrap();
+        let glass = Glass::new(&gfx, (800.0, 600.0)).unwrap();
+        glass.show().unwrap();
+        let time = Duration::from_millis(200);
+        let home = Home::new(rect(100.0, 50.0, 500.0, 300.0), rect(400.0, 560.0, 40.0, 40.0));
+        glass.unfold(home, time).unwrap();
+        assert!(glass.visible() && !glass.leaving());
+        glass.stow(home, time).unwrap();
+        assert!(glass.leaving() && !glass.visible());
+        assert!(glass.tick(Instant::now()).unwrap().is_some(), "still to be seen");
+        assert!(glass.tick(Instant::now() + time).unwrap().is_none() && !glass.leaving());
+        // Without animations it is gone at once.
+        glass.show().unwrap();
+        glass.stow(home, Duration::ZERO).unwrap();
+        assert!(!glass.leaving() && !glass.visible());
+    }
+    #[test]
+    fn a_panel_ends_on_the_button_it_came_from() {
+        let (panel, button) = (rect(620.0, 300.0, 1000.0, 612.0), rect(490.0, 1030.0, 73.0, 40.0));
+        let h = Home::new(panel, button);
+        // Where a point of the panel is when it has become that small.
+        let end = |v: f32, stays: f32| stays + (v - stays) * h.small;
+        assert!((end(panel.cx(), h.at.0) - button.cx()).abs() < 0.01 && (end(panel.cy(), h.at.1) - button.cy()).abs() < 0.01);
+        assert!(panel.w * h.small <= button.w && h.small > 0.03);
+        assert!(Home::new(panel, rect(5.0, 5.0, 0.0, 0.0)).small > 0.0, "a point will do");
+    }
 }

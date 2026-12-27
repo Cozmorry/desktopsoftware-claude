@@ -6,6 +6,10 @@
 //! - [`inventory`]: devices and their installed drivers (WMI).
 //! - [`wua`]: driver offers, download and install via Windows Update.
 //! - [`scan`]: joins both into a [`ScanReport`].
+//! - [`catalog`]: signed drivers from the Microsoft Update Catalog.
+//! - [`makers`]: the newest drivers of NVIDIA, AMD and Intel.
+//! - [`programs`]: installed programs with a newer version (winget's index).
+//! - [`gear`]: software of mice, keyboards and controllers.
 //! - [`backup`]: export / restore / rollback driver packages with pnputil.
 //! - [`components`]: game runtimes (detect + install via winget).
 //! - [`fixes`]: hot-fix tools for sound, network and device problems.
@@ -14,10 +18,15 @@
 //! See `docs/driver-booster.md` for the design.
 
 pub mod backup;
+pub mod catalog;
 pub mod components;
 pub mod fixes;
+pub mod gear;
 pub mod inventory;
+pub mod makers;
+pub mod online;
 pub mod problems;
+pub mod programs;
 pub mod scan;
 pub mod store;
 pub mod wua;
@@ -103,7 +112,17 @@ impl DeviceDriver {
     }
 }
 
-/// A driver Windows Update offers for this PC.
+/// Who offers a driver.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OfferSource {
+    #[default]
+    WindowsUpdate,
+    /// The Microsoft Update Catalog.
+    Catalog,
+}
+
+/// A driver that can be installed from here.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DriverOffer {
@@ -119,6 +138,8 @@ pub struct DriverOffer {
     pub date: Option<String>,
     pub size_bytes: Option<u64>,
     pub description: String,
+    #[serde(default)]
+    pub source: OfferSource,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,6 +174,12 @@ pub struct ScanReport {
     pub online: bool,
     /// Why the online part failed, when it did.
     pub offer_error: Option<String>,
+    /// Newer drivers on the makers' own pages.
+    #[serde(default)]
+    pub maker_updates: Vec<makers::MakerUpdate>,
+    /// Every source that was asked, and whether it answered.
+    #[serde(default)]
+    pub sources: Vec<makers::SourceState>,
 }
 
 /// Milliseconds since the Unix epoch.
@@ -189,6 +216,28 @@ pub fn run_hidden(program: &str, args: &[&str]) -> std::io::Result<CommandOutput
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
     })
+}
+
+/// A device for tests: working, with a driver of its maker.
+#[cfg(test)]
+pub(crate) fn test_device(id: &str, hardware: &str, problem: u32) -> DeviceDriver {
+    DeviceDriver {
+        device_id: id.into(),
+        name: id.into(),
+        category: DriverCategory::Display,
+        class: "Display".into(),
+        manufacturer: String::new(),
+        provider: String::new(),
+        version: "1.0".into(),
+        date: None,
+        inf: "oem1.inf".into(),
+        signed: true,
+        signer: String::new(),
+        hardware_ids: vec![hardware.into()],
+        problem_code: problem,
+        problem: None,
+        is_virtual: false,
+    }
 }
 
 #[cfg(test)]

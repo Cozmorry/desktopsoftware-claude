@@ -39,6 +39,7 @@ pub fn run(args: &[String]) -> Result<()> {
         smooth_core::i18n::set_language(args.iter().find(|a| smooth_core::i18n::find(a).is_some()).map_or("en", |a| a.as_str()));
         let gfx = Gfx::new()?;
         gfx.shared.set_locale(smooth_core::i18n::tag());
+        SCROLL.store(val("scroll").and_then(|s| s.parse().ok()).unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
         if has("desktop") {
@@ -58,7 +59,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 if has("desktop") {
                     st.battery = None;
                 }
-                st.cfg.bar.order.splice(0..0, [Island::Network, Island::ScreenTime]);
+                st.cfg.bar.order.splice(0..0, [Island::Network, Island::ScreenTime, Island::TaskManager, Island::Batteries]);
                 st.notes[0].face = val("face").map(|f| smooth_core::toast::Face { path: f.into(), round: true });
                 if let Some(p) = val("cover").and_then(|p| os::image::load(p, 640).ok()) {
                     let tint = smooth_core::color::accent(&p.rgba());
@@ -97,6 +98,32 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     Some(vec![match name {
         "bar" => return Some(vec![]),
         "home" => What::Home,
+        "processes" | "many" | "details" | "startup" | "services" | "history" | "users" | "ending" => {
+            use crate::views::taskman::{Do, Key, Sheet};
+            st.tm.sheet = match name {
+                "details" => Sheet::Details,
+                "startup" => Sheet::Startup,
+                "services" => Sheet::Services,
+                "history" => Sheet::History,
+                "users" => Sheet::Users,
+                _ => Sheet::Processes,
+            };
+            if name == "startup" {
+                st.tm.startup = os::startup::list();
+            }
+            if name == "many" {
+                many(st);
+                return Some(vec![What::Widget(Island::TaskManager)]);
+            }
+            let key = Key::Program(r"c:\windows\notepad.exe".into());
+            if let ("ending", Some(Act::Task(Do::Ask(a)))) = (name, crate::views::taskman::end(st, &key)) {
+                st.tm.ask = a;
+            }
+            st.tm.open.insert(r"c:\windows\explorer.exe".into());
+            st.tm.chosen = Some(Key::Program(r"c:\windows\explorer.exe".into()));
+            What::Widget(Island::TaskManager)
+        }
+        "menu-task" => What::Menu(Menu::Task(crate::views::taskman::Key::Process((104, 104)))),
         "month" => {
             st.month = true;
             st.tab = Tab::Todo;
@@ -110,6 +137,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "search" => {
             st.drafts.insert(Field::Search, TextBox::new("no"));
             st.field = Some(Field::Search);
+            st.tasks_of_windows = os::tasks::all();
             st.results = crate::search::results(st, "no");
             What::Start
         }
@@ -215,6 +243,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-language" => What::Menu(Menu::Language),
+        "note" => {
+            st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: Instant::now() + Duration::from_secs(60), to: To::Sender });
+            What::Note
+        }
+        "widget-batteries" => What::Widget(Island::Batteries),
+        "menu-shelf" => What::Menu(Menu::Shelf),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
         "welcome0" => What::Welcome(0),
@@ -254,6 +288,18 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             _ => return None,
         },
     }])
+}
+
+/// `scroll=300`: how far the lists in the pictures have scrolled.
+static SCROLL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+fn scrolled(view: f32, total: f32) -> f32 {
+    (SCROLL.load(std::sync::atomic::Ordering::Relaxed) as f32).min((total - view).max(0.0))
+}
+/// The compositor draws it when the program runs.
+fn scroll_bar(p: &Painter, out: &Out, scroll: f32, col: Color) {
+    if let Some((r, bar)) = out.body.filter(|_| out.bar).and_then(|(r, h)| Some((r, ScrollBar::new(r.h, h)?))) {
+        p.fill(bar.thumb(r.w, scroll).offset(r.x, r.y), 3.0, col);
+    }
 }
 
 /// Somebody has been copying for a while; the pictures are the ones Windows comes with.
@@ -321,13 +367,15 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
             }
             ("search", _) if !value.is_empty() => {
                 st.drafts.insert(Field::Search, TextBox::new(value));
+                st.tasks_of_windows = os::tasks::all();
                 st.results = crate::search::results(&st, value);
                 st.selected = 0;
             }
             _ => {}
         }
-        let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
         let whole = list.is_empty();
+        // All islands at once need a wide screen; on a normal one those without room would be missing.
+        let mut ctx = Ctx { apps: 10, monitor: 1, w: if whole { 3840.0 } else { 1920.0 }, h: 1080.0 };
         let parts: Vec<(What, Rect)> = if whole {
             layout::islands(&st, sh, &mut ctx, None).into_iter().map(|(i, r)| (What::Island(i), r)).collect()
         } else {
@@ -353,7 +401,9 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                     });
                     if let Some((a, h)) = out.body {
                         p.clip(a);
-                        p.inner(rect(a.x, a.y, a.w, h), |p| views::body(&mut Ui::new(p, &st, ctx), &what));
+                        let to = scrolled(a.h, h);
+                        p.inner(rect(a.x, a.y - to, a.w, h), |p| views::body(&mut Ui::new(p, &st, ctx), &what));
+                        scroll_bar(p, &out, to, st.pal.faint);
                         p.unclip();
                     }
                 })?;
@@ -446,7 +496,8 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         }
         if let Some((r, h)) = out.body {
             p.clip(r);
-            p.inner(rect(r.x, r.y, r.w, h), |p| {
+            let to = scrolled(r.h, h);
+            p.inner(rect(r.x, r.y - to, r.w, h), |p| {
                 let mut ui = Ui::new(p, st, ctx);
                 views::body(&mut ui, w);
                 let o = ui.out;
@@ -457,6 +508,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
                     p.fill(c, 0.8, st.pal.accent);
                 }
             });
+            scroll_bar(p, &out, to, st.pal.faint);
             p.unclip();
         }
     });
@@ -496,6 +548,124 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         }
     })?;
     Ok((pw, ph, px))
+}
+
+/// Utility: what the task manager shows.
+fn computer(st: &mut State) {
+    use os::machine::*;
+    const GB: u64 = 1 << 30;
+    let drive =
+        |number, letters: &str, model: &str, solid, size, busy, read, write| Drive { number, letters: letters.into(), model: model.into(), solid: Some(solid), size: size * GB, busy, read, write };
+    st.tm.machine = Machine {
+        processor: Processor {
+            name: "AMD Ryzen 7 7800X3D".into(),
+            base: 4200,
+            now: 4850,
+            cores: 8,
+            logical: 16,
+            cache: [512 << 10, 8 << 20, 96 << 20],
+            processes: 214,
+            threads: 3480,
+            handles: 98_412,
+            up: 31_510,
+        },
+        memory: Memory { available: 5 * GB, cached: 4 * GB, committed: 31 * GB, limit: 40 * GB, paged: 640 << 20, fixed: 410 << 20 },
+        drives: vec![drive(0, "D:", "WD Blue 2TB", false, 1863, 0.04, 0.0, 2.1e5), drive(1, "C:", "Samsung SSD 990 PRO", true, 954, 0.23, 4.6e7, 1.2e7)],
+        graphics: vec![Graphics { name: "NVIDIA GeForce RTX 4070".into(), busy: 0.37, used: 3 * GB, total: 12 * GB, heat: Some(48.0) }],
+    };
+    let now = crate::views::taskman::readings(st);
+    let wave = |v: f32, n: usize, k: usize| (v * (0.8 + 0.35 * (k as f32 * (0.23 + n as f32 * 0.07)).sin() + if k.is_multiple_of(11 + n) { 0.4 } else { 0.0 })).max(0.0);
+    // Memory hardly changes within a minute.
+    let still = |v: f32, k: usize| v - if k < 24 { 0.05 } else { 0.0 };
+    let at = |m, v: (f32, f32), n, k| if m == crate::views::taskman::Meter::Memory { (still(v.0, k), 0.0) } else { (wave(v.0, n, k), wave(v.1, n + 3, k)) };
+    st.tm.past = now.into_iter().enumerate().map(|(n, (m, v))| (m, (0..60).map(|k| at(m, v, n, k)).collect())).collect();
+    let mut n = 100;
+    let mut process = |file: &str, description: &str, cpu: f32, mb: u64, disk: f64| {
+        n += 1;
+        os::procs::Proc {
+            pid: n,
+            parent: 1,
+            created: n as i64,
+            file: format!("{file}.exe"),
+            session: 1,
+            threads: 12,
+            cpu,
+            memory: mb << 20,
+            disk,
+            suspended: file == "hh",
+            efficient: file == "write",
+            fixed: std::sync::Arc::new(os::procs::Fixed { exe: format!(r"C:\Windows\{file}.exe"), user: "Ada".into(), description: description.into(), arch: "x64" }),
+        }
+    };
+    st.tm.procs = vec![
+        process("explorer", "Windows Explorer", 0.012, 184, 2.1e5),
+        process("explorer", "Windows Explorer", 0.0, 61, 0.0),
+        process("notepad", "Notepad", 0.004, 42, 0.0),
+        process("regedit", "Registry Editor", 0.0, 12, 0.0),
+        process("write", "WordPad", 0.121, 910, 4.2e6),
+        process("hh", "Help", 0.0, 3, 0.0),
+        process("splwow64", "Print driver host", 0.031, 77, 9.0e4),
+    ];
+    let service = |name: &str, title: &str, pid| os::services::Service {
+        name: name.into(),
+        title: title.into(),
+        status: if pid > 0 { os::services::Status::Running } else { os::services::Status::Stopped },
+        pid,
+    };
+    st.tm.services = vec![
+        service("Audiosrv", "Windows Audio", 2140),
+        service("BITS", "Background Intelligent Transfer Service", 0),
+        service("Spooler", "Print Spooler", 3312),
+        service("WSearch", "Windows Search", 8820),
+    ];
+    let device = |name: &str, kind, percent, charging| os::batteries::Device { key: name.into(), name: name.into(), kind, percent: Some(percent), charging, away: false, rough: false };
+    use os::batteries::Kind::{Controller, Headset, Mouse};
+    st.devices = vec![device("ATK U2 Ultimate 2.0", Mouse, 87, false), device("AirPods Pro", Headset, 100, true), device("Xbox Wireless Controller", Controller, 20, false)];
+    st.tm.users = vec![os::procs::User { session: 1, name: "Ada".into(), active: true, own: true }];
+}
+
+/// More programs than there is room for. Their pictures are of tools of Windows, or a letter.
+fn many(st: &mut State) {
+    let first = st.tm.procs[0].clone();
+    let mut add = |n: u32, exe: String, description: &str, cpu: f32, mb: u64, disk: f64| {
+        let fixed = std::sync::Arc::new(os::procs::Fixed { exe, user: "Ada".into(), description: description.into(), arch: "x64" });
+        st.tm.procs.push(os::procs::Proc {
+            pid: 2000 + n * 4,
+            file: format!("{}.exe", description.to_lowercase()),
+            cpu,
+            memory: mb << 20,
+            disk,
+            suspended: false,
+            efficient: n % 9 == 4,
+            fixed,
+            ..first.clone()
+        });
+    };
+    let apps = [("Browser", 0.062, 812, 3.1e5), ("Chat", 0.011, 240, 0.0), ("Code editor", 0.038, 604, 1.2e5), ("Music", 0.009, 188, 0.0), ("Photo studio", 0.144, 1240, 2.6e6)];
+    let back = [
+        "Backup",
+        "Cloud sync",
+        "Colour picker",
+        "Download manager",
+        "Driver helper",
+        "Game launcher",
+        "Mail check",
+        "Mouse software",
+        "Notes sync",
+        "Password vault",
+        "Remote desk",
+        "Screen recorder",
+        "Update service",
+        "Weather feed",
+    ];
+    for (n, (name, cpu, mb, disk)) in apps.into_iter().enumerate() {
+        let exe = format!(r"C:\Apps\{name}.exe");
+        add(n as u32, exe.clone(), name, cpu, mb, disk);
+        st.wins.push(os::wins::Win { hwnd: 900 + n as isize, title: name.into(), aumid: String::new(), exe, pid: 2000 + n as u32 * 4, minimized: false, monitor: 1 });
+    }
+    for (n, name) in back.into_iter().enumerate() {
+        add(20 + n as u32, format!(r"C:\Tools\{name}.exe"), name, [0.0, 0.004, 0.017, 0.0, 0.051][n % 5], [18, 64, 131, 9, 212, 47][n % 6], [0.0, 8.0e4, 0.0][n % 3]);
+    }
 }
 
 /// A made-up day, so that every view has something to show.
@@ -633,6 +803,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         .iter()
         .map(|p| os::stats::Process { exe: format!(r"C:\Windows\{}.exe", p.0), cpu: p.1, memory: p.2 << 20 })
         .collect();
+    computer(&mut st);
     let utc = os::util::now();
     let note = |id, app: &str, aumid: &str, title: &str, body: &str, ago| os::notify::Note {
         id,

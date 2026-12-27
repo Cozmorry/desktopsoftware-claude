@@ -12,7 +12,9 @@ pub mod desktop;
 pub mod options;
 pub mod preview;
 pub mod programs;
+pub mod screens;
 pub mod towns;
+pub mod windows_apps;
 
 use core_system::os::WINDOWS_11_BUILD;
 use serde::Serialize;

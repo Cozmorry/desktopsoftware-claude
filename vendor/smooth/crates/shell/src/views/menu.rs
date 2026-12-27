@@ -2,6 +2,7 @@
 use crate::search;
 use crate::state::*;
 use crate::ui::*;
+use crate::views::taskman::{self, Do, Key, Which};
 use smooth_compose::painter::Shared;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
@@ -94,6 +95,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend([
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
                 i(g::APPS, tr("What is on the bar"), Act::Open(What::Settings(Page::Bar))),
+                i(g::BRUSH, tr("Glass behind the whole bar"), Act::Open(What::Menu(Menu::Shelf))),
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
                 i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
@@ -101,6 +103,11 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 i(g::CLOSE, tr("Quit"), Act::Quit),
             ]);
             v
+        }
+        Menu::Shelf => {
+            use smooth_core::config::Shelf;
+            let line = |s: Shelf, label: &str| i(if st.cfg.bar.shelf == s { g::CHECK } else { NONE }, label, Act::Set(std::rc::Rc::new(move |c| c.bar.shelf = s)));
+            vec![line(Shelf::Maximised, tr("Maximised")), line(Shelf::Open, tr("Window open")), line(Shelf::Always, tr("Always")), line(Shelf::Never, tr("Never"))]
         }
         Menu::Language => {
             let now = st.cfg.general.language.as_str();
@@ -121,6 +128,21 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
             i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
         ],
+        Menu::Task(key) => task(st, key),
+        Menu::Priority(w) => {
+            let now = smooth_platform::procs::priority(*w);
+            let names = [tr("Realtime"), tr("High"), tr("Above normal"), tr("Normal"), tr("Below normal"), tr("Low")];
+            smooth_platform::procs::PRIORITIES.into_iter().zip(names).map(|(p, name)| i(if now == Some(p) { g::CHECK } else { NONE }, name, Act::Task(Do::Priority(*w, p)))).collect()
+        }
+        Menu::Affinity(w) => {
+            let Some((own, all)) = smooth_platform::procs::affinity(*w) else { return vec![i(NONE, tr("Windows did not allow it"), Act::None)] };
+            let mut v = vec![i(if own == all { g::CHECK } else { NONE }, tr("All processors"), Act::Task(Do::Affinity(*w, all))), None];
+            // More would not fit on the screen; they can still be used together.
+            v.extend(
+                (0..usize::BITS).filter(|n| all >> n & 1 == 1).take(24).map(|n| i(if own >> n & 1 == 1 { g::CHECK } else { NONE }, &format!("CPU {n}"), Act::Task(Do::Affinity(*w, own ^ 1 << n)))),
+            );
+            v
+        }
         Menu::Tray(pid, key) => {
             let (glyph, label) = if st.cfg.bar.tray_pins.contains(key) { (g::UNPIN, tr("Unpin from the bar")) } else { (g::PIN, tr("Pin to the bar")) };
             let mut rows = vec![i(glyph, label, super::quick::toggle_pin(key.clone()))];
@@ -157,6 +179,112 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v
         }
     }
+}
+
+/// Utility: what Windows' own Task Manager offers for a row, as far as programs may do it.
+fn task(st: &State, key: &Key) -> Vec<Option<Item>> {
+    use smooth_platform::procs;
+    let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
+    let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
+    let online = |words: &str| i(g::GLOBE, tr("Search online"), Act::Url(st.cfg.search.engine.url(words)));
+    // Everything that has to do with the file itself.
+    let file = |exe: &str, name: &str| {
+        let mut v = vec![];
+        if exe.contains('\\') {
+            v.push(i(g::FOLDER, tr("Open file location"), Act::Reveal(exe.into())));
+        }
+        v.push(online(name));
+        if exe.contains('\\') {
+            v.push(i(g::INFO, tr("Properties"), Act::Task(Do::Properties(exe.into()))));
+        }
+        v
+    };
+    let mut v = vec![];
+    match key {
+        Key::Program(id) if st.tm.sheet == taskman::Sheet::History => {
+            v.push(i(g::WINDOW, tr("Open"), Act::Launch(id.clone())));
+            v.push(online(&st.app_name(id)));
+        }
+        Key::Program(k) => {
+            let all = st.tm.of(k);
+            let Some(first) = all.first() else { return v };
+            if all.len() > 1 {
+                let open = st.tm.open.contains(k);
+                v.push(i(if open { g::UP } else { g::DOWN }, if open { tr("Fold") } else { tr("Unfold") }, Act::Task(Do::Expand(k.clone()))));
+            }
+            if let Some(w) = st.wins.iter().find(|w| w.exe.eq_ignore_ascii_case(first.exe())) {
+                v.push(i(g::WINDOW, tr("Switch to"), Act::Window(w.hwnd)));
+            }
+            v.extend(taskman::end(st, key).map(|a| bad(g::STOP, tr("End task"), a)));
+            if all.iter().any(|p| smooth_platform::wins::is_shell(p.pid)) {
+                v.push(i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer));
+            }
+            v.push(None);
+            let which: Vec<Which> = all.iter().map(|p| (p.pid, p.created)).collect();
+            let on = all.iter().all(|p| p.efficient);
+            v.push(i(if on { g::CHECK } else { g::LEAF }, tr("Efficiency mode"), Act::Task(Do::Efficient(which.clone(), !on))));
+            if let [one] = which[..] {
+                v.push(i(g::SAVE, tr("Create memory dump file"), Act::Task(Do::Dump(one, first.file.clone()))));
+            }
+            v.push(None);
+            v.push(i(g::LIST, tr("Go to details"), Act::Task(Do::Find(taskman::Sheet::Details, first.file.clone()))));
+            v.extend(file(first.exe(), &first.file));
+        }
+        Key::Process(w) => {
+            let Some(p) = st.tm.process(*w) else { return v };
+            v.extend(taskman::end(st, key).map(|a| bad(g::STOP, tr("End task"), a)));
+            let tree = procs::tree(&st.tm.procs, p.pid);
+            let safe = |w: &Which| st.tm.process(*w).is_some_and(|p| !procs::needed(&p.file) && p.pid != std::process::id() && !smooth_platform::wins::is_shell(p.pid));
+            if tree.len() > 1 && tree.iter().all(safe) {
+                let ask = taskman::Ask::End { row: key.clone(), name: p.file.clone(), which: tree, tree: true };
+                v.push(bad(g::STOP, tr("End process tree"), Act::Task(Do::Ask(Some(ask)))));
+            }
+            v.push(None);
+            v.push(i(if p.efficient { g::CHECK } else { g::LEAF }, tr("Efficiency mode"), Act::Task(Do::Efficient(vec![*w], !p.efficient))));
+            v.push(i(g::SPEED, tr("Set priority…"), Act::Open(What::Menu(Menu::Priority(*w)))));
+            v.push(i(g::CPU, tr("Choose processors…"), Act::Open(What::Menu(Menu::Affinity(*w)))));
+            v.push(i(g::SAVE, tr("Create memory dump file"), Act::Task(Do::Dump(*w, p.file.clone()))));
+            v.push(None);
+            v.extend(file(p.exe(), &p.file));
+            if p.file.eq_ignore_ascii_case("svchost.exe") || p.session == 0 {
+                v.push(i(g::SERVICE, tr("Go to services"), Act::Task(Do::Find(taskman::Sheet::Services, p.pid.to_string()))));
+            }
+        }
+        Key::Startup(name, everybody) => {
+            let Some(e) = st.tm.startup.iter().find(|e| e.name == *name && e.everybody == *everybody) else { return v };
+            // Windows asks for an administrator when it is for everybody.
+            v.push(i(if e.everybody { g::SHIELD } else { g::POWER }, if e.on { tr("Switch off") } else { tr("Switch on") }, Act::Task(Do::Startup(name.clone(), *everybody, !e.on))));
+            v.push(None);
+            v.extend(file(&e.exe, name));
+        }
+        Key::Service(name) => {
+            v.extend(taskman::service_acts(st, name).into_iter().map(|(_, label, act)| i(g::SHIELD, label, act)));
+            v.push(None);
+            if let Some(s) = st.tm.services.iter().find(|s| s.name == *name && s.pid > 0) {
+                v.push(i(g::LIST, tr("Go to details"), Act::Task(Do::Find(taskman::Sheet::Details, s.pid.to_string()))));
+            }
+            v.push(i(g::WINDOW, tr("Open Services"), Act::Url("services.msc".into())));
+            v.push(online(name));
+        }
+        Key::User(session) => {
+            if st.tm.users.iter().any(|u| u.session == *session && u.own) {
+                v.push(i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)));
+                v.push(i(g::PERSON, tr("Disconnect"), Act::Task(Do::Disconnect(*session))));
+                v.push(bad(g::SIGN_OUT, tr("Sign out"), Act::Session(Session::SignOut)));
+                v.push(None);
+            }
+            v.push(i(g::SETTINGS, tr("Manage accounts"), Act::Url("ms-settings:otherusers".into())));
+        }
+    }
+    // No line at the start, at the end, or below another one.
+    v.dedup_by(|a, b| a.is_none() && b.is_none());
+    while v.first().is_some_and(Option::is_none) {
+        v.remove(0);
+    }
+    while v.last().is_some_and(Option::is_none) {
+        v.pop();
+    }
+    v
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {

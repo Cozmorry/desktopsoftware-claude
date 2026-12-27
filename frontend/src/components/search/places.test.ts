@@ -10,7 +10,8 @@ const sources = import.meta.glob<string>(['../drivers/*.tsx', '../widgets/*.{ts,
 
 /** The files that write the options of a page. */
 const FILES: Partial<Record<ViewId, string[]>> = {
-  driverScan: ['DriverScanPage.tsx', 'HardwareOverview.tsx'],
+  driverScan: ['DriverScanPage.tsx', 'HardwareOverview.tsx', 'MakerUpdates.tsx'],
+  programs: ['ProgramsPage.tsx', 'GearCard.tsx'],
   driverTools: ['DriverToolsPage.tsx'],
   driverBackup: ['DriverBackupPage.tsx'],
   driverHistory: ['DriverHistoryPage.tsx'],

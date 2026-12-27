@@ -25,6 +25,7 @@ pub enum HistoryKind {
     Restore,
     Rollback,
     Component,
+    Program,
     Fix,
 }
 

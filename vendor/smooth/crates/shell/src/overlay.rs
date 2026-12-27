@@ -6,11 +6,11 @@ use crate::surface::{px, Cx, Place, Surface};
 use crate::ui::{Ctx, Spot};
 use crate::views;
 use crate::win;
-use smooth_compose::glass::{Glass, Shape};
+use smooth_compose::glass::{Glass, Home, Shape};
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
-use smooth_core::config::{Edge, Island, StartAt};
+use smooth_core::config::{Edge, Island, StartAt, NoteSpeed};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::taskbar::Strip;
@@ -75,6 +75,10 @@ fn shelf_rect((w, h): (f32, f32), height: f32, edge: Edge) -> Rect {
         Edge::Top => rect(-2.0, -2.0, w + 4.0, height + 2.0),
     }
 }
+/// Utility: a card that comes by itself while the pointer passes. It has less time.
+fn small(w: &What) -> bool {
+    matches!(w, What::Windows(_) | What::Shot)
+}
 pub fn in_the_middle(w: &What) -> bool {
     matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher)
 }
@@ -131,6 +135,8 @@ pub struct Shown {
     /// An island under the pointer while it is being dragged, and the pointer's place.
     pub held: Option<(Island, f32)>,
     pub cargo: Option<Cargo>,
+    /// Utility: the screens where a notification comes down from the top.
+    pub notes: Vec<isize>,
 }
 
 /// The layers of a screen, from the top.
@@ -139,6 +145,8 @@ pub enum Slot {
     Menu,
     Sheet,
     Pop,
+    /// Utility: a notification at the top.
+    Note,
     Bar(Island),
 }
 
@@ -157,7 +165,8 @@ pub struct Overlay {
     /// Utility: under all of that, and what lies there.
     under: ContainerVisual,
     shelf: Option<Glass>,
-    shelf_on: bool,
+    /// How much of it can be seen; 0 while it is away.
+    shelf_on: f32,
     touch: Touch,
     style: GlassStyle,
     wall: Option<Layer>,
@@ -167,6 +176,8 @@ pub struct Overlay {
     thumbs_for: Vec<(isize, Rect)>,
     strip: Option<Strip>,
     strip_at: Option<Instant>,
+    /// Utility: the height it was asked for last.
+    strip_asked: i32,
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
@@ -174,6 +185,7 @@ pub struct Overlay {
     sheet: Option<Surface>,
     menu: Option<Surface>,
     tip: Option<Surface>,
+    note: Option<Surface>,
     /// The picture under the pointer, and the outline and the shade of the place the window goes to.
     cargo: Option<Surface>,
     target: Option<[Frame; 2]>,
@@ -229,7 +241,7 @@ impl Overlay {
         let o = Overlay {
             under,
             shelf: None,
-            shelf_on: false,
+            shelf_on: 0.0,
             ctx: Ctx { apps: 0, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
             m: m.clone(),
             scale,
@@ -249,12 +261,14 @@ impl Overlay {
             thumbs_for: vec![],
             strip: None,
             strip_at: None,
+            strip_asked: 0,
             bar: vec![],
             carriers: vec![],
             pop: None,
             sheet: None,
             menu: None,
             tip: None,
+            note: None,
             cargo: None,
             target: None,
             leaving: vec![],
@@ -273,11 +287,9 @@ impl Overlay {
         Ok(o)
     }
     fn shadow(st: &State) -> f32 {
-        if st.pal.dark {
-            1.0
-        } else {
-            0.55
-        }
+        // Utility: it can be turned down, up, or off.
+        let own = if st.cfg.look.shadow { st.cfg.look.shadow_strength.clamp(0.0, 1.5) } else { 0.0 };
+        own * if st.pal.dark { 1.0 } else { 0.55 }
     }
     /// Pixels of the window as units of the interface.
     pub fn point(&self, x: i32, y: i32) -> (f32, f32) {
@@ -304,7 +316,7 @@ impl Overlay {
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
+        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.note, &mut self.cargo].into_iter().flatten()) {
             s.redo(&cx, &self.style)?;
         }
         self.target = None;
@@ -317,7 +329,8 @@ impl Overlay {
 
     /// Utility: glass behind the whole bar, like the taskbar of Windows. The islands lie on it.
     pub fn lay_shelf(&mut self, st: &State, motion: Motion, on: bool) -> Result<()> {
-        if std::mem::replace(&mut self.shelf_on, on) == on {
+        let to = if on { st.cfg.bar.shelf_strength.clamp(0.15, 1.0) } else { 0.0 };
+        if std::mem::replace(&mut self.shelf_on, to) == to {
             return Ok(());
         }
         if on && self.shelf.is_none() {
@@ -329,7 +342,7 @@ impl Overlay {
             self.under.Children()?.InsertAtTop(&g.root)?;
             self.shelf = Some(g);
         }
-        self.shelf.as_ref().map_or(Ok(()), |g| g.dim(on, motion.popover()))
+        self.shelf.as_ref().map_or(Ok(()), |g| g.dim(to, motion.popover()))
     }
 
     /// Keep maximised windows off the bar.
@@ -340,17 +353,29 @@ impl Overlay {
             return;
         }
         let height = (layout::STRIP * self.scale).round() as i32;
+        self.strip_asked = height;
         self.strip.get_or_insert_with(|| Strip::new(self.show, win::STRIP)).set(&self.m, st.cfg.bar.edge == Edge::Top, height);
         self.strip_at = Some(Instant::now());
     }
     /// Re-apply the reserved strip if Explorer dropped it from this screen's work area.
     pub fn check_strip(&mut self, st: &State) {
+        use smooth_platform::taskbar;
         if self.strip.is_none() || self.strip_at.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
             return;
         }
         let height = (layout::STRIP * self.scale).round() as i32;
         let top = st.cfg.bar.edge == Edge::Top;
-        if smooth_platform::taskbar::work_area(self.m.id).is_some_and(|w| smooth_platform::taskbar::strip_uncovered(w, &self.m, top, height)) {
+        let Some(work) = taskbar::work_area(self.m.id) else { return };
+        // Utility: next to a screen with the taskbar of Windows, the one behind our bar still holds its place.
+        if taskbar::shared() {
+            let taken = taskbar::taken(work, &self.m, top);
+            let ask = taskbar::strip_height(self.strip_asked, height, taken);
+            if let Some(s) = self.strip.as_ref().filter(|_| (taken - height).abs() > 2 && ask != self.strip_asked) {
+                s.set(&self.m, top, ask);
+                self.strip_asked = ask;
+                self.strip_at = Some(Instant::now());
+            }
+        } else if self.strip_asked != height || taskbar::strip_uncovered(work, &self.m, top, height) {
             self.reserve(st, true);
         }
     }
@@ -477,29 +502,68 @@ impl Overlay {
                     let r = rect_of(&p);
                     let jump = matches!(p.what, What::Menu(_)) && s.what != p.what;
                     // From one app to the next the pointer is waiting for the pictures.
+                    s.from = p.from;
                     let quick = s.what == p.what || matches!((&s.what, &p.what), (What::Windows(_), What::Windows(_)));
                     s.update(&cx, &p.what, r, dirty, if jump { None } else { motion.follow().filter(|_| quick).or(motion.panel()) })?;
                 }
                 (None, Some(p)) => {
                     let r = rect_of(&p);
-                    let s = Surface::new(&cx, &self.style, size, &p.what, r, anchor)?;
+                    let mut s = Surface::new(&cx, &self.style, size, &p.what, r, anchor)?;
                     self.panels.Children()?.InsertAtTop(&s.glass.root)?;
                     let at = match &p.what {
                         What::Menu(_) => (p.from.x, p.from.y),
                         _ if anchor == (0.5, 0.5) => (r.cx(), r.cy()),
                         _ => (p.from.cx().clamp(r.x, r.right()), if bottom { r.bottom() } else { r.y }),
                     };
-                    let time = if p.what == What::Switcher { motion.popover().mul_f32(0.6) } else { motion.popover() };
-                    s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
+                    match &p.what {
+                        What::Switcher => s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), motion.popover().mul_f32(0.6))?,
+                        What::Menu(_) | What::Tip(_) => s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), motion.popover())?,
+                        // Out of what it belongs to, like a window out of its button.
+                        what => s.glass.unfold(Home::new(px(r, self.scale), px(p.from, self.scale)), motion.opening().mul_f32(if small(what) { 0.7 } else { 1.0 }))?,
+                    }
+                    s.from = p.from;
                     *slot = Some(s);
                 }
                 (Some(_), None) => {
                     let s = slot.take().unwrap();
-                    s.glass.pop_out(motion.popover().mul_f32(0.8))?;
+                    let home = Home::new(px(s.rect, self.scale), px(s.from, self.scale));
+                    match &s.what {
+                        // Whoever switches windows is waiting for the next one, and a hint is only in the way.
+                        What::Switcher | What::Tip(_) | What::Menu(_) => s.glass.pop_out(motion.popover().mul_f32(0.8))?,
+                        what => s.glass.stow(home, motion.closing().mul_f32(if small(what) { 0.7 } else { 1.0 }))?,
+                    }
                     self.leaving.push((s, None));
                 }
                 (None, None) => {}
             }
+        }
+        // Utility: a notification comes down from the top of the screen, and goes back up.
+        let wanted = st.toast.is_some() && shown.notes.contains(&self.m.id);
+        let speed = match st.cfg.alerts.island_speed {
+            NoteSpeed::Fast => 0.8,
+            NoteSpeed::Smooth => 1.3,
+            NoteSpeed::Slow => 2.0,
+        };
+        let above = |r: Rect| px(rect(r.cx() - 45.0, r.y - r.h * 1.4, 90.0, 36.0), cx.scale);
+        match (self.note.as_mut(), wanted) {
+            (None, true) | (Some(_), true) => {
+                let (w, h) = views::size(st, &sh, cx.ctx, &What::Note);
+                let r = rect(((cx.ctx.w - w) / 2.0).round(), if bottom { 12.0 } else { layout::STRIP + 8.0 }, w, h);
+                if let Some(s) = self.note.as_mut() {
+                    s.update(&cx, &What::Note, r, dirty, motion.panel())?;
+                } else {
+                    let s = Surface::new(&cx, &self.style, size, &What::Note, r, (0.5, 0.0))?;
+                    self.panels.Children()?.InsertAtTop(&s.glass.root)?;
+                    s.glass.unfold(Home::new(px(r, cx.scale), above(r)), motion.opening().mul_f32(speed))?;
+                    self.note = Some(s);
+                }
+            }
+            (Some(_), false) => {
+                let s = self.note.take().unwrap();
+                s.glass.stow(Home::new(px(s.rect, cx.scale), above(s.rect)), motion.closing().mul_f32(speed))?;
+                self.leaving.push((s, None));
+            }
+            (None, false) => {}
         }
         self.haul(st, motion, shown.cargo.as_ref(), dirty)?;
         if self.cargo.is_none() {
@@ -654,7 +718,7 @@ impl Overlay {
             let r = px(r, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
         }
-        for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu].into_iter().flatten()) {
+        for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu, &self.note].into_iter().flatten()) {
             let r = px(s.rect, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(&s.what, s.rect.h) * k) as i32));
         }
@@ -696,7 +760,7 @@ impl Overlay {
                 }
             }
         }
-        for s in [&mut self.tip, &mut self.cargo].into_iter().flatten() {
+        for s in [&mut self.tip, &mut self.note, &mut self.cargo].into_iter().flatten() {
             s.swapped = false;
         }
         out
@@ -706,6 +770,7 @@ impl Overlay {
             Slot::Menu => self.menu.as_ref(),
             Slot::Sheet => self.sheet.as_ref(),
             Slot::Pop => self.pop.as_ref(),
+            Slot::Note => self.note.as_ref(),
             Slot::Bar(i) => self.bar.iter().find(|b| b.0 == i).map(|b| &b.1),
         }
     }
@@ -716,13 +781,14 @@ impl Overlay {
             Slot::Menu => self.menu.as_mut(),
             Slot::Sheet => self.sheet.as_mut(),
             Slot::Pop => self.pop.as_mut(),
+            Slot::Note => self.note.as_mut(),
             Slot::Bar(i) => self.bar.iter_mut().find(|b| b.0 == i).map(|b| &mut b.1),
         }?;
         Some(f(&cx, surface))
     }
     /// What is at a point, from the top layer down.
     pub fn hit(&self, st: &State, x: f32, y: f32) -> Option<(Slot, Option<Place>)> {
-        let mut slots = vec![Slot::Menu, Slot::Sheet, Slot::Pop];
+        let mut slots = vec![Slot::Menu, Slot::Note, Slot::Sheet, Slot::Pop];
         // An open panel covers its neighbours.
         let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| self.side.shows(b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));
         slots.extend(open.into_iter().chain(rest).map(|b| Slot::Bar(b.0)));
@@ -934,7 +1000,7 @@ impl Overlay {
                 next = Some(next.map_or(t, |n| n.min(t)));
             }
         };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
+        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.note, &mut self.cargo].into_iter().flatten()) {
             soon(s.tick(now));
         }
         self.leaving.retain_mut(|(s, c)| {

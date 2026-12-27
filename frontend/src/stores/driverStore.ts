@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { invoke } from '../lib/bridge';
 import { messageOf } from '../lib/errors';
 import { notify } from './notificationStore';
-import type { DeviceDriver, InstallOutcome, ScanReport } from '../types/drivers';
+import type { DeviceDriver, InstallOutcome, MakerUpdate, ScanReport } from '../types/drivers';
 
 type Phase = 'idle' | 'scanning' | 'installing';
 
@@ -77,7 +77,12 @@ export const useDriverStore = create<DriverState>((set, get) => ({
   },
 }));
 
-/** Updates available in a report (matched + unmatched, ignoring hidden ones). */
+/** Newer drivers on the makers' own pages, without the hidden ones. */
+export function makerUpdates(report: ScanReport | null): MakerUpdate[] {
+  return (report?.makerUpdates ?? []).filter((update) => !update.ignored);
+}
+
+/** Updates that can be installed from here (matched + unmatched, ignoring hidden ones). */
 export function updateCount(report: ScanReport | null): number {
   if (!report) return 0;
   return report.items.filter((item) => item.status === 'outdated').length + report.unmatchedOffers.length;
@@ -85,5 +90,5 @@ export function updateCount(report: ScanReport | null): number {
 
 export function issueCount(report: ScanReport | null): number {
   if (!report) return 0;
-  return updateCount(report) + report.items.filter((item) => item.status === 'missing' || item.status === 'problem').length;
+  return updateCount(report) + makerUpdates(report).length + report.items.filter((item) => item.status === 'missing' || item.status === 'problem').length;
 }

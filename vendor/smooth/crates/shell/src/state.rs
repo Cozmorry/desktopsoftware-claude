@@ -43,6 +43,8 @@ pub enum What {
     Carried(isize),
     Menu(Menu),
     Tip(String),
+    /// Utility: a notification at the top of the screen.
+    Note,
     Settings(Page),
     Welcome(u8),
 }
@@ -65,10 +67,16 @@ pub enum Menu {
     Uninstall(String),
     File(String),
     Bar,
+    /// Utility: when glass lies behind the whole bar.
+    Shelf,
     Power,
     /// The languages to choose from.
     Language,
     Stash(u64),
+    /// Utility: a row of the task manager, how important a process is, and which processors it may use.
+    Task(crate::views::taskman::Key),
+    Priority(crate::views::taskman::Which),
+    Affinity(crate::views::taskman::Which),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
 }
@@ -116,8 +124,11 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
-    /// Utility: the search in the settings.
+    /// Utility: the search in the settings, and in the task manager.
     Setting,
+    Tasks,
+    /// Utility: the name of the device in `State::naming`.
+    Device,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -127,6 +138,8 @@ pub enum Slide {
     App(String),
     Seek,
     Tint,
+    Shelf,
+    Shadow,
     IconSize,
 }
 
@@ -172,6 +185,8 @@ pub enum Act {
     CloseApp(String),
     EndTask(String),
     EndProcess(u32),
+    /// Utility: something in the task manager.
+    Task(crate::views::taskman::Do),
     Window(isize),
     ShowDesktop,
     CloseWindow(isize),
@@ -193,6 +208,9 @@ pub enum Act {
     TodoDone(usize),
     TodoDelete(usize),
     NoteOpen(u32),
+    /// Utility: show what one looks like, and give a device another name.
+    TestNote,
+    NameDevice(String),
     /// Show a thread of T3 Code.
     Agent(String),
     NoteDismiss(u32),
@@ -222,6 +240,8 @@ pub enum Act {
     Wallpaper(String),
     ScreenDay(i64),
     Url(String),
+    /// Something of the control panel.
+    Setting(String),
     Reveal(String),
     Copy(String),
     Town(Town),
@@ -379,6 +399,9 @@ pub struct State {
     pub sound: os::audio::Sound,
     pub mixer: bool,
     pub net: os::net::Net,
+    /// Utility: wireless devices and their batteries, and the one that is being named.
+    pub devices: Vec<os::batteries::Device>,
+    pub naming: Option<String>,
     pub battery: Option<os::power::Battery>,
     pub screens: Vec<os::power::Screen>,
     pub mode: Option<os::power::Mode>,
@@ -389,6 +412,8 @@ pub struct State {
     pub cpu: VecDeque<f32>,
     pub traffic: VecDeque<(f32, f32)>,
     pub top: Vec<os::stats::Process>,
+    /// Utility: the task manager.
+    pub tm: crate::views::taskman::Tasks,
 
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
@@ -423,6 +448,8 @@ pub struct State {
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
+    /// Everything that can be set in Windows, for the search.
+    pub tasks_of_windows: Vec<smooth_platform::tasks::Task>,
     /// What the list of copied things shows, and which part of them.
     pub clips: Vec<u64>,
     pub sort: Sort,
@@ -435,6 +462,8 @@ pub struct State {
     /// The main one of the screens with a bar.
     pub main: isize,
     pub claude_ready: bool,
+    /// Utility: the connected screens, the main one first, and what to call them. Known while the settings are open.
+    pub connected: Vec<(String, String)>,
     pub autostart: bool,
 }
 
@@ -469,6 +498,8 @@ impl State {
             sound: Default::default(),
             mixer: false,
             net: Default::default(),
+            devices: vec![],
+            naming: None,
             battery: None,
             screens: vec![],
             mode: None,
@@ -478,6 +509,7 @@ impl State {
             cpu: Default::default(),
             traffic: Default::default(),
             top: vec![],
+            tm: Default::default(),
             notes: vec![],
             notes_denied: false,
             toast: None,
@@ -506,6 +538,7 @@ impl State {
             drafts: Default::default(),
             field: None,
             results: vec![],
+            tasks_of_windows: vec![],
             clips: vec![],
             sort: Sort::All,
             selected: 0,
@@ -515,6 +548,7 @@ impl State {
             monitor: 0,
             main: 0,
             claude_ready: false,
+            connected: vec![],
             autostart: false,
         }
     }
@@ -595,7 +629,7 @@ impl State {
     }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
-        let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
+        let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now && !self.cfg.alerts.island);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
         if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
@@ -619,6 +653,10 @@ impl State {
         } else {
             Pill::Idle
         }
+    }
+    /// Utility: what a device is called.
+    pub fn device_name<'a>(&'a self, d: &'a os::batteries::Device) -> &'a str {
+        self.cfg.bar.device_names.get(&d.key).map_or(d.name.as_str(), |n| n.as_str())
     }
     /// T3 Code, if it is installed.
     pub fn t3(&self) -> Option<&os::apps::App> {

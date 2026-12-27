@@ -8,9 +8,11 @@ import { Button, IconButton } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { GlassCard } from '../ui/GlassCard';
 import { Switch } from '../ui/Switch';
+import { BarGlassStrength } from './controls';
 import { ISLANDS, islandInfo, moveIsland, toggleIsland } from './catalog';
 import { barFit, smaller } from './fit';
 import { ChoiceRow, Row, Rows, SwitchRow } from './rows';
+import { ScreenPicker } from './ScreenPicker';
 import { Note, WidgetSettings } from './WidgetsFrame';
 
 /** What is on the bar in its order, then what could be. */
@@ -115,19 +117,34 @@ function IconSize({ value }: { value: number }) {
 }
 
 function Controls({ options }: { options: WidgetOptions }) {
+  const several = useWidgetsStore((s) => (s.status?.screens.length ?? 0) > 1);
   return (
     <>
+      {several && (
+        <GlassCard title="Screens" subtitle="Choose where the bar appears. The other screens keep the Windows taskbar." className="lg:col-span-2">
+          <ScreenPicker options={options} />
+        </GlassCard>
+      )}
       <GlassCard title="On the bar" subtitle="From left to right. You can also drag them on the bar itself.">
         <Islands options={options} />
+      </GlassCard>
+      <GlassCard title="Background of the bar" subtitle="A strip of blurred glass behind all widgets. You also find it by right-clicking the bar.">
+        <Rows>
+          <ChoiceRow
+            options={options} name="barGlass" title="Glass behind the whole bar"
+            hint={{ maximised: 'Appears while an app is maximised.', open: 'Appears while any window is open on that screen.', always: 'Always there, like the taskbar of Windows.', never: 'Only the widgets themselves are glass.' }[options.barGlass]}
+            choices={[{ value: 'maximised', label: 'Maximised' }, { value: 'open', label: 'Window open' }, { value: 'always', label: 'Always' }, { value: 'never', label: 'Never' }]}
+          />
+          {options.barGlass !== 'never' && (
+            <Row title="Strength of that glass" hint="Less lets more of the wallpaper through.">
+              <BarGlassStrength options={options} />
+            </Row>
+          )}
+        </Rows>
       </GlassCard>
       <GlassCard title="Place and behaviour">
         <Rows>
           <ChoiceRow options={options} name="edge" title="Place on the screen" choices={[{ value: 'bottom', label: 'Bottom' }, { value: 'top', label: 'Top' }]} />
-          <ChoiceRow
-            options={options} name="barGlass" title="Glass behind the whole bar"
-            hint={{ maximised: 'Appears while a window is maximised, like the taskbar of Windows.', always: 'Always there, like the taskbar of Windows.', never: 'Only the widgets themselves are glass.' }[options.barGlass]}
-            choices={[{ value: 'maximised', label: 'Maximised' }, { value: 'always', label: 'Always' }, { value: 'never', label: 'Never' }]}
-          />
           <ChoiceRow
             options={options} name="startAt" title="Start opens"
             hint={{ apps: 'Above the app icons.', pill: 'Out of the clock pill, wherever that is on the bar.', left: 'At the left of the screen.', middle: 'In the middle of the screen.', right: 'At the right of the screen.' }[options.startAt]}
@@ -143,7 +160,6 @@ function Controls({ options }: { options: WidgetOptions }) {
           <IconSize value={options.iconSize} />
           <SwitchRow options={options} name="magnify" title="Icons grow under the pointer" />
           <SwitchRow options={options} name="floatingPanels" title="Floating panels" hint="Panels open above the bar, so nothing on it moves." />
-          <SwitchRow options={options} name="allScreens" title="On every screen" />
         </Rows>
       </GlassCard>
     </>

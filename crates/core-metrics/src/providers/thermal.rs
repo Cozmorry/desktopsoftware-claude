@@ -1,13 +1,14 @@
 // Copyright 2026 Tahsan Ahmed Rafat and contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Best-effort CPU temperature from ACPI thermal zones.
+//! Best-effort CPU temperature from the thermal zones of the firmware.
 //!
-//! `MSAcpi_ThermalZoneTemperature` is an ACPI *system* thermal zone, not a
-//! CPU-package sensor. Many desktops do not expose it, and where they do the
-//! value is often a coarse/trip-point reading. We report it with a reason
-//! that says exactly what it is; a missing or implausible reading is always
-//! `Unavailable` rather than a fake zero.
+//! These are zones of the *system*, not a sensor in the processor. Many
+//! desktops do not have them, and where they exist the value is often coarse.
+//! A missing or implausible reading is always `Unavailable` with a reason
+//! rather than a fake zero.
+
+use std::time::{Duration, Instant};
 
 use core_model::Metric;
 
@@ -16,33 +17,25 @@ mod windows_impl {
     use super::*;
     use wmi::WMIConnection;
 
-    /// Reads the first plausible ACPI thermal zone, if one exists.
-    pub fn read_acpi_zone() -> Metric<f32> {
-        let wmi = match WMIConnection::new() {
-            Ok(wmi) => wmi,
-            Err(_) => return unavailable("WMI is unavailable for thermal-zone queries"),
-        };
-        let query = "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature";
-        let rows: Vec<AcpiRow> = match wmi.raw_query(query) {
-            Ok(rows) => rows,
-            Err(_) => return unavailable("No ACPI thermal zone is exposed on this machine"),
-        };
-        for row in rows {
-            // WMI stores tenths of kelvin.
-            if let Some(celsius) = kelvin_to_celsius(row.current_temperature as f32 / 10.0) {
-                return Metric::available(celsius);
+    /// A connection to WMI. Opening one costs far more than a question.
+    pub struct Source(Option<WMIConnection>);
+
+    impl Source {
+        pub fn open() -> Self {
+            Self(WMIConnection::new().ok())
+        }
+
+        pub fn read(&self) -> Option<f32> {
+            match read_thermal_perf_class(self.0.as_ref()?) {
+                Metric::Available { value } => Some(value),
+                Metric::Unavailable { .. } => None,
             }
         }
-        unavailable("ACPI thermal zone returned no plausible temperature")
     }
 
-    /// Secondary source: the "Thermal Zone Information" performance class,
-    /// which some machines expose when the ACPI WMI class is empty.
-    pub fn read_thermal_perf_class() -> Metric<f32> {
-        let wmi = match WMIConnection::new() {
-            Ok(wmi) => wmi,
-            Err(_) => return unavailable("WMI is unavailable for thermal-zone queries"),
-        };
+    /// The "Thermal Zone Information" performance class: the thermal zones of
+    /// the firmware, on machines that have them.
+    fn read_thermal_perf_class(wmi: &WMIConnection) -> Metric<f32> {
         let query =
             "SELECT Temperature FROM Win32_PerfFormattedData_Counters_ThermalZoneInformation";
         let rows: Vec<ThermalPerfRow> = match wmi.raw_query(query) {
@@ -75,13 +68,6 @@ mod windows_impl {
     }
 
     #[derive(serde::Deserialize)]
-    #[serde(rename = "MSAcpi_ThermalZoneTemperature")]
-    struct AcpiRow {
-        #[serde(rename = "CurrentTemperature")]
-        current_temperature: u32,
-    }
-
-    #[derive(serde::Deserialize)]
     #[serde(rename = "Win32_PerfFormattedData_Counters_ThermalZoneInformation")]
     struct ThermalPerfRow {
         #[serde(rename = "Temperature", default)]
@@ -95,30 +81,46 @@ mod windows_impl {
 
 #[cfg(not(windows))]
 mod windows_impl {
-    use super::*;
-    pub fn read_acpi_zone() -> Metric<f32> {
-        Metric::unavailable("ACPI thermal zones are a Windows-only provider")
-    }
-    pub fn read_thermal_perf_class() -> Metric<f32> {
-        Metric::unavailable("Thermal performance counters are a Windows-only provider")
+    pub struct Source;
+    impl Source {
+        pub fn open() -> Self {
+            Self
+        }
+        pub fn read(&self) -> Option<f32> {
+            None
+        }
     }
 }
 
-/// CPU temperature from Windows itself: ACPI zone first, then thermal performance
-/// counters, or an honest `Unavailable` with the reason.
-pub fn cpu_temperature() -> Metric<f32> {
-    // Re-probe every tick: a sensor can appear after a driver finishes loading.
-    match windows_impl::read_acpi_zone() {
-        Metric::Available { value } => return Metric::available(value),
-        Metric::Unavailable { .. } => {}
+/// How long until a PC without a sensor is asked again: one can appear after
+/// a driver has finished loading.
+const ASK_AGAIN: Duration = Duration::from_secs(60);
+
+/// Windows' own temperature sensors. Belongs to one thread.
+#[derive(Default)]
+pub struct CpuTemperature {
+    source: Option<windows_impl::Source>,
+    nothing_since: Option<Instant>,
+}
+
+impl CpuTemperature {
+    pub fn read(&mut self) -> Metric<f32> {
+        if self
+            .nothing_since
+            .is_none_or(|since| since.elapsed() >= ASK_AGAIN)
+        {
+            let source = self.source.get_or_insert_with(windows_impl::Source::open);
+            if let Some(value) = source.read() {
+                self.nothing_since = None;
+                return Metric::available(value);
+            }
+            self.nothing_since = Some(Instant::now());
+            self.source = None;
+        }
+        Metric::unavailable(
+            "This PC doesn't share its CPU temperature with Windows. Run MSI Afterburner in the background and it shows here",
+        )
     }
-    match windows_impl::read_thermal_perf_class() {
-        Metric::Available { value } => return Metric::available(value),
-        Metric::Unavailable { .. } => {}
-    }
-    Metric::unavailable(
-        "This PC doesn't share its CPU temperature with Windows. Run MSI Afterburner in the background and it shows here",
-    )
 }
 
 #[cfg(test)]
@@ -127,7 +129,12 @@ mod tests {
 
     #[test]
     fn temperature_is_capability_gated() {
-        let reading = cpu_temperature();
+        let mut sensor = CpuTemperature::default();
+        let reading = sensor.read();
+        // Without a sensor the second question is not asked at all.
+        if matches!(reading, Metric::Unavailable { .. }) {
+            assert!(sensor.nothing_since.is_some() && sensor.source.is_none());
+        }
         if let Metric::Available { value } = reading {
             assert!(
                 (0.0..=150.0).contains(&value),

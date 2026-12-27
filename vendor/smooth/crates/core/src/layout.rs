@@ -49,6 +49,8 @@ fn usual(i: Island, tray: usize) -> f32 {
         Island::Tray if tray == 0 => -8.0,
         Island::Tray => 12.0 + 32.0 * tray as f32,
         Island::Ai | Island::Wallpaper | Island::ShowDesktop => 40.0,
+        Island::TaskManager => 72.0,
+        Island::Batteries => 150.0,
     }
 }
 /// With the gap to the next one.
@@ -197,7 +199,7 @@ mod tests {
         for centred in [true, false] {
             assert_eq!(bar_fit(&first, 0, centred, 1920.0), 1.0, "what everybody starts with has room");
             let fit = bar_fit(&all, 6, centred, 1920.0);
-            assert!((0.8..0.95).contains(&fit), "{fit}");
+            assert!((0.75..0.95).contains(&fit), "{fit}");
             assert_eq!(bar_fit(&all, 6, centred, 2560.0), 1.0);
             assert_eq!(bar_fit(&all, 6, centred, 1000.0), LEAST_FIT);
         }

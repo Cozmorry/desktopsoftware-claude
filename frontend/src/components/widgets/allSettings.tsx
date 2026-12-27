@@ -4,9 +4,10 @@ import type { ReactNode } from 'react';
 import type { WidgetOptions } from '../../types/widgets';
 import { AccentPicker } from './AccentPicker';
 import { GlassWindows } from './GlassWindows';
+import { ScreenPicker } from './ScreenPicker';
 import { Islands } from './WidgetBarPage';
 import { cleanCalendar, cleanGithub, cleanPath, PANELS } from './catalog';
-import { Choice, Language, ListControl, SliderControl, TextControl, Toggle, TownControl } from './controls';
+import { BarGlassStrength, Choice, Language, ListControl, ShadowStrength, SliderControl, TextControl, Toggle, TownControl } from './controls';
 import type { ChoiceName } from './controls';
 import { AUTOSTART_HINT, AutostartSwitch } from './rows';
 import type { KeysOf } from './rows';
@@ -91,10 +92,12 @@ export const SETTING_PAGES: SettingPage[] = [
             title: 'Tint', hint: 'How strongly the glass is coloured, here and behind other windows. Less is clearer.', words: 'transparency opacity clear',
             control: (options) => <SliderControl options={options} name="tint" label="Tint" min={0.3} max={0.95} step={0.01} show={(tint) => `${Math.round(((tint - 0.3) / 0.65) * 100)} %`} />,
           },
+          toggle('shadow', 'Shadow', { hint: 'Soft shadow around the bar and the panels.', words: 'depth dark edge' }),
+          { title: 'Strength of the shadow', hint: 'From 0 to 150 %.', words: 'depth dark', control: (options) => <ShadowStrength options={options} /> },
           { title: 'Typeface', hint: 'Name of an installed font; empty for the one of Windows.', words: 'font text', control: (options) => <TextControl options={options} name="font" label="Typeface" placeholder="Segoe UI" /> },
         ],
       },
-      { title: 'Windows with glass', settings: [], words: 'explorer apps programs transparent blur background discord browser menus right-click spring games', block: (options) => <GlassWindows options={options} /> },
+      { title: 'Windows with glass', settings: [], words: 'explorer apps programs paint snipping tool photos store windows transparent blur background discord browser menus right-click spring games', block: (options) => <GlassWindows options={options} /> },
       {
         title: 'Motion',
         settings: [
@@ -110,22 +113,31 @@ export const SETTING_PAGES: SettingPage[] = [
     id: 'bar', label: 'Bar', icon: PanelBottom,
     groups: [
       {
+        title: 'Background of the bar',
+        settings: [
+          choose('barGlass', 'Glass behind the whole bar', [['maximised', 'Maximised'], ['open', 'Window open'], ['always', 'Always'], ['never', 'Never']], { hint: 'Blurs what is behind the bar, from one side of the screen to the other.', words: 'background blur taskbar' }),
+          {
+            title: 'Strength of that glass', hint: 'Less lets more of the wallpaper through.', words: 'background blur opacity transparency',
+            control: (options) => <BarGlassStrength options={options} />,
+          },
+        ],
+      },
+      {
         title: 'Position',
         settings: [
           choose('edge', 'Place on the screen', [['bottom', 'Bottom'], ['top', 'Top']]),
           toggle('appsInMiddle', 'Keep the apps in the middle', { hint: 'Always in the middle of the screen. When one side is full, the widgets at its end move to the other side.', words: 'centre center align balance' }),
-          choose('barGlass', 'Glass behind the whole bar', [['maximised', 'Maximised'], ['always', 'Always'], ['never', 'Never']], { hint: 'Like the taskbar of Windows.', words: 'background blur' }),
           choose('startAt', 'Start opens', [['apps', 'Apps'], ['pill', 'Pill'], ['left', 'Left'], ['middle', 'Middle'], ['right', 'Right']], { words: 'start menu position' }),
           toggle('floatingPanels', 'Floating panels', { hint: 'Panels open above the bar, so nothing on it moves.' }),
           toggle('trayAuto', 'Show new tray icons by themselves', { hint: 'Those you switch off in quick settings stay off.', words: 'background automatic pin notification area systray' }),
           toggle('shrink', 'Make room for all widgets', { hint: 'Everything gets a little smaller when the bar is full.', words: 'overlap fit space shrink' }),
           choose('hide', 'Hide by itself', [['never', 'Never'], ['covered', 'When covered'], ['always', 'Always']], { hint: 'Touch the edge of the screen to bring it back.', words: 'autohide' }),
           toggle('reserveSpace', 'Keep space for the bar', { hint: 'Maximised windows end where it begins.', when: (options) => options.hide === 'never', otherwise: 'Only for a bar that never hides.' }),
-          toggle('allScreens', 'On every screen', { words: 'monitor display second' }),
+          { title: 'Screens with the bar', hint: 'The other screens keep the Windows taskbar.', words: 'monitor display second every multiple taskbar', wide: true, control: (options) => <ScreenPicker options={options} /> },
           choose('appsOn', 'Open apps', [['everywhere', 'All'], ['main-and-own', 'All on main'], ['own', 'Only its own']], { hint: 'On the bar of each screen.', when: (options) => options.allScreens, otherwise: 'Only with the bar on every screen.' }),
         ],
       },
-      { title: 'On the bar', settings: [], words: 'islands order disks memory processor network github screen time wallpaper tray show desktop', block: (options) => <Islands options={options} /> },
+      { title: 'On the bar', settings: [], words: 'islands order disks memory processor network github screen time wallpaper tray show desktop task manager', block: (options) => <Islands options={options} /> },
       {
         title: 'Apps',
         settings: [
@@ -168,6 +180,15 @@ export const SETTING_PAGES: SettingPage[] = [
   {
     id: 'alerts', label: 'Notifications', icon: Bell,
     groups: [
+      {
+        title: 'Notification island',
+        settings: [
+          toggle('noteIsland', 'Notification island', { hint: 'Notifications glide in at the top of the screen instead of in the pill.', words: 'top dynamic toast banner' }),
+          choose('noteIslandSize', 'Size of the island', [['auto', 'Auto'], ['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], { words: 'notification' }),
+          choose('noteIslandOn', 'Show it on', [['main', 'Main screen'], ['active', 'Screen in use'], ['every', 'Every screen']], { words: 'notification monitor display' }),
+          choose('noteIslandSpeed', 'How fast it moves', [['fast', 'Fast'], ['smooth', 'Smooth'], ['slow', 'Very smooth']], { hint: 'To see one, open the widgets’ own settings and press Send under Notifications.', words: 'notification animation speed test' }),
+        ],
+      },
       {
         title: 'In the pill',
         settings: [

@@ -19,6 +19,10 @@ const status: WidgetStatus = {
   taskbarHidden: false,
   startWithWindows: false,
   trayIcons: 0,
+  screens: [
+    { key: 'DISPLAY#ACR0B96#1', number: 1, name: 'EK220Q H3', primary: true, x: 0, y: 0, width: 1920, height: 1080, taskbar: true },
+    { key: 'DISPLAY#DHI0866#2', number: 2, name: 'LM22-B201SW', primary: false, x: 1920, y: 0, width: 1920, height: 1080, taskbar: query.get('taskbar') !== '0' },
+  ],
   options: { ...WIDGET_DEFAULTS },
   optionsError: null,
 };
@@ -44,6 +48,11 @@ async function mockRender(dark: boolean): Promise<unknown> {
 export async function mockWidgets(command: string, args?: Record<string, unknown>): Promise<unknown> {
   if (command === 'widgets_programs') {
     return programs;
+  }
+  // `&firstStart=1` shows what a new installation says.
+  if (command === 'widgets_introduce') return query.has('firstStart');
+  if (command === 'widgets_windows_apps') {
+    return [['mspaint.exe', 'Paint'], ['snippingtool.exe', 'Snipping Tool'], ['photos.exe', 'Photos'], ['winstore.app.exe', 'Microsoft Store'], ['time.exe', 'Clock'], ['msedge.exe', 'Microsoft Edge']].map(([file, name], index) => ({ file, name, running: index < 1 }));
   }
   if (command === 'widgets_forget_program') {
     programs = programs.filter(({ file }) => file !== args?.file);

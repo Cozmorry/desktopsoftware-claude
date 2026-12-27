@@ -12,6 +12,7 @@ import { saveSettings, useSettingsStore } from '../../stores/settingsStore';
 import { issueCount, updateCount, useDriverStore } from '../../stores/driverStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useWidgetsStore } from '../../stores/widgetsStore';
+import { WidgetsLogo } from '../widgets/WidgetsLogo';
 import type { ViewId } from '../../types/models';
 import { GROUP_LABEL, GROUP_ORDER, ROUTES, routeFor } from '../app-shell/routes';
 import type { AppMode, RouteDef, RouteGroup } from '../app-shell/routes';
@@ -240,7 +241,11 @@ function ModeSwitch({ expanded }: { expanded: boolean }) {
                 aria-hidden
               />
             )}
-            <Icon size={14} strokeWidth={active ? 2.2 : 1.9} className={cn('relative shrink-0', active && 'text-accent')} aria-hidden />
+            {value === 'widgets' ? (
+              <WidgetsLogo size={16} className={cn('relative transition-opacity', !active && 'opacity-70')} />
+            ) : (
+              <Icon size={14} strokeWidth={active ? 2.2 : 1.9} className={cn('relative shrink-0', active && 'text-accent')} aria-hidden />
+            )}
             {expanded && <span className="relative truncate">{short}</span>}
             {value === 'drivers' && driverIssues > 0 && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />}
           </button>
@@ -309,9 +314,7 @@ function WidgetsCard({ expanded }: { expanded: boolean }) {
       className={cn('flex w-full items-center gap-3 rounded-[16px] p-2 text-left transition-colors hover:bg-[var(--hover)]', !expanded && 'justify-center')}
       style={{ background: expanded ? 'var(--surface-sunken)' : undefined }}
     >
-      <span className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full text-accent" style={{ background: 'rgb(var(--accent-rgb) / 0.14)' }}>
-        <PanelsTopLeft size={17} aria-hidden />
-      </span>
+      <WidgetsLogo size={38} />
       <Label show={expanded} className="flex min-w-0 flex-col">
         <span className="text-[12px] font-semibold text-text">Widgets</span>
         <span className="flex items-center gap-1.5 text-[11px] text-muted">

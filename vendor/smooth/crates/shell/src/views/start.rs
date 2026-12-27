@@ -36,7 +36,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     if searching(st) {
         let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
         // Enough for any of them, so that it stays as it is while going through the list.
-        let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
+        let list = st.results.iter().map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
         return (800.0f32.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
     }
     let pins = pinned(st).len().div_ceil(COLS).clamp(1, 3) as f32;
@@ -100,6 +100,9 @@ fn tile(ui: &mut Ui, r: Rect, id: &str) {
 }
 
 pub fn body(ui: &mut Ui) {
+    if searching(ui.st) {
+        return hits(ui);
+    }
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
     ui.text(tr("Pinned"), a.cut_top(30.0).inset(6.0, 0.0), 13.0, 600, c.dim);
@@ -136,26 +139,15 @@ pub fn body(ui: &mut Ui) {
     }
 }
 
-fn results(ui: &mut Ui, mut a: Rect) {
+/// The list on the left.
+fn hits(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
-    let mut foot = a.cut_bottom(20.0);
-    for (key, what) in [("Enter", tr("Open")), ("Ctrl + Enter", tr("As administrator")), ("↑ ↓", tr("Choose")), ("Esc", tr("Close"))] {
-        let w = ui.p.measure(key, 11.0, 600) + 12.0;
-        let k = foot.cut_left(w);
-        ui.p.fill(k, 6.0, c.track);
-        ui.center(key, k, 11.0, 600, c.dim);
-        foot.cut_left(7.0);
-        let w = ui.p.measure(what, 11.5, 400) + 18.0;
-        ui.text(what, foot.cut_left(w), 11.5, 400, c.faint);
+    let mut a = ui.p.area();
+    if st.results.len() > ROWS {
+        // The scroll bar has its own place.
+        a.cut_right(crate::ui::LANE);
     }
-    a.cut_bottom(12.0);
-    let mut side = a.cut_right(a.w * 0.4);
-    a.cut_right(14.0);
-    if st.results.is_empty() {
-        ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Search));
-        return;
-    }
-    for (i, h) in st.results.iter().take(ROWS).enumerate() {
+    for (i, h) in st.results.iter().enumerate() {
         let r = a.cut_top(ROW);
         let q = r.inset(0.0, 1.5);
         if i == st.selected {
@@ -181,6 +173,29 @@ fn results(ui: &mut Ui, mut a: Rect) {
             ui.text(&h.sub, rect(r.x, r.y + 24.0, r.w, 17.0), 11.5, 400, c.dim);
         }
     }
+}
+
+fn results(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let mut foot = a.cut_bottom(20.0);
+    for (key, what) in [("Enter", tr("Open")), ("Ctrl + Enter", tr("As administrator")), ("↑ ↓", tr("Choose")), ("Esc", tr("Close"))] {
+        let w = ui.p.measure(key, 11.0, 600) + 12.0;
+        let k = foot.cut_left(w);
+        ui.p.fill(k, 6.0, c.track);
+        ui.center(key, k, 11.0, 600, c.dim);
+        foot.cut_left(7.0);
+        let w = ui.p.measure(what, 11.5, 400) + 18.0;
+        ui.text(what, foot.cut_left(w), 11.5, 400, c.faint);
+    }
+    a.cut_bottom(12.0);
+    let mut side = a.cut_right(a.w * 0.4);
+    a.cut_right(14.0);
+    if st.results.is_empty() {
+        ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Search));
+        return;
+    }
+    ui.out.body = Some((a, st.results.len() as f32 * ROW));
+    ui.out.bar = st.results.len() > ROWS;
     let Some(h) = st.results.get(st.selected) else { return };
     ui.card(side);
     side = side.inset(14.0, 16.0);

@@ -266,7 +266,7 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
         const { mockWallpaper, mockWidgets } = await import('./widgetMocks');
         return (await (command === 'window_wallpaper' ? mockWallpaper() : mockWidgets(command, args))) as T;
       }
-      if (command.startsWith('drivers_') || command.startsWith('game_components')) {
+      if (command.startsWith('drivers_') || command.startsWith('game_components') || command.startsWith('programs_')) {
         if (!sampleDriverData) return noHardwareInPreview<T>(command);
         const { mockDrivers } = await import('./driverMocks');
         return (await mockDrivers(command, args)) as T;

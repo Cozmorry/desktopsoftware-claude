@@ -30,6 +30,9 @@ const VIEWS: &[&str] = &[
     "widget-cpu",
     "widget-memory",
     "widget-disk",
+    "widget-taskmanager",
+    "widget-batteries",
+    "note",
 ];
 /// Sharp on high-DPI screens, and still under a megabyte in all.
 const SCALE: &str = "scale=1.5";

@@ -1,5 +1,6 @@
 import {
   AppWindow,
+  BatteryMedium,
   Bell,
   Bot,
   Calculator,
@@ -22,12 +23,13 @@ import {
   RectangleEllipsis,
   Settings,
   Smartphone,
+  SquareActivity,
   SquareMenu,
   SquareTerminal,
   Timer,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { WidgetProgram, WidgetStatus } from '../../types/widgets';
+import type { WidgetOptions, WidgetProgram, WidgetStatus } from '../../types/widgets';
 
 export interface IslandInfo {
   id: string;
@@ -52,6 +54,8 @@ export const ISLANDS: IslandInfo[] = [
   { id: 'screen-time', label: 'Screen time', hint: 'Time spent in apps today', icon: Smartphone },
   { id: 'wallpaper', label: 'Wallpaper', hint: 'Change it from the bar', icon: Image },
   { id: 'tray', label: 'Tray icons', hint: 'Apps in the background. Switch single ones off in quick settings', icon: Pin },
+  { id: 'task-manager', label: 'Task Manager', hint: 'Processes, hardware, startup apps and services', icon: SquareActivity },
+  { id: 'batteries', label: 'Device batteries', hint: 'Wireless mice, headsets, keyboards and controllers', icon: BatteryMedium },
   { id: 'show-desktop', label: 'Show desktop', hint: 'Hides all windows and brings them back', icon: Monitor },
 ];
 
@@ -78,6 +82,22 @@ export const PANELS: { key: PanelKey; label: string; hint: string; icon: LucideI
   { key: 'calendar', label: 'Calendar', hint: 'The week and your events', icon: CalendarDays },
 ];
 
+/** What decides whether a program without a switch of its own has glass. */
+type GlassChoice = Pick<WidgetOptions, 'glassApps' | 'glassExcept' | 'glassAlso'>;
+
+/** Whether an app that comes with Windows has glass: by itself, or as one of all others. */
+export function hasGlass({ glassApps, glassExcept, glassAlso }: GlassChoice, file: string): boolean {
+  return glassAlso.includes(file) || (glassApps.includes('others') && !glassExcept.includes(file));
+}
+
+/** The lists after switching these apps. They keep it whatever happens to the switch for all others. */
+export function switchGlass({ glassExcept, glassAlso }: GlassChoice, files: string[], on: boolean): Pick<GlassChoice, 'glassExcept' | 'glassAlso'> {
+  const without = (list: string[]) => list.filter((file) => !files.includes(file));
+  return on
+    ? { glassAlso: [...without(glassAlso), ...files], glassExcept: without(glassExcept) }
+    : { glassAlso: without(glassAlso), glassExcept: [...without(glassExcept), ...files] };
+}
+
 /** The widgets by the name they are painted under. */
 export function partsFor(battery: boolean): { view: string; name: string; what: string }[] {
   return [
@@ -93,6 +113,9 @@ export function partsFor(battery: boolean): { view: string; name: string; what: 
     { view: 'widget-cpu', name: 'Processor', what: 'Load over time and the apps behind it.' },
     { view: 'widget-memory', name: 'Memory', what: 'What uses your RAM.' },
     { view: 'widget-disk', name: 'Disks', what: 'Free space on every drive.' },
+    { view: 'widget-taskmanager', name: 'Task Manager', what: 'Processes, hardware with a graph for each part, app history, startup apps, users, details and services.' },
+    { view: 'widget-batteries', name: 'Device batteries', what: 'Your wireless mouse, headset, keyboard and controller. Choose it under Bar.' },
+    { view: 'note', name: 'Notification island', what: 'Notifications at the top of the screen, if you like. Switch it on under Look.' },
   ];
 }
 

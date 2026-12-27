@@ -1,11 +1,39 @@
 // Copyright 2026 Tahsan Ahmed Rafat and contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Builds a [`ScanReport`] from the device inventory and Windows Update offers.
+//! Builds a [`ScanReport`] from the device inventory and what the online
+//! sources offer.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+use crate::makers::{MakerUpdate, SourceState};
+use crate::online::compare;
 use crate::{DeviceDriver, DriverOffer, DriverStatus, ScanItem, ScanReport, now_ms, problems};
+
+/// What a scan found online.
+pub struct Found {
+    pub windows_update: Result<Vec<DriverOffer>, String>,
+    /// From the Microsoft Update Catalog, by device ID.
+    pub catalog: Result<HashMap<String, DriverOffer>, String>,
+    pub makers: Vec<MakerUpdate>,
+    pub maker_states: Vec<SourceState>,
+}
+
+/// Of two drivers for a device, the newer one: by date, then by version, as
+/// Windows chooses. Windows Update wins a tie; it tests what it offers.
+fn newer(windows_update: DriverOffer, catalog: DriverOffer) -> DriverOffer {
+    let order = catalog.date.cmp(&windows_update.date).then_with(|| {
+        compare(
+            catalog.version.as_deref().unwrap_or(""),
+            windows_update.version.as_deref().unwrap_or(""),
+        )
+    });
+    if order.is_gt() {
+        catalog
+    } else {
+        windows_update
+    }
+}
 
 /// Finds the offer published for one of the device's hardware IDs.
 fn offer_for<'a>(
@@ -28,13 +56,33 @@ fn offer_for<'a>(
 /// Joins devices and offers. `ignored` holds update IDs the user hid.
 pub fn build_report(
     devices: Vec<DeviceDriver>,
-    offers: Result<Vec<DriverOffer>, String>,
+    found: Found,
     ignored: &HashSet<String>,
 ) -> ScanReport {
-    let (offers, online, offer_error) = match offers {
-        Ok(offers) => (offers, true, None),
-        Err(error) => (Vec::new(), false, Some(error)),
-    };
+    let mut sources = vec![
+        SourceState::new(
+            "Windows Update",
+            found
+                .windows_update
+                .as_ref()
+                .map(|_| ())
+                .map_err(Clone::clone),
+        ),
+        SourceState::new(
+            "Microsoft Update Catalog",
+            found.catalog.as_ref().map(|_| ()).map_err(Clone::clone),
+        ),
+    ];
+    // One of the two is enough to know whether a driver is current.
+    let online = sources.iter().any(|source| source.ok);
+    sources.extend(found.maker_states);
+    let offer_error = found.windows_update.as_ref().err().cloned();
+    let offers = found.windows_update.unwrap_or_default();
+    let mut catalog = found.catalog.unwrap_or_default();
+    let mut maker_updates = found.makers;
+    for update in &mut maker_updates {
+        update.ignored = ignored.contains(&update.id);
+    }
     let mut taken = HashSet::new();
     let mut items = Vec::with_capacity(devices.len());
     for device in devices {
@@ -42,6 +90,10 @@ pub fn build_report(
             taken.insert(index);
             offer.clone()
         });
+        let offer = match (offer, catalog.remove(&device.device_id)) {
+            (Some(a), Some(b)) => Some(newer(a, b)),
+            (a, b) => a.or(b),
+        };
         let ignored_offer = offer
             .as_ref()
             .is_some_and(|offer| ignored.contains(&offer.update_id));
@@ -73,31 +125,22 @@ pub fn build_report(
         unmatched_offers,
         online,
         offer_error,
+        maker_updates,
+        sources,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::DriverCategory;
+    use crate::{OfferSource, test_device as device};
 
-    fn device(id: &str, hardware: &str, problem: u32) -> DeviceDriver {
-        DeviceDriver {
-            device_id: id.into(),
-            name: id.into(),
-            category: DriverCategory::Display,
-            class: "Display".into(),
-            manufacturer: String::new(),
-            provider: String::new(),
-            version: "1.0".into(),
-            date: None,
-            inf: "oem1.inf".into(),
-            signed: true,
-            signer: String::new(),
-            hardware_ids: vec![hardware.into()],
-            problem_code: problem,
-            problem: None,
-            is_virtual: false,
+    fn windows_update(offers: Result<Vec<DriverOffer>, String>) -> Found {
+        Found {
+            catalog: offers.clone().map(|_| HashMap::new()),
+            windows_update: offers,
+            makers: Vec::new(),
+            maker_states: Vec::new(),
         }
     }
 
@@ -114,7 +157,47 @@ mod tests {
             date: None,
             size_bytes: None,
             description: String::new(),
+            source: OfferSource::WindowsUpdate,
         }
+    }
+
+    #[test]
+    fn the_newer_of_two_sources_is_offered() {
+        let dated = |id: &str, date: &str, version: &str| DriverOffer {
+            date: Some(date.into()),
+            version: Some(version.into()),
+            ..offer(id, "PCI\\VEN_1&DEV_2")
+        };
+        let scan = |catalog: DriverOffer| {
+            let report = build_report(
+                vec![device("nic", "PCI\\VEN_1&DEV_2", 0)],
+                Found {
+                    catalog: Ok(HashMap::from([("nic".to_owned(), catalog)])),
+                    ..windows_update(Ok(vec![dated("wu", "2026-01-01", "5.0")]))
+                },
+                &HashSet::new(),
+            );
+            assert!(report.unmatched_offers.is_empty());
+            report.items[0].offer.as_ref().unwrap().update_id.clone()
+        };
+        assert_eq!(scan(dated("catalog:1", "2026-09-08", "6.0")), "catalog:1");
+        assert_eq!(scan(dated("catalog:1", "2025-09-08", "6.0")), "wu");
+        assert_eq!(scan(dated("catalog:1", "2026-01-01", "5.0")), "wu");
+    }
+
+    #[test]
+    fn one_source_that_answers_is_enough() {
+        let report = build_report(
+            vec![device("nic", "X", 0)],
+            Found {
+                catalog: Ok(HashMap::new()),
+                ..windows_update(Err("service is off".into()))
+            },
+            &HashSet::new(),
+        );
+        assert!(report.online);
+        assert_eq!(report.offer_error.as_deref(), Some("service is off"));
+        assert_eq!(report.sources.iter().filter(|source| source.ok).count(), 1);
     }
 
     #[test]
@@ -129,7 +212,7 @@ mod tests {
             offer("u1", "pci\\ven_1&dev_2"),
             offer("u2", "ACPI\\NOPE"),
         ]);
-        let report = build_report(devices, offers, &HashSet::new());
+        let report = build_report(devices, windows_update(offers), &HashSet::new());
         let status: Vec<_> = report.items.iter().map(|item| item.status).collect();
         assert_eq!(
             status,
@@ -149,7 +232,7 @@ mod tests {
         let ignored = HashSet::from(["u1".to_owned()]);
         let report = build_report(
             vec![device("gpu", "X", 0)],
-            Ok(vec![offer("u1", "X")]),
+            windows_update(Ok(vec![offer("u1", "X")])),
             &ignored,
         );
         assert_eq!(report.items[0].status, DriverStatus::UpToDate);
@@ -160,7 +243,7 @@ mod tests {
     fn offline_scan_keeps_inventory() {
         let report = build_report(
             vec![device("gpu", "X", 0)],
-            Err("offline".into()),
+            windows_update(Err("offline".into())),
             &HashSet::new(),
         );
         assert!(!report.online);

@@ -9,6 +9,7 @@ pub mod drivers;
 pub mod files;
 pub mod maintenance;
 pub mod monitor;
+pub mod programs;
 pub mod system;
 pub mod updater;
 pub mod widgets;

@@ -47,7 +47,7 @@ export function AutostartSwitch() {
 }
 export const AUTOSTART_HINT = 'If the widgets are on when you shut down or restart, they come back after you sign in.';
 
-export function ChoiceRow<K extends 'theme' | 'glass' | 'glassText' | 'motion' | 'size' | 'edge' | 'barGlass' | 'startAt' | 'hide'>({
+export function ChoiceRow<K extends 'theme' | 'glass' | 'glassText' | 'glassBehind' | 'motion' | 'size' | 'edge' | 'barGlass' | 'startAt' | 'hide' | 'noteIslandSize' | 'noteIslandOn' | 'noteIslandSpeed'>({
   options, name, title, hint, choices,
 }: {
   options: WidgetOptions;

@@ -6,7 +6,7 @@ use crate::util::data_dir;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -123,6 +123,49 @@ pub fn finish(time: Duration) -> bool {
     }
 }
 
+/// Utility: the screens that keep the taskbar of Windows, because there is no bar of ours.
+static LEFT_ALONE: Mutex<Vec<isize>> = Mutex::new(vec![]);
+
+fn left_alone(h: HWND) -> bool {
+    let monitor = unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) }.0 as isize;
+    LEFT_ALONE.lock().unwrap_or_else(|e| e.into_inner()).contains(&monitor)
+}
+/// Whether some screens show it while others do not.
+pub fn shared() -> bool {
+    !LEFT_ALONE.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+}
+/// Utility: which screens keep it. What was hidden there comes back, and what is not named any more is hidden.
+pub fn leave(monitors: Vec<isize>) {
+    let mut now = LEFT_ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    if *now == monitors {
+        return;
+    }
+    *now = monitors;
+    drop(now);
+    if !hidden() || RETURNED.load(SeqCst) {
+        return;
+    }
+    for h in explorer_bars().into_iter().filter(|h| left_alone(*h)) {
+        unsafe {
+            let _ = ShowWindowAsync(h, SW_SHOWNA);
+        }
+    }
+    cover_again();
+}
+/// How Explorer should treat its taskbars while ours is there. Moving out of the way is one setting for all of them, so
+/// a screen that keeps its taskbar needs it to be as the user had it.
+fn wanted() -> u32 {
+    let before = std::fs::read_to_string(note()).ok().and_then(|t| t.trim().parse().ok());
+    state_for(shared(), before)
+}
+fn state_for(shared: bool, before: Option<u32>) -> u32 {
+    if shared {
+        before.unwrap_or(ABS_ALWAYSONTOP)
+    } else {
+        ABS_AUTOHIDE
+    }
+}
+
 /// It is being given back, so nobody may hide it again.
 static RETURNED: AtomicBool = AtomicBool::new(false);
 
@@ -138,7 +181,7 @@ pub fn hide() {
         RETURNED.store(false, SeqCst);
         // Out of sight first: that needs no answer.
         cover();
-        set_state(ABS_AUTOHIDE);
+        set_state(wanted());
         cover();
     });
 }
@@ -147,7 +190,7 @@ pub fn cover() {
     if RETURNED.load(SeqCst) || !hidden() {
         return;
     }
-    for h in explorer_bars() {
+    for h in explorer_bars().into_iter().filter(|h| !left_alone(*h)) {
         unsafe {
             if IsWindowVisible(h).as_bool() {
                 // Not waiting: if Explorer hangs, the bar must not hang with it.
@@ -161,7 +204,7 @@ pub fn cover_again() {
     cover();
     ask(|| {
         if !RETURNED.load(SeqCst) && hidden() {
-            set_state(ABS_AUTOHIDE);
+            set_state(wanted());
             cover();
         }
     });
@@ -225,6 +268,20 @@ pub fn strip_rect(m: &crate::util::Monitor, top: bool, height: i32) -> RECT {
     let h = height.max(0);
     let (from, to) = if top { (m.y, m.y + h) } else { (m.y + m.h - h, m.y + m.h) };
     RECT { left: m.x, top: from, right: m.x + m.w, bottom: to }
+}
+
+/// Utility: how much of the edge is taken, in pixels.
+pub fn taken(work: (i32, i32, i32, i32), m: &crate::util::Monitor, top: bool) -> i32 {
+    if top {
+        work.1 - m.y
+    } else {
+        m.y + m.h - work.3
+    }
+}
+/// Utility: the height to ask for so that `wanted` is taken in all. A taskbar that is only out of sight, because another
+/// screen still shows its own, keeps its place, and Explorer puts our strip on top of that.
+pub fn strip_height(asked: i32, wanted: i32, taken: i32) -> i32 {
+    (asked + wanted - taken).clamp(1, wanted.max(1))
 }
 
 /// Whether `work` (`left, top, right, bottom`) still overlaps the reserved edge strip.
@@ -329,6 +386,25 @@ mod tests {
         assert!(!strip_uncovered((-1920, 180, 0, 1320), &m, true, 60));
         assert!(!strip_uncovered((-1920, 220, 0, 1320), &m, true, 60));
         assert!(!strip_uncovered((-1920, 120, 0, 1320), &m, false, 0));
+    }
+    #[test]
+    fn a_screen_without_our_bar_keeps_the_taskbar_as_it_was() {
+        assert_eq!(state_for(false, Some(ABS_ALWAYSONTOP)), ABS_AUTOHIDE);
+        assert_eq!(state_for(true, Some(ABS_ALWAYSONTOP)), ABS_ALWAYSONTOP);
+        assert_eq!(state_for(true, Some(ABS_AUTOHIDE)), ABS_AUTOHIDE, "the user had it that way");
+        assert_eq!(state_for(true, None), ABS_ALWAYSONTOP);
+    }
+    #[test]
+    fn a_strip_makes_up_for_the_taskbar_behind_it() {
+        let m = crate::util::Monitor { id: 1, name: String::new(), x: 0, y: 0, w: 1920, h: 1080, scale: 1.0, primary: true };
+        assert_eq!(taken((0, 0, 1920, 1022), &m, false), 58);
+        assert_eq!(taken((0, 40, 1920, 1080), &m, true), 40);
+        // Ours alone: stays. On top of a taskbar of 48: as much less.
+        assert_eq!(strip_height(58, 58, 58), 58);
+        assert_eq!(strip_height(58, 58, 106), 10);
+        // The taskbar is gone again.
+        assert_eq!(strip_height(10, 58, 10), 58);
+        assert_eq!(strip_height(10, 58, 200), 1, "never nothing");
     }
     #[test]
     #[ignore = "opens a window of Windows for a moment"]

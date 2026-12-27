@@ -14,11 +14,29 @@ interface MetricsState {
   diskReadHistory: number[];
   diskWriteHistory: number[];
   push: (snapshot: SystemSnapshot) => void;
+  /** Whether the window can be seen. While it can't, samples wait and nothing is painted. */
+  setWatched: (watched: boolean) => void;
 }
 
-function append(history: number[], value: number): number[] {
-  const next = [...history, value];
-  return next.length > HISTORY_CAPACITY ? next.slice(next.length - HISTORY_CAPACITY) : next;
+/** Samples that came while nobody could see the window. */
+let waiting: SystemSnapshot[] = [];
+let watched = true;
+
+function append(history: number[], values: number[]): number[] {
+  return [...history, ...values].slice(-HISTORY_CAPACITY);
+}
+
+/** The state with these samples added. */
+function added(state: MetricsState, samples: SystemSnapshot[]): Partial<MetricsState> {
+  return {
+    latest: samples.at(-1) ?? state.latest,
+    cpuHistory: append(state.cpuHistory, samples.map((sample) => sample.cpu.usagePercent)),
+    ramHistory: append(state.ramHistory, samples.map((sample) => sample.memory.usagePercent)),
+    rxHistory: append(state.rxHistory, samples.map((sample) => sample.network.rxBytesPerSec)),
+    txHistory: append(state.txHistory, samples.map((sample) => sample.network.txBytesPerSec)),
+    diskReadHistory: append(state.diskReadHistory, samples.map((sample) => sample.disk?.readBytesPerSec ?? 0)),
+    diskWriteHistory: append(state.diskWriteHistory, samples.map((sample) => sample.disk?.writeBytesPerSec ?? 0)),
+  };
 }
 
 export const useMetricsStore = create<MetricsState>((set) => ({
@@ -29,16 +47,17 @@ export const useMetricsStore = create<MetricsState>((set) => ({
   txHistory: [],
   diskReadHistory: [],
   diskWriteHistory: [],
-  push: (snapshot) =>
-    set((state) => ({
-      latest: snapshot,
-      cpuHistory: append(state.cpuHistory, snapshot.cpu.usagePercent),
-      ramHistory: append(state.ramHistory, snapshot.memory.usagePercent),
-      rxHistory: append(state.rxHistory, snapshot.network.rxBytesPerSec),
-      txHistory: append(state.txHistory, snapshot.network.txBytesPerSec),
-      diskReadHistory: append(state.diskReadHistory, snapshot.disk?.readBytesPerSec ?? 0),
-      diskWriteHistory: append(state.diskWriteHistory, snapshot.disk?.writeBytesPerSec ?? 0),
-    })),
+  push: (snapshot) => {
+    if (watched) set((state) => added(state, [snapshot]));
+    else waiting = [...waiting, snapshot].slice(-HISTORY_CAPACITY);
+  },
+  setWatched: (now) => {
+    watched = now;
+    if (!now || waiting.length === 0) return;
+    const samples = waiting;
+    waiting = [];
+    set((state) => added(state, samples));
+  },
 }));
 
 /** Milliseconds between two samples, to say how much time a chart covers. */

@@ -9,7 +9,7 @@ use core_model::Metric;
 
 #[test]
 fn live_providers_are_honest() {
-    match thermal::cpu_temperature() {
+    match thermal::CpuTemperature::default().read() {
         Metric::Available { value } => assert!((0.0..=150.0).contains(&value)),
         Metric::Unavailable { reason } => assert!(!reason.is_empty()),
     }

@@ -375,6 +375,7 @@ mod imp {
                     .Description()
                     .map(|v| v.to_string())
                     .unwrap_or_default(),
+                source: crate::OfferSource::WindowsUpdate,
                 title,
             })
         }

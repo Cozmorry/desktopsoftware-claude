@@ -29,14 +29,17 @@ pub enum Msg {
     Levels([f32; os::audio::BANDS]),
     Sound(os::audio::Sound),
     Net(os::net::Net),
+    Batteries(Vec<os::batteries::Device>),
     Screens(Vec<os::power::Screen>),
     Schemes((Option<os::power::Mode>, Vec<os::power::Plan>)),
     InUse(os::privacy::InUse),
     Notes(os::notify::Event),
     Tray(os::tray::Event),
     Windows(os::wins::Change),
-    Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
+    Stats(os::stats::Stats, Option<Vec<os::stats::Process>>, Option<Box<Report>>),
     Copied(Copied),
+    /// Utility: the file with the memory of a program, or none if Windows refused.
+    Dumped(String, Option<String>),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
     /// It has been let go; `true` when somebody took it.
@@ -52,6 +55,7 @@ pub enum Msg {
     Name(String, String),
     Recent(Vec<(String, String)>),
     Files(String, Vec<os::files::Hit>),
+    Settings(Vec<os::tasks::Task>),
     Weather(Option<Weather>),
     Towns(Vec<Town>),
     Events(Vec<Event>),
@@ -202,6 +206,16 @@ pub struct StatsAsk {
     pub disks: bool,
     pub disk_activity: bool,
     pub top: Option<bool>,
+    /// Utility: what the task manager shows now, if it is open.
+    pub tasks: Option<crate::views::taskman::Need>,
+}
+/// Utility: the computer in detail, and the lists that were asked for.
+pub struct Report {
+    pub machine: os::machine::Machine,
+    pub procs: Option<Vec<os::procs::Proc>>,
+    pub users: Option<Vec<os::procs::User>>,
+    pub services: Option<Vec<os::services::Service>>,
+    pub startup: Option<Vec<os::startup::Entry>>,
 }
 
 /// Measures the computer when asked: `Some(true)` also lists what takes the most memory, `Some(false)` processor.
@@ -210,6 +224,8 @@ pub fn stats(link: &Link) -> Sender<StatsAsk> {
     let link = link.clone();
     thread("stats", move || {
         let mut s = os::stats::Sampler::default();
+        // Utility: exists only while the task manager is open. It keeps the graphics card and a counter of Windows open.
+        let mut watch: Option<(os::machine::Watch, os::procs::List)> = None;
         while let Ok(mut ask) = rx.recv() {
             while let Ok(next) = rx.try_recv() {
                 ask = next;
@@ -222,7 +238,20 @@ pub fn stats(link: &Link) -> Sender<StatsAsk> {
                     None
                 }
             };
-            link.send(Msg::Stats(now, list));
+            if ask.tasks.is_none() {
+                watch = None;
+            }
+            let report = ask.tasks.map(|need| {
+                let (machine, procs) = watch.get_or_insert_with(Default::default);
+                Box::new(Report {
+                    machine: machine.look(),
+                    procs: need.procs.then(|| procs.look()),
+                    users: need.procs.then(os::procs::users),
+                    services: need.services.then(os::services::list),
+                    startup: need.startup.then(os::startup::list),
+                })
+            });
+            link.send(Msg::Stats(now, list, report));
         }
     });
     tx
@@ -311,6 +340,11 @@ pub fn recent(link: &Link) {
 pub fn wallpapers(link: &Link) {
     let link = link.clone();
     thread("wallpapers", move || link.send(Msg::Wallpapers(os::wallpaper::choices(60))));
+}
+
+pub fn settings(link: &Link) {
+    let link = link.clone();
+    thread("settings", move || link.send(Msg::Settings(os::tasks::all())));
 }
 
 static QUERY: AtomicU64 = AtomicU64::new(0);

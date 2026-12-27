@@ -87,9 +87,10 @@ pub fn pins_changed(st: &mut State) {
         h.more = more.unwrap_or(std::mem::take(&mut h.more));
     }
 }
-pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
+/// What begins with the words that were typed comes before settings that only have to do with them.
+pub fn file_hit(q: &str, f: &smooth_platform::files::Hit) -> Hit {
     let dir = std::path::Path::new(&f.path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-    let mut h = hit(&f.name, &dir, IconRef::File(f.path.clone()), if f.folder { tr("Folder") } else { tr("File") }, Act::Url(f.path.clone()), 60);
+    let mut h = hit(&f.name, &dir, IconRef::File(f.path.clone()), if f.folder { tr("Folder") } else { tr("File") }, Act::Url(f.path.clone()), if search::score(q, &f.name).is_some_and(|s| s >= 550) { 340 } else { 60 });
     h.more = vec![(g::FOLDER, tr("Show in folder"), Act::Reveal(f.path.clone())), (g::COPY, tr("Copy the path"), Act::Copy(f.path.clone()))];
     h
 }
@@ -113,7 +114,9 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         v.push(hit(&format!("{}: {}", name, words[1..].join(" ")), "", IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 950));
     }
     for a in &st.apps {
-        if let Some(s) = search::score(q, &a.name) {
+        // `cmd` and `winword` are what their programs are called.
+        let file = || a.target.rsplit(['\\', '/']).next().and_then(|f| f.rsplit_once('.')).filter(|f| q.len() >= 3 && f.0.eq_ignore_ascii_case(q)).map(|_| 820);
+        if let Some(s) = search::score(q, &a.name).max(file()) {
             // Something already open or pinned is more likely to be meant.
             let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;
             v.push(app_hit(st, &a.id, s + known));
@@ -147,6 +150,19 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(hit(tr(name), tr("Windows settings"), IconRef::Glyph(*glyph), tr("Settings"), Act::Url(url.to_string()), s - 45));
         }
     }
+    let found = tasks(st, q, &v);
+    // Windows calls most of these pages nearly the same itself.
+    v.retain(|h| !matches!(&h.act, Act::Url(u) if u.starts_with("ms-settings:") && found.iter().any(|f| f.score + 60 > h.score && matches!(&f.act, Act::Url(o) if o == u))));
+    v.extend(found);
+    if let Some((path, folder)) = smooth_platform::tasks::place(q) {
+        v.push(hit(q, &path, IconRef::App(path.clone()), if folder { tr("Folder") } else { tr("File") }, Act::Url(path.clone()), 960));
+    } else if let Some(path) = smooth_platform::tasks::program(q).filter(|_| q.contains('.') || !v.iter().any(|h| h.score > 900)).filter(|p| !st.apps.iter().any(|a| a.target.eq_ignore_ascii_case(p) && v.iter().any(|h| matches!(&h.act, Act::Launch(id) if *id == a.id)))) {
+        // What the Run box knows.
+        let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut h = hit(&name, &path, IconRef::App(path.clone()), tr("App"), Act::Launch(path.clone()), 780);
+        h.more = vec![(g::SHIELD, tr("Run as administrator"), Act::Admin(path.clone())), (g::FOLDER, tr("Open file location"), Act::Reveal(path.clone()))];
+        v.push(h);
+    }
     for w in &st.wins {
         if q.chars().count() >= 3 {
             if let Some(s) = search::score(q, &w.title).filter(|s| *s > 100) {
@@ -162,6 +178,30 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     v.push(hit(q, &tr("Search with {}").replace("{}", e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(q)), 40));
     sort(&mut v);
     v
+}
+/// The best of everything that can be set in Windows. `there`: what was found already.
+fn tasks(st: &State, q: &str, there: &[Hit]) -> Vec<Hit> {
+    const MOST: usize = 24;
+    if q.chars().count() < 2 {
+        return vec![];
+    }
+    let mut best: Vec<_> = st.tasks_of_windows.iter().filter_map(|t| Some((search::setting(q, &t.name, &t.words)?, t))).collect();
+    best.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.name.len().cmp(&b.1.name.len())));
+    let mut out: Vec<Hit> = vec![];
+    for (s, t) in best {
+        if out.len() == MOST {
+            break;
+        }
+        let same = |h: &Hit| h.title.eq_ignore_ascii_case(&t.name);
+        if out.iter().any(same) || there.iter().any(same) {
+            continue;
+        }
+        let page = !t.open.starts_with("::");
+        // The tasks of the control panel have no picture of their own, its items do.
+        let icon = if page || t.open.contains(r"\0\::{ED7BA470") { IconRef::Glyph(t.icon.unwrap_or(g::SETTINGS)) } else { IconRef::App(t.open.clone()) };
+        out.push(hit(&t.name, if page || t.area.is_empty() { tr("Windows settings") } else { &t.area }, icon, tr("Settings"), if page { Act::Url(t.open.clone()) } else { Act::Setting(t.open.clone()) }, s - 45));
+    }
+    out
 }
 pub fn sort(v: &mut [Hit]) {
     v.sort_by(|a, b| b.score.cmp(&a.score).then(a.title.len().cmp(&b.title.len())));
@@ -199,6 +239,44 @@ mod tests {
         assert_eq!(first("shut"), "Shut down");
         assert_eq!(first("how tall is the eiffel tower"), "how tall is the eiffel tower");
         assert!(results(&st, "  ").is_empty());
+    }
+    #[test]
+    fn everything_in_windows_can_be_found() {
+        let mut st = state();
+        let task = |name: &str, words: &str, open: &str| smooth_platform::tasks::Task { name: name.into(), words: words.into(), open: open.into(), area: "Control Panel".into(), icon: None };
+        st.tasks_of_windows = vec![
+            task("Edit the system environment variables", "path; envvar", r"::{26EE0668}\0\::{ED7BA470}\{E239}"),
+            task("Edit environment variables for your account", "path; envvar", r"::{26EE0668}\0\::{ED7BA470}\{3709}"),
+            task("Display", "monitor", "ms-settings:display"),
+        ];
+        let env = results(&st, "env");
+        assert_eq!((env[0].title.as_str(), env[0].sub.as_str()), ("Edit the system environment variables", "Control Panel"));
+        assert!(matches!(&env[0].act, Act::Setting(p) if p.contains("E239")) && env[1].title.starts_with("Edit environment"));
+        assert_eq!(results(&st, "envvar").iter().filter(|h| matches!(h.act, Act::Setting(_))).count(), 2);
+        // This page was always there; once is enough.
+        assert_eq!(results(&st, "display").iter().filter(|h| h.title == "Display").count(), 1);
+        st.tasks_of_windows.push(task("Printers & scanners", "", "ms-settings:printers"));
+        assert_eq!(results(&st, "printers").iter().filter(|h| h.kind == "Settings").count(), 1);
+        let file = |name: &str| file_hit("report", &smooth_platform::files::Hit { name: name.into(), path: format!(r"C:\{name}"), folder: false }).score;
+        assert!(file("report 2026.docx") > file("oldreport.docx"));
+        assert!(results(&st, "winver").iter().any(|h| h.title == "winver.exe" && matches!(&h.act, Act::Launch(p) if p.contains(":\\"))));
+        assert!(matches!(&results(&st, "%SystemRoot%")[0].act, Act::Url(p) if p.contains(":\\")));
+    }
+    #[test]
+    #[ignore = "reads the lists of this computer"]
+    fn the_search_of_this_computer() {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        }
+        let mut st = state();
+        st.apps = smooth_platform::apps::installed();
+        st.tasks_of_windows = smooth_platform::tasks::all();
+        let q = std::env::var("SMOOTH_FIND").unwrap_or("env,envi,device manager,uninstall,firewall,bluetooth,mouse,printer,ip,network adapter,partition,cmd,regedit,winver,refresh rate,dark mode,user account,backup,power plan,sound,clean,time zone,%appdata%,services,fonts".into());
+        for q in q.split(',') {
+            let t = std::time::Instant::now();
+            let v = results(&st, q);
+            println!("{q} ({}, {:?}): {}", v.len(), t.elapsed(), v.iter().take(6).map(|h| format!("{} [{}]", h.title, h.kind)).collect::<Vec<_>>().join(" | "));
+        }
     }
     #[test]
     fn pinning_from_the_results_can_be_taken_back() {
@@ -253,7 +331,7 @@ mod tests {
     fn refresh_drops_uninstalled_apps_and_keeps_files() {
         let mut st = state();
         let mut prev = results(&st, "notep");
-        prev.push(file_hit(&smooth_platform::files::Hit { name: "notes.txt".into(), path: r"C:\notes.txt".into(), folder: false }));
+        prev.push(file_hit("notep", &smooth_platform::files::Hit { name: "notes.txt".into(), path: r"C:\notes.txt".into(), folder: false }));
         st.apps.retain(|a| a.id != "notepad");
         let after = refresh(&st, "notep", &prev);
         assert!(!after.iter().any(|h| matches!(&h.act, Act::Launch(id) if id == "notepad")));

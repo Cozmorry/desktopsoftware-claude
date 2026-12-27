@@ -32,6 +32,9 @@ pub fn elsewhere(query: &str, max: usize) -> Vec<Hit> {
 /// What programs keep for themselves, and shortcuts to apps, which are found as apps.
 const OF_NO_USE: [&str; 2] = [r"\AppData\", r"\Start Menu\"];
 
+/// What came with something else comes after what somebody made.
+const PARTS: [&str; 7] = [r"\node_modules\", r"\site-packages\", r"\__pycache__\", r"\target\", r"\venv\", r"\vendor\", r"\."];
+
 fn home() -> Option<String> {
     std::env::var("USERPROFILE").ok().filter(|h| !h.is_empty())
 }
@@ -49,10 +52,32 @@ fn find(dir: &str, filter: &str, max: usize) -> Result<Vec<Hit>> {
     sort.Clear()?;
     sort.Append(&SortEntry { PropertyName: h!("System.DateModified").clone(), AscendingOrder: false })?;
     let dir = StorageFolder::GetFolderFromPathAsync(&HSTRING::from(dir))?.join()?;
-    let items = dir.CreateItemQueryWithOptions(&o)?.GetItemsAsync(0, max as u32)?.join()?;
-    Ok(items
+    let items = dir.CreateItemQueryWithOptions(&o)?.GetItemsAsync(0, (max * 8) as u32)?.join()?;
+    let mut v: Vec<Hit> = items
         .into_iter()
         .filter_map(|i| Some(Hit { name: i.Name().ok()?.to_string(), path: i.Path().ok()?.to_string(), folder: i.IsOfType(StorageItemTypes::Folder).unwrap_or(false) }))
         .filter(|h| !h.path.is_empty() && !OF_NO_USE.iter().any(|p| h.path.contains(p)))
-        .collect())
+        .collect();
+    v.sort_by_key(|h| PARTS.iter().any(|p| h.path.contains(p)));
+    v.truncate(max);
+    Ok(v)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[ignore = "asks the index of this computer"]
+    fn files_of_this_computer() {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        }
+        for q in ["env", "envi", "readme", "smooth", "screenshot"] {
+            let t = std::time::Instant::now();
+            let a = search(q, 8);
+            println!("{q}: {:?} after {:?}", a.as_ref().map(|v| v.iter().map(|h| h.name.clone()).collect::<Vec<_>>()), t.elapsed());
+            let t = std::time::Instant::now();
+            println!("   elsewhere {:?} after {:?}", elsewhere(q, 8).len(), t.elapsed());
+        }
+    }
 }

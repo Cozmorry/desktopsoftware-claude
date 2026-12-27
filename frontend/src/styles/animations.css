@@ -32,7 +32,16 @@
 .animate-rise-in { animation: rise-in 260ms var(--ease-out) both; }
 .animate-spin-slow { animation: spin 900ms linear infinite; }
 .animate-shimmer { animation: shimmer 1.2s ease-in-out infinite; }
-:root:not([data-backdrop='native']) .app-backdrop { animation: mesh-drift 40s ease-in-out infinite; }
+/*
+ * The colours drift by about a pixel a second. In 120 steps for each half that
+ * looks the same as at 60 frames a second, and the glass above has to be
+ * blurred again only 6 times a second. While nobody uses the window it rests.
+ */
+:root[data-backdrop='mesh'] .app-backdrop { animation: mesh-drift 40s steps(120) infinite; }
+:root[data-rest] .app-backdrop { animation-play-state: paused; }
+
+/* Gauges and bars glide with these; small changes are shown at once (useGlide). */
+.glide { transition: stroke-dashoffset 320ms var(--ease-out), transform 320ms var(--ease-out), stroke 320ms linear, background-color 320ms linear; }
 
 /*
  * Motion levels (Settings > Appearance), mirrored by <MotionConfig> for JS

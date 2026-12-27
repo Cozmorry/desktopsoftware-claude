@@ -154,6 +154,47 @@ pub fn window_apply_backdrop(
     apply_backdrop(&window, &backdrop, mode)
 }
 
+/// Lets the browser engine give memory back while the main window can't be
+/// seen, and use what it needs once it can. The page keeps running either way.
+pub fn set_memory_target(app: &tauri::AppHandle, normal: bool) {
+    use tauri::Manager;
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let result = window.with_webview(move |webview| {
+        #[cfg(windows)]
+        {
+            use webview2_com::Microsoft::Web::WebView2::Win32::{
+                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL, ICoreWebView2_19,
+            };
+            use windows::core::Interface;
+            let level = if normal {
+                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+            } else {
+                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+            };
+            // SAFETY: runs on the thread the webview belongs to; an engine
+            // that is too old for it answers with an error.
+            let result = unsafe {
+                webview
+                    .controller()
+                    .CoreWebView2()
+                    .and_then(|core| core.cast::<ICoreWebView2_19>())
+                    .and_then(|core| core.SetMemoryUsageTargetLevel(level))
+            };
+            if let Err(error) = result {
+                tracing::debug!(%error, "the memory target could not be set");
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = webview;
+    });
+    if let Err(error) = result {
+        tracing::debug!(%error, "no webview to set a memory target for");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::image_mime;

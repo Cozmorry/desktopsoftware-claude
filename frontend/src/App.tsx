@@ -13,13 +13,15 @@ import { GROUP_LABEL, routeFor } from './components/app-shell/routes';
 import { LiquidFilter } from './components/ui/LiquidFilter';
 import { WallpaperLayer } from './components/app-shell/WallpaperLayer';
 import { UpdatePrompt } from './components/updater/UpdatePrompt';
+import { WidgetsAreOn } from './components/widgets/WidgetsAreOn';
 import { WhatsNew } from './components/updater/WhatsNew';
 import { useJobEvents } from './lib/useJobEvents';
 import { useAppearance, usePreviewSettings } from './lib/appearance';
 import { invoke, sampleDriverData, usingMockBridge } from './lib/bridge';
 import { messageOf } from './lib/errors';
 import { page, reducedMotionFor } from './lib/motion';
-import { SNAPSHOT_EVENT, onBackendEvent } from './lib/events';
+import { SNAPSHOT_EVENT, WATCHED_EVENT, onBackendEvent } from './lib/events';
+import { useRest } from './lib/motionless';
 import { useMetricsStore } from './stores/metricsStore';
 import { useSettingsStore } from './stores/settingsStore';
 import { useUiStore } from './stores/uiStore';
@@ -57,10 +59,12 @@ export function App() {
   const settings = useSettingsStore((s) => s.settings);
   const loadSettings = useSettingsStore((s) => s.load);
   const pushSnapshot = useMetricsStore((s) => s.push);
+  const setWatched = useMetricsStore((s) => s.setWatched);
   const goBack = useUiStore((s) => s.goBack);
   const goForward = useUiStore((s) => s.goForward);
 
   useJobEvents();
+  useRest();
 
   // Dev-only hook for driving the UI from browser tooling.
   useEffect(() => {
@@ -139,17 +143,16 @@ export function App() {
 
   // Live metrics arrive as backend events; keep the ring buffers updated.
   useEffect(() => {
-    let unlisten: (() => void) | undefined;
+    const unlisten: (() => void)[] = [];
     let cancelled = false;
-    void onBackendEvent<SystemSnapshot>(SNAPSHOT_EVENT, pushSnapshot).then((fn) => {
-      if (cancelled) fn();
-      else unlisten = fn;
-    });
+    const keep = (fn: () => void) => (cancelled ? fn() : unlisten.push(fn));
+    void onBackendEvent<SystemSnapshot>(SNAPSHOT_EVENT, pushSnapshot).then(keep);
+    void onBackendEvent<boolean>(WATCHED_EVENT, setWatched).then(keep);
     return () => {
       cancelled = true;
-      unlisten?.();
+      unlisten.forEach((fn) => fn());
     };
-  }, [pushSnapshot]);
+  }, [pushSnapshot, setWatched]);
 
   // Unsaved appearance changes preview live (see usePreviewSettings).
   const previewSettings = usePreviewSettings(settings);
@@ -206,6 +209,7 @@ export function App() {
         <ChangeReview />
         <UpdatePrompt />
         <WhatsNew version={ready.version} />
+        <WidgetsAreOn />
       </div>
     </MotionConfig>
   );

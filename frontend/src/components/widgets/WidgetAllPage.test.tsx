@@ -12,11 +12,11 @@ import { mergePrograms } from './catalog';
 vi.mock('../../lib/bridge', () => ({ invoke: vi.fn(), insideTauri: false, bridgeAvailable: true }));
 const call = vi.mocked(invoke);
 
-const sources = Object.values(import.meta.glob<string>(['./allSettings.tsx', './controls.tsx', './GlassWindows.tsx', './WidgetBarPage.tsx', './catalog.ts'], { query: '?raw', import: 'default', eager: true })).join('\n');
+const sources = Object.values(import.meta.glob<string>(['./allSettings.tsx', './controls.tsx', './GlassWindows.tsx', './WidgetBarPage.tsx', './catalog.ts', './ScreenPicker.tsx', './screens.ts'], { query: '?raw', import: 'default', eager: true })).join('\n');
 
 function open(options: Partial<WidgetOptions> = {}) {
   const status = { running: true, support: 'full', options: { ...WIDGET_DEFAULTS, ...options } } as WidgetStatus;
-  call.mockImplementation(async (command) => (command === 'widgets_programs' ? [{ file: 'discord.exe', name: 'Discord', running: true }, { file: 'vlc.exe', name: 'VLC', running: false }] : status));
+  call.mockImplementation(async (command) => (command === 'widgets_windows_apps' ? [{ file: 'mspaint.exe', name: 'Paint', running: false }, { file: 'snippingtool.exe', name: 'Snipping Tool', running: true }] : command === 'widgets_programs' ? [{ file: 'snippingtool.exe', name: 'SnippingTool.exe', running: true }, { file: 'discord.exe', name: 'Discord', running: true }, { file: 'vlc.exe', name: 'VLC', running: false }] : status));
   useWidgetsStore.setState({ status, pending: {}, busy: null, error: null });
   render(<WidgetAllPage />);
 }
@@ -80,6 +80,29 @@ describe('All settings', () => {
     expect(list.getByRole('switch', { name: 'Glass for spotify' })).not.toBeChecked();
     fireEvent.click(list.getByRole('switch', { name: 'Glass for Discord' }));
     expect(changed()).toEqual({ glassExcept: ['spotify.exe', 'discord.exe'] });
+  });
+
+  it('gives apps of Windows glass one by one, or all of them', async () => {
+    open({ glassApps: ['explorer'], glassExcept: ['mspaint.exe'] });
+    fireEvent.click(screen.getByRole('tab', { name: 'Appearance' }));
+    const list = within(await screen.findByRole('list', { name: 'Windows apps with glass' }));
+    expect(list.getByRole('switch', { name: 'Glass for Paint' })).not.toBeChecked();
+    fireEvent.click(list.getByRole('switch', { name: 'Glass for Paint' }));
+    expect(changed()).toEqual({ glassAlso: ['mspaint.exe'], glassExcept: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'All on' }));
+    expect(changed()).toMatchObject({ glassAlso: ['mspaint.exe', 'snippingtool.exe'] });
+    fireEvent.click(screen.getByRole('button', { name: 'All off' }));
+    expect(changed()).toEqual({ glassAlso: [], glassExcept: ['mspaint.exe', 'snippingtool.exe'] });
+  });
+
+  it('does not list an app of Windows twice', async () => {
+    open({ glassApps: ['others'] });
+    fireEvent.click(screen.getByRole('tab', { name: 'Appearance' }));
+    const list = within(await screen.findByRole('list', { name: 'Windows apps with glass' }));
+    expect(list.getByRole('switch', { name: 'Glass for Paint' })).toBeChecked();
+    const other = within(await screen.findByRole('list', { name: 'Apps with glass' }));
+    await waitFor(() => expect(other.getByText('Discord')).toBeInTheDocument());
+    expect(other.queryByText('snippingtool.exe')).toBeNull();
   });
 
   it('lists each app once, the open ones first', () => {

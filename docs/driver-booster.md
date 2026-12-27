@@ -9,9 +9,42 @@ anything that needs administrator rights says so and fails safely.
 
 ## Where drivers come from
 
-The project is open source and has no private driver database. Updates come
-from **Microsoft Update** through the Windows Update Agent (WUA) COM API,
-the same service Windows Settings > Optional updates > Driver updates uses:
+The project has no driver database of its own: a copy would be out of date the
+next day. A scan asks these sources, all at once, and says which of them answered:
+
+| Source | What it knows | What the app does |
+| --- | --- | --- |
+| Windows Update (WUA) | Drivers Microsoft offers this PC | Installs them |
+| Microsoft Update Catalog (`catalog.rs`) | Every signed driver makers have handed to Microsoft, also those Windows Update doesn't offer | Installs them |
+| NVIDIA (`makers.rs`) | The newest Game Ready driver for each card | Shows it, opens NVIDIA's page |
+| AMD (`makers.rs`) | Adrenalin and the chipset software | Shows it, opens AMD's page |
+| Intel (`makers.rs`) | Graphics, Wi-Fi, Bluetooth, network and more, by hardware ID | Shows it, opens Intel's page |
+
+### The Microsoft Update Catalog
+
+The catalog has no programming interface, so its pages are read. For each chip
+from a maker (`VEN_10EC&DEV_8125`), not each device, the newest packages for this
+Windows are looked at. A driver is only offered when
+
+- its own page lists a hardware ID of the device and this PC's architecture,
+- it was made for this release of Windows or an older one, and
+- it is newer than the installed driver by date **and** by version.
+
+The download comes from Microsoft's servers over HTTPS, is checked against the
+SHA-256 on the page, unpacked with `expand.exe` and installed with
+`pnputil /add-driver /install`, which refuses packages without a valid signature.
+When Windows keeps the driver in use because it fits better, the app says so.
+
+### The makers
+
+The maker's drivers are large setups, so the app never downloads or runs them.
+Radeon cards before the RX 5000 series have packages of their own and are not
+compared with the current one.
+
+### Windows Update
+
+Through the Windows Update Agent (WUA) COM API, the same service Windows Settings
+> Optional updates > Driver updates uses:
 
 - Every package is WHQL-signed by Microsoft and published by the hardware
   vendor (Intel, AMD, NVIDIA, Realtek, ...) for specific hardware IDs.
@@ -20,8 +53,21 @@ the same service Windows Settings > Optional updates > Driver updates uses:
 - Download and install go through Windows' own installer, which validates
   signatures and creates the device driver package in the driver store.
 
-Vendor tools sometimes have newer releases (GPU drivers especially). For
-graphics adapters the device row links to the vendor's driver page.
+## Program updates
+
+`programs.rs` reads what is installed from the registry and compares it with the
+index of winget's community repository, more than 17,000 programs. The index
+(`source2.msix`, about 4 MB) is downloaded from Microsoft at most every four hours
+and kept in the app's folder; the comparison happens on the PC, and what is
+installed is never sent anywhere. A program is found by its installer code first,
+otherwise by its name, and then the publisher has to be the same. Updates run
+`winget upgrade --id <id> --exact`, one after the other.
+
+`gear.rs` knows makers of mice, keyboards, headsets and controllers by their USB
+numbers. The newest version comes from the maker's own update service (ATK,
+GameSir), from winget's index, or from nowhere: then the page says that the maker
+publishes no version and links to its downloads. Numbers of chips that many brands
+share, Redragon among them, are not assigned to any of them.
 
 ## Layers
 
@@ -33,6 +79,10 @@ crates/app/src/ipc/drivers.rs            Tauri commands, jobs, audit, state
 crates/core-drivers                      domain crate (no Tauri)
   ├─ inventory.rs   devices + installed drivers (WMI: Win32_PnPEntity,
   │                 Win32_PnPSignedDriver), problem codes, categories
+  ├─ catalog.rs     Microsoft Update Catalog: search, download, install
+  ├─ makers.rs      newest drivers of NVIDIA, AMD and Intel
+  ├─ programs.rs    installed programs against winget's index, updates
+  ├─ gear.rs        software of mice, keyboards and controllers
   ├─ wua.rs         Windows Update driver search / download / install (COM)
   ├─ scan.rs        merges inventory + WUA offers into a ScanReport:
   │                 Outdated / Missing / Problem / UpToDate per device
@@ -117,6 +167,8 @@ Every tool previews what it will do and asks for confirmation.
 <data>/drivers/history.jsonl        one line per operation
 <data>/drivers/ignored.json         ignored update ids
 <data>/drivers/last-scan.json       last ScanReport (instant reopen)
+<data>/drivers/programs.db          winget's index
+<data>/drivers/last-programs.json   last check of the programs
 <data>/driver-backups/<id>/         exported packages + manifest.json
 ```
 
@@ -132,6 +184,8 @@ Driver Booster pages:
   then the results: summary counters, category filter, and grouped lists
   (Outdated, Missing, Problems, Up to date) with Update / Update all,
   Ignore, details and vendor links.
+- **Program updates**: programs with a newer version, and the software of mice,
+  keyboards and controllers.
 - **Game components**: installed / missing runtimes with Install.
 - **Backup & restore**: create backups, browse and restore them.
 - **Tools**: hot-fix tool cards and System information.
@@ -140,7 +194,8 @@ Driver Booster pages:
 ## Safety summary
 
 - Read-only until the user confirms an action.
-- Microsoft-signed packages only, installed by Windows itself.
+- Microsoft-signed packages only, installed by Windows itself. Setups of the makers
+  are never run by the app.
 - Backup before every update; rollback from History.
 - Optional restore point before updates.
 - Elevation required for installs and fixes, checked up front.

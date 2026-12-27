@@ -28,10 +28,12 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         }
         What::Widget(i) => match i {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
+            Island::TaskManager => (super::taskman::SIZE.0.min(ctx.w - 24.0), super::taskman::SIZE.1.min(max)),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
+            Island::Batteries => (340.0, PAD * 2.0 + 34.0 + if st.devices.is_empty() { 96.0 } else { (st.devices.len() as f32 * 54.0).min(max - 90.0) }),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
@@ -64,6 +66,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
             return;
         }
+        What::Widget(Island::TaskManager) => return super::taskman::draw(ui),
         What::Widget(i) => *i,
         _ => return,
     };
@@ -133,6 +136,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         Island::Ai => limits(ui, a),
         Island::Github => github(ui, a),
         Island::ScreenTime => screen(ui, a),
+        Island::Batteries => batteries(ui, a),
         Island::Wallpaper => {
             title(ui, &mut a, tr("Wallpaper"), "");
             a.cut_top(4.0);
@@ -175,7 +179,7 @@ fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
 }
 
 /// Small loads with a digit after the point, or everything would be 0%.
-fn share(v: f32) -> String {
+pub fn share(v: f32) -> String {
     let p = v * 100.0;
     let s = if p < 9.95 { format!("{p:.1}") } else { format!("{p:.0}") };
     smooth_core::i18n::percent(if smooth_core::i18n::decimal_comma() { s.replace('.', ",") } else { s })
@@ -393,6 +397,51 @@ fn streak(st: &State, today: Date) -> u64 {
     (start..400i64).take_while(|i| n(today.add(-i)) > 0).count() as u64
 }
 
+/// Utility: the batteries of wireless devices.
+fn batteries(ui: &mut Ui, mut a: Rect) {
+    use super::bar::{device_color, device_glyph, device_level};
+    let (st, c) = (ui.st, ui.c);
+    title(ui, &mut a, tr("Device batteries"), "");
+    a.cut_top(4.0);
+    if st.devices.is_empty() {
+        return ui.empty(a, '\u{E962}', tr("No wireless devices"), tr("Mice, headsets, keyboards and controllers appear here"));
+    }
+    for d in &st.devices {
+        let r = a.cut_top(54.0);
+        if r.bottom() > a.bottom() + 54.0 {
+            return;
+        }
+        let mut q = r.inset(4.0, 3.0);
+        ui.p.icon(device_glyph(d.kind), q.cut_left(26.0), 20.0, if d.away { c.faint } else { c.text });
+        q.cut_left(12.0);
+        if st.naming.as_ref() == Some(&d.key) {
+            ui.field(q.center(q.w, 38.0), Field::Device, tr("Name of this device"), None, 13.5);
+            continue;
+        }
+        let p = d.percent.unwrap_or(0);
+        ui.right(&device_level(d), q.cut_right(48.0), 14.0, 600, if d.away { c.dim } else { c.text });
+        ui.icon_button(q.cut_right(32.0).center(28.0, 28.0), g::EDIT, tr("Name of this device"), Act::NameDevice(d.key.clone()));
+        q.cut_right(6.0);
+        let sub = match d {
+            d if d.away => tr("Asleep"),
+            d if d.charging => tr("Charging"),
+            _ => "",
+        };
+        let mut t = q.center(q.w, 40.0);
+        let mut name = t.cut_top(22.0);
+        if !sub.is_empty() {
+            let w = ui.p.measure(sub, 11.5, 400) + 4.0;
+            ui.right(sub, name.cut_right(w), 11.5, 400, c.dim);
+        }
+        ui.text(st.device_name(d), name, 13.5, 600, if d.away { c.dim } else { c.text });
+        let b = rect(t.x, t.y + 7.0, t.w, 5.0);
+        ui.p.fill(b, 2.5, c.track);
+        let col = device_color(&c, d);
+        if p > 0 {
+            ui.p.fill(rect(b.x, b.y, (b.w * p as f32 / 100.0).max(5.0), b.h), 2.5, if col == c.text { c.accent } else { col });
+        }
+    }
+}
 fn screen(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let today = st.today();
@@ -525,6 +574,9 @@ pub fn body(ui: &mut Ui, w: &What) {
             plan(ui, rect(r.x, r.y, r.w, r.h - 10.0), p);
         }
         return;
+    }
+    if *w == What::Widget(Island::TaskManager) {
+        return super::taskman::body(ui);
     }
     if *w != What::Widget(Island::Wallpaper) {
         return;

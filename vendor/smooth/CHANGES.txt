@@ -54,4 +54,36 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
 - --session: a short-lived copy sleeps, restarts or shuts down where the running one
   may not, because a program with administrator rights started it (util.rs, main.rs).
 - Saving a file waits for a moment when something else holds it (store.rs).
+- A task manager with the pages and the menu of the one in Windows, as an island
+  (platform: machine.rs, procs.rs, services.rs, startup.rs; views/taskman.rs,
+  views/menu.rs, views/bar.rs, jobs.rs, acts.rs, app.rs, state.rs, config.rs,
+  layout.rs, render.rs, lang).
+- Each screen can be switched off for the bar and then keeps the taskbar of Windows
+  (util.rs, taskbar.rs, config.rs, app.rs, overlay.rs, views/settings.rs, lang).
+- The lists of the task manager have a scroll bar that can be dragged (ui.rs, surface.rs,
+  input.rs, render.rs, views/taskman.rs).
+- The glass behind the whole bar can come with any open window, has a strength, and is
+  in the menu of the bar (config.rs, app.rs, overlay.rs, glass.rs, views/menu.rs,
+  views/settings.rs, lang).
+- Single programs, such as Paint, can have glass without all others (config.rs,
+  glassed.rs, app.rs, views/settings.rs).
+- The search of Start knows all of the Windows settings and the control panel, from the
+  lists Windows keeps (tasks.rs), programs and places as in the Run box, and shows all
+  results in a list that scrolls (search.rs, start.rs, input.rs, files.rs, core search.rs).
+- New island "batteries": wireless devices and how full they are (batteries.rs,
+  battery_ids.rs, both after BatteryHub, github.com/ferloom/
+  Wireless-Device-Battery-Monitor, GPL-3.0; bar.rs, widgets.rs, app.rs, lang).
+  The names of ATK, VXE and VGN mice are in mouse_names.rs, from ATK Control
+  (github.com/NasirA1991/atk-control, MIT).
+- Notifications can come down from the top of the screen, and the shadow can be turned
+  down, up or off (overlay.rs, bar.rs, app.rs, uia.rs, config.rs, settings.rs, lang).
+  Ideas: github.com/fursonek/smooth/pull/808, 840 and 865, by piotr-krupa and
+  ChamathSadaru; written anew.
+- The logo of the widgets is on the Start button and on the program (ui.rs, surface.rs,
+  res/logo.png, res/smooth.ico). It is not part of Smooth.
+- Panels fly out of the island or icon they belong to and back into it (lib.rs of
+  motion, glass.rs, surface.rs, overlay.rs).
+- A window with glass is a normal one while it moves or Windows animates it, and while
+  others cover it. The glass comes back once it rests, and is the blurred wallpaper
+  unless "Live" is chosen (sheets.rs, glassed.rs, pane.rs, app.rs, config.rs, lang).
 - The name of the program in Windows (build.rs).

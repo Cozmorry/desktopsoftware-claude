@@ -192,6 +192,13 @@ impl Motion {
     pub fn popover(&self) -> Duration {
         self.time(140.0)
     }
+    /// Utility: a panel flies into what it came from, like a window of Windows into its button, and out of it.
+    pub fn closing(&self) -> Duration {
+        self.time(240.0)
+    }
+    pub fn opening(&self) -> Duration {
+        self.time(300.0)
+    }
     /// Coming over the edge of the screen. `near` is 1 at the pointer and falls to 0 far from it:
     /// what is close swings the most, so the bar looks fullest where the pointer is.
     pub fn emerge(&self, near: f32) -> Option<Spring> {
@@ -294,7 +301,8 @@ mod tests {
     #[test]
     fn reduced_motion_is_instant() {
         let m = Motion { reduced: true, ..Default::default() };
-        assert!(m.panel().is_none() && m.content_in().is_zero());
+        assert!(m.panel().is_none() && m.content_in().is_zero() && m.closing().is_zero());
+        assert!(Motion::default().closing() > Motion::default().popover(), "can be seen");
         let mut a = Animated::new(0.0);
         a.go(Instant::now(), 5.0, m.panel());
         assert_eq!(a.value(Instant::now()), 5.0);

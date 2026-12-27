@@ -11,8 +11,20 @@ export interface WidgetOptions {
   glassApps: string[];
   /** File names of apps that stay as they are, of `others` in glassApps. */
   glassExcept: string[];
+  /** File names of apps that have glass even without `others`, such as Paint. */
+  glassAlso: string[];
   /** New windows with glass come up with a spring. */
   glassMotion: boolean;
+  /** The shadow of the bar and the panels, and how dark it is: 0 to 1.5. */
+  shadow: boolean;
+  shadowStrength: number;
+  /** Notifications come down from the top of the screen instead of into the pill. */
+  noteIsland: boolean;
+  noteIslandSize: 'auto' | 'small' | 'normal' | 'large';
+  noteIslandOn: 'active' | 'main' | 'every';
+  noteIslandSpeed: 'smooth' | 'fast' | 'slow';
+  /** What windows with glass let through: the blurred wallpaper, or what is behind them. */
+  glassBehind: 'wallpaper' | 'live';
   /** What matters more where a window has glass behind it. */
   glassText: 'balanced' | 'clear' | 'glass';
   motion: 'springy' | 'calm';
@@ -23,7 +35,9 @@ export interface WidgetOptions {
   hide: 'never' | 'covered' | 'always';
   iconSize: number;
   /** When glass lies behind the whole bar, from one side of the screen to the other. */
-  barGlass: 'maximised' | 'always' | 'never';
+  barGlass: 'maximised' | 'open' | 'always' | 'never';
+  /** How much of it can be seen, 0.15 to 1. */
+  barGlassStrength: number;
   /** The apps stay in the middle of the screen; the rest grows outwards. */
   appsInMiddle: boolean;
   /** Everything gets a little smaller when the bar is full, instead of leaving something out. */
@@ -31,6 +45,8 @@ export interface WidgetOptions {
   /** Tray icons come to the bar by themselves. */
   trayAuto: boolean;
   allScreens: boolean;
+  /** Of all screens, those without the bar, by `WidgetScreen.key`. They keep the Windows taskbar. */
+  screensOff: string[];
   floatingPanels: boolean;
   magnify: boolean;
   /** What is on the bar, from left to right. */
@@ -107,6 +123,23 @@ export interface WidgetProgram {
   running: boolean;
 }
 
+/** A connected screen. */
+export interface WidgetScreen {
+  /** Its model and where it is plugged in; stays the same. */
+  key: string;
+  /** The number Windows gives it. */
+  number: number;
+  /** Empty for the screen of a laptop. */
+  name: string;
+  primary: boolean;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Windows has a taskbar for it. */
+  taskbar: boolean;
+}
+
 export interface WidgetStatus {
   support: WidgetSupport;
   windowsBuild: number | null;
@@ -124,6 +157,8 @@ export interface WidgetStatus {
   startWithWindows: boolean;
   /** Tray icons pinned to the bar. */
   trayIcons: number;
+  /** The main one first. */
+  screens: WidgetScreen[];
   options: WidgetOptions | null;
   optionsError: string | null;
 }

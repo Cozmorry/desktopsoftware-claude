@@ -37,6 +37,12 @@ export async function onBackendEvent<T>(event: string, handler: (payload: T) => 
 /** Event name for live system snapshots (matches telemetry::SNAPSHOT_EVENT). */
 export const SNAPSHOT_EVENT = 'metrics://snapshot';
 
+/** The first start has turned the widgets on (matches ipc::widgets::ON_EVENT). */
+export const WIDGETS_ON_EVENT = 'widgets://first-on';
+
+/** Whether the main window can be seen: true or false (matches telemetry::WATCHED_EVENT). */
+export const WATCHED_EVENT = 'metrics://watched';
+
 let mockTimer: number | undefined;
 
 /** Plausible, gently wandering metrics so the UI can be built in a browser. */

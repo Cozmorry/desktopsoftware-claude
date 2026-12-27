@@ -28,6 +28,8 @@ pub struct Which {
     pub apps: Vec<GlassApp>,
     /// File names of programs that are to stay as they are.
     pub except: Vec<String>,
+    /// And of those that have glass in any case.
+    pub also: Vec<String>,
     /// Programs that are games, though Windows does not know it.
     pub games: Vec<String>,
 }
@@ -94,7 +96,7 @@ impl Which {
         let h = hwnd(h);
         let style = WINDOW_STYLE(unsafe { GetWindowLongW(h, GWL_STYLE) } as u32);
         let framed = style.contains(WS_CAPTION) || style.contains(WS_THICKFRAME);
-        if self.apps.is_empty() || !framed || style.contains(WS_CHILD) || !unsafe { IsWindowVisible(h) }.as_bool() {
+        if self.apps.is_empty() && self.also.is_empty() || !framed || style.contains(WS_CHILD) || !unsafe { IsWindowVisible(h) }.as_bool() {
             return false;
         }
         let class = wins::class(h);
@@ -103,16 +105,16 @@ impl Which {
         // Dialogs belong to their window and are not on the taskbar.
         let own = app == GlassApp::Explorer || wins::on_taskbar(h);
         let game = || app == GlassApp::Others && is_game(&class, &exe, &self.games);
-        let left_out = || app == GlassApp::Others && self.except.iter().any(|f| *f == file_of(&exe));
-        self.apps.contains(&app) && own && !left_out() && !game()
+        self.wants(app, &file_of(&exe)) && own && !game()
+    }
+    fn wants(&self, app: GlassApp, file: &str) -> bool {
+        let listed = |l: &[String]| app == GlassApp::Others && l.iter().any(|f| f == file);
+        listed(&self.also) || self.apps.contains(&app) && !listed(&self.except)
     }
     /// Is there a store app of which Windows does not say yet which one it is? Its frame comes first.
     pub fn waits(&self) -> bool {
-        let framed = [GlassApp::Settings, GlassApp::Calculator, GlassApp::Others].iter().any(|a| self.apps.contains(a));
-        framed
-            && all().into_iter().any(|h| {
-                wins::class(h) == FRAME && wins::on_taskbar(h) && app(FRAME, &wins::owner_of(h).exe.to_lowercase()).is_none()
-            })
+        let framed = [GlassApp::Settings, GlassApp::Calculator, GlassApp::Others].iter().any(|a| self.apps.contains(a)) || !self.also.is_empty();
+        framed && all().into_iter().any(|h| wins::class(h) == FRAME && wins::on_taskbar(h) && app(FRAME, &wins::owner_of(h).exe.to_lowercase()).is_none())
     }
     /// The windows that are open now.
     pub fn windows(&self) -> Vec<isize> {
@@ -363,6 +365,53 @@ pub fn place(h: isize) -> Option<Place> {
         (p.w > 0 && p.h > 0).then_some(p)
     }
 }
+/// The outline of a window as it reports it, with the edges nobody sees, and whether it is maximised. Quick to ask.
+/// `None` while it is minimised or gone.
+pub type Outline = (i32, i32, i32, i32, bool);
+pub fn outline(h: isize) -> Option<Outline> {
+    let h = hwnd(h);
+    unsafe {
+        let mut r = RECT::default();
+        GetWindowRect(h, &mut r).ok()?;
+        (!IsIconic(h).as_bool()).then(|| (r.left, r.top, r.right, r.bottom, IsZoomed(h).as_bool()))
+    }
+}
+/// Is somebody moving the window or pulling at its side?
+pub fn held(h: isize) -> bool {
+    unsafe {
+        let mut gui = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        GetGUIThreadInfo(GetWindowThreadProcessId(hwnd(h), None), &mut gui).is_ok() && gui.flags.contains(GUI_INMOVESIZE)
+    }
+}
+/// The windows people know, from the front to the back, with their places. What is behind them cannot be seen, or only
+/// as a tint.
+pub fn on_top() -> Vec<(isize, Place)> {
+    let solid = |h: HWND| {
+        let mut alpha = 255;
+        !layered(h) || unsafe { GetLayeredWindowAttributes(h, None, Some(&mut alpha), None) }.is_ok() && alpha >= 200
+    };
+    all().into_iter().filter(|h| unsafe { IsWindowVisible(*h) }.as_bool() && wins::on_taskbar(*h) && solid(*h)).filter_map(|h| Some((id(h), place(id(h))?))).collect()
+}
+/// Is so little left of `p` behind the others that nobody would see its glass?
+pub fn covered(p: &Place, above: &[Place]) -> bool {
+    let mut left = vec![(p.x, p.y, p.x + p.w, p.y + p.h)];
+    for a in above {
+        let (l, t, r, b) = (a.x - 2, a.y - 2, a.x + a.w + 2, a.y + a.h + 2);
+        left = left
+            .into_iter()
+            .flat_map(|(x0, y0, x1, y1)| {
+                let (cx0, cy0, cx1, cy1) = (x0.max(l), y0.max(t), x1.min(r), y1.min(b));
+                if cx0 >= cx1 || cy0 >= cy1 {
+                    return vec![(x0, y0, x1, y1)];
+                }
+                // What is above it, below it, and at its sides.
+                [(x0, y0, x1, cy0), (x0, cy1, x1, y1), (x0, cy0, cx0, cy1), (cx1, cy0, x1, cy1)].into_iter().filter(|q| q.0 < q.2 && q.1 < q.3).collect()
+            })
+            .collect();
+    }
+    let area: i64 = left.iter().map(|q| (q.2 - q.0) as i64 * (q.3 - q.1) as i64).sum();
+    area * 25 < p.w as i64 * p.h as i64
+}
 /// Is `below` the next window under `h` that can be seen?
 pub fn under(below: isize, h: isize) -> bool {
     let mut at = hwnd(h);
@@ -394,16 +443,13 @@ pub fn rise(h: isize, cover: u8, far: f32, time: f32, left: impl Fn(f32) -> f32 
         let mut r = RECT::default();
         if GetWindowRect(h, &mut r).is_ok() {
             let far = far * GetDpiForWindow(h) as f32 / 96.0;
-            let thread = GetWindowThreadProcessId(h, None);
             let start = Instant::now();
             // A program moves its windows itself, a little later than asked.
             let mut asked = std::collections::VecDeque::from([r.top]);
             loop {
                 let t = start.elapsed().as_secs_f32();
                 let mut now = RECT::default();
-                let mut gui = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
-                let held = GetGUIThreadInfo(thread, &mut gui).is_ok() && gui.flags.contains(GUI_INMOVESIZE);
-                if held || t > 2.0 || GetWindowRect(h, &mut now).is_err() || now.left != r.left || !asked.contains(&now.top) || !marked(h) {
+                if held(id(h)) || t > 2.0 || GetWindowRect(h, &mut now).is_err() || now.left != r.left || !asked.contains(&now.top) || !marked(h) {
                     break;
                 }
                 let end = t >= time;
@@ -441,7 +487,7 @@ impl Ear {
             let mut pid = 0;
             let thread = GetWindowThreadProcessId(hwnd(h), Some(&mut pid));
             let hear = |a, b| SetWinEventHook(a, b, None, f, pid, thread, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
-            Ear(vec![hear(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE), hear(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE)])
+            Ear(vec![hear(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE), hear(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE), hear(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND)])
         }
     }
     /// Hears which window of another program is used now.
@@ -482,6 +528,27 @@ mod tests {
         }
         assert!(cover(0.62, GlassText::Glass, false) < cover(0.62, GlassText::Balanced, false));
         assert!(cover(0.62, GlassText::Balanced, false) < cover(0.62, GlassText::Clear, false));
+    }
+    #[test]
+    fn single_programs_have_glass_or_not() {
+        let which = |apps: &[GlassApp]| Which { apps: apps.to_vec(), also: vec!["mspaint.exe".into()], except: vec!["chat.exe".into()], ..Default::default() };
+        let only = which(&[]);
+        assert!(only.wants(GlassApp::Others, "mspaint.exe"));
+        assert!(!only.wants(GlassApp::Others, "photos.exe") && !only.wants(GlassApp::Explorer, "mspaint.exe"));
+        let all = which(&[GlassApp::Others]);
+        assert!(all.wants(GlassApp::Others, "photos.exe") && all.wants(GlassApp::Others, "mspaint.exe"));
+        assert!(!all.wants(GlassApp::Others, "chat.exe"));
+    }
+    #[test]
+    fn a_window_behind_others_needs_no_glass() {
+        let at = |x, y, w, h| Place { x, y, w, h, corners: Corners::Round };
+        let own = at(100, 100, 800, 600);
+        assert!(!covered(&own, &[]));
+        assert!(covered(&own, &[at(0, 0, 1920, 1040)]), "behind one that is maximised");
+        assert!(!covered(&own, &[at(500, 100, 800, 600)]), "half of it can be seen");
+        assert!(covered(&own, &[at(100, 100, 420, 600), at(500, 90, 420, 640)]), "behind two together");
+        assert!(covered(&own, &[at(100, 100, 800, 590)]), "a sliver does not count");
+        assert!(!covered(&own, &[at(2000, 0, 1920, 1040)]), "on another screen");
     }
     #[test]
     fn a_window_is_dark_by_most_of_its_area() {

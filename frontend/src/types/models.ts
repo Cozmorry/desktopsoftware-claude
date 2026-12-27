@@ -50,6 +50,7 @@ export type ViewId =
   | 'updater'
   | 'changelog'
   | 'driverScan'
+  | 'programs'
   | 'driverComponents'
   | 'driverBackup'
   | 'driverTools'

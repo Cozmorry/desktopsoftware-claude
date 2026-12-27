@@ -8,6 +8,7 @@
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use base64::Engine;
 use core_model::{AuditOutcome, Privilege};
@@ -15,7 +16,7 @@ use core_widgets::PROGRAM;
 use core_widgets::desktop::{Desktop, Mode, Status};
 use core_widgets::programs::{self, Listed, Program};
 use serde_json::{Map, Value, json};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::audit::AuditService;
 use crate::jobs;
@@ -28,7 +29,12 @@ pub struct WidgetState {
     painting: Mutex<()>,
     /// Programs seen so far; `None` until the file was read.
     programs: Mutex<Option<Vec<Program>>>,
+    /// The first start has turned them on, and nobody has said so yet.
+    introduce: AtomicBool,
 }
+
+/// Emitted once the first start of the app has turned the widgets on.
+const ON_EVENT: &str = "widgets://first-on";
 
 /// The widgets program next to the installed app. A development build uses
 /// what `cargo build --release` made in vendor/smooth.
@@ -89,7 +95,8 @@ async fn change(
 
 /// When the app starts: removes the Smooth that version 1.4.0 downloaded, and
 /// lets widgets still running from before an update make room for the new ones.
-pub fn take_over(app: &AppHandle) {
+/// `first`: this is the first start of a new installation, which turns them on.
+pub fn take_over(app: &AppHandle, first: bool) {
     let app = app.clone();
     std::thread::spawn(move || {
         let state = app.state::<WidgetState>();
@@ -119,7 +126,26 @@ pub fn take_over(app: &AppHandle) {
                 Err(error) => record(&app, operation, detail, &Err(error.to_string())),
             }
         }
+        if !first {
+            return;
+        }
+        let detail = "Turned the widgets on, as in every new installation";
+        match desktop.turn_on_first() {
+            Ok(false) => {}
+            Ok(true) => {
+                record(&app, "widgets.start", detail, &Ok(()));
+                state.introduce.store(true, Ordering::SeqCst);
+                let _ = app.emit(ON_EVENT, ());
+            }
+            Err(error) => record(&app, "widgets.start", detail, &Err(error.to_string())),
+        }
     });
+}
+
+/// True once, after the first start has turned the widgets on.
+#[tauri::command]
+pub fn widgets_introduce(state: tauri::State<'_, WidgetState>) -> bool {
+    state.introduce.swap(false, Ordering::SeqCst)
 }
 
 #[tauri::command]
@@ -259,6 +285,18 @@ pub fn watch_programs(app: &AppHandle) {
 #[tauri::command]
 pub async fn widgets_programs(app: AppHandle) -> Result<Vec<Listed>, String> {
     jobs::blocking(move || note_programs(&app)).await
+}
+
+/// The apps that come with Windows and are on this PC.
+#[tauri::command]
+pub async fn widgets_windows_apps() -> Result<Vec<Listed>, String> {
+    jobs::blocking(|| {
+        Ok(programs::list(
+            &core_widgets::windows_apps::installed(),
+            &programs::open(),
+        ))
+    })
+    .await
 }
 
 /// Takes a closed program off the list. It is back once it is opened again.

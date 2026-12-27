@@ -42,6 +42,7 @@ pub struct Sampler {
     gpu: Box<dyn GpuProvider>,
     cpu_clock: Option<providers::cpu_clock::CpuClock>,
     frames: providers::frames::FrameCounter,
+    temperature: thermal::CpuTemperature,
     last_tick: Option<Instant>,
     last_rx: u64,
     last_tx: u64,
@@ -77,6 +78,7 @@ impl Sampler {
             gpu: default_gpu_provider(),
             cpu_clock: providers::cpu_clock::CpuClock::open(),
             frames: providers::frames::FrameCounter::default(),
+            temperature: thermal::CpuTemperature::default(),
             last_tick: None,
             last_rx: 0,
             last_tx: 0,
@@ -167,7 +169,7 @@ impl Sampler {
                 cores: self.system.cpus().len(),
                 temperature_c: shared
                     .cpu_temperature_c
-                    .map_or_else(thermal::cpu_temperature, Metric::available),
+                    .map_or_else(|| self.temperature.read(), Metric::available),
                 package_watts: shared.cpu_power_watts.map_or_else(
                     || {
                         Metric::unavailable(

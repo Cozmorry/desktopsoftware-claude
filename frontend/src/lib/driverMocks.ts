@@ -9,6 +9,9 @@ import type {
   FixReport,
   GhostDevice,
   HistoryEntry,
+  MakerUpdate,
+  Program,
+  ProgramsReport,
   ScanItem,
   ScanReport,
 } from '../types/drivers';
@@ -36,7 +39,7 @@ function device(name: string, category: DriverCategory, provider: string, versio
 }
 
 function offer(id: string, title: string, version: string, date: string, provider: string) {
-  return { updateId: id, title, provider, manufacturer: provider, model: '', hardwareId: '', class: '', version, date, sizeBytes: 48_000_000, description: '' };
+  return { updateId: id, title, provider, manufacturer: provider, model: '', hardwareId: '', class: '', version, date, sizeBytes: 48_000_000, description: '', source: 'windowsUpdate' as 'windowsUpdate' | 'catalog' };
 }
 
 let report: ScanReport | null = null;
@@ -72,13 +75,39 @@ const OFFERS: Record<string, ReturnType<typeof offer>> = {
   'Intel(R) Wi-Fi 6E AX210 160MHz': offer('u-wifi', 'Intel - Net - 23.60.1.2', '23.60.1.2', '2026-10-14', 'Intel'),
 };
 
+const MAKER_UPDATES: MakerUpdate[] = [
+  { id: 'nvidia:621.47', maker: 'NVIDIA', name: 'GeForce Game Ready Driver', device: 'NVIDIA GeForce RTX 4070', installed: '617.42', latest: '621.47', date: '2026-12-01', size: '1.04 GB', url: 'https://www.nvidia.com/en-us/drivers/', ignored: false },
+  { id: 'amd-chipset:8.11.26.148', maker: 'AMD', name: 'AMD Chipset Software', device: 'Chipset', installed: '7.09.23.2230', latest: '8.11.26.148', date: null, size: null, url: 'https://www.amd.com/en/support/download/drivers.html', ignored: false },
+];
+
+const program = (id: string, name: string, publisher: string, installed: string, latest: string, outdated = installed !== latest): Program => ({ id, name, publisher, installed, latest, outdated, ignored: false });
+let programs: ProgramsReport | null = null;
+const PROGRAMS: ProgramsReport = {
+  checkedAtMs: Date.now(), tracked: 17676, unknown: 6, unnamedGear: false, wingetAvailable: true, error: null,
+  programs: [
+    program('Git.Git', 'Git', 'The Git Development Community', '2.56.0.4', '2.56.1.2'),
+    program('OpenJS.NodeJS.24', 'Node.js', 'Node.js Foundation', '24.22.1', '24.22.3'),
+    program('M2Team.NanaZip', 'NanaZip', 'M2Team', '7.0.1882.0', '7.0.1935.0'),
+    program('VideoLAN.VLC', 'VLC media player', 'VideoLAN', '3.0.21', '3.0.24'),
+    program('OBSProject.OBSStudio', 'OBS Studio', 'OBS Project', '33.0.3', '33.0.3'),
+    program('Valve.Steam', 'Steam', 'Valve Corporation', '2.10.91.91', '2.10.91.91'),
+    program('Cfx.re.FiveM', 'FiveM', 'Cfx.re', '', '2.0.0.25776', false),
+  ],
+  gear: [
+    { maker: 'Logitech', connected: true, program: 'Logitech G HUB', installed: '2026.6.984112', latest: '2026.8.1032159', date: null, status: 'outdated', wingetId: 'Logitech.GHUB', page: 'https://www.logitechg.com/en-us/innovation/g-hub.html' },
+    { maker: 'GameSir', connected: false, program: 'GameSir Connect 1.14.5', installed: '1.14.5', latest: '1.17.12', date: '2026-07-13', status: 'outdated', wingetId: null, page: 'https://gamesir.com/pages/gamesir-connect-software' },
+    { maker: 'ATK', connected: true, program: null, installed: null, latest: '3.2.38', date: null, status: 'notInstalled', wingetId: null, page: 'https://desktop.atkgear.com/' },
+    { maker: 'MCHOSE', connected: true, program: null, installed: null, latest: null, date: null, status: 'notInstalled', wingetId: null, page: 'https://www.mchose.store/pages/mchose-hub' },
+  ],
+};
+
 function buildReport(): ScanReport {
   const items: ScanItem[] = sampleDevices().map((d) => {
     const found = OFFERS[d.name];
     const status = found ? 'outdated' : d.problemCode === 28 ? 'missing' : d.problemCode ? 'problem' : 'upToDate';
     return { device: d, status, offer: found ?? null, ignored: false };
   });
-  return { scannedAtMs: Date.now(), items, unmatchedOffers: [offer('u-chipset', 'Advanced Micro Devices, Inc - System - 6.10.17.152', '6.10.17.152', '2026-08-01', 'AMD')], online: true, offerError: null };
+  return { scannedAtMs: Date.now(), items, unmatchedOffers: [offer('u-chipset', 'Advanced Micro Devices, Inc - System - 6.10.17.152', '6.10.17.152', '2026-08-01', 'AMD')], online: true, offerError: null, makerUpdates: MAKER_UPDATES.map((update) => ({ ...update, ignored: ignored.has(update.id) })), sources: ['Windows Update', 'Microsoft Update Catalog', 'NVIDIA', 'AMD chipset'].map((name) => ({ name, ok: true, error: null })) };
 }
 
 const history: HistoryEntry[] = [
@@ -131,6 +160,27 @@ function job(kind: string, title: string, percent: number | null, message: strin
 
 export async function mockDrivers(command: string, args?: Record<string, unknown>): Promise<unknown> {
   switch (command) {
+    case 'programs_last':
+      return programs;
+    case 'programs_check':
+      job('programCheck', 'Check program updates', null, 'Comparing your programs with the newest versions');
+      await wait(900);
+      programs = { ...PROGRAMS, checkedAtMs: Date.now() };
+      mockEmit('job://done', { id: 'mock-programCheck', kind: 'programCheck', title: 'Check program updates', ok: true, summary: '4 program updates found.', undo: null, finishedAtMs: Date.now() });
+      return programs;
+    case 'programs_update': {
+      const { ids } = args as { ids: string[] };
+      await wait(1200);
+      const from = programs ?? PROGRAMS;
+      programs = { ...from, programs: from.programs.map((item) => (ids.includes(item.id) ? { ...item, installed: item.latest, outdated: false } : item)) };
+      return { results: ids.map((id) => ({ id, ok: true, message: 'Updated.' })), report: programs };
+    }
+    case 'programs_set_ignored': {
+      const { id, ignore } = args as { id: string; ignore: boolean };
+      const from = programs ?? PROGRAMS;
+      programs = { ...from, programs: from.programs.map((item) => (item.id === id ? { ...item, ignored: ignore } : item)) };
+      return programs;
+    }
     case 'drivers_last_scan':
       return report;
     case 'drivers_inventory':
@@ -163,7 +213,7 @@ export async function mockDrivers(command: string, args?: Record<string, unknown
           item.ignored = item.offer !== null && ignored.has(item.offer.updateId);
           if (item.offer) item.status = item.ignored ? 'upToDate' : 'outdated';
         }
-        report = { ...report };
+        report = { ...report, makerUpdates: report.makerUpdates.map((update) => ({ ...update, ignored: ignored.has(update.id) })) };
       }
       return report;
     }

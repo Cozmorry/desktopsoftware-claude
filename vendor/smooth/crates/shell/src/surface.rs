@@ -1,7 +1,7 @@
 //! A piece of glass together with what is in it. Painting happens only here; everything that
 //! moves is handed to the compositor.
 use crate::state::{Field, State, What};
-use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
+use crate::ui::{draw_sprite, Ctx, Drawn, Out, ScrollBar, Spot, Sprite, Ui, LANE};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
 use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
@@ -65,6 +65,9 @@ struct Body {
     focus: Option<Frame>,
     caret: Option<Caret>,
     thumb: SpriteVisual,
+    /// The bar that is always there, and whether somebody holds it.
+    bar: Option<(ScrollBar, Frame)>,
+    held: bool,
     area: Rect,
     total: f32,
     scroll: f32,
@@ -72,7 +75,7 @@ struct Body {
 }
 
 impl Body {
-    fn new(cx: &Cx, host: &ContainerVisual, area: Rect, total: f32) -> Result<Body> {
+    fn new(cx: &Cx, host: &ContainerVisual, area: Rect, total: f32, bar: bool) -> Result<Body> {
         let c = &cx.gfx.compositor;
         let k = cx.scale;
         let a = px(area, k);
@@ -88,8 +91,16 @@ impl Body {
         thumb.SetBrush(&c.CreateColorBrushWithColor(smooth_compose::glass::ui_color(cx.st.pal.faint))?)?;
         thumb.SetOpacity(0.0)?;
         clip.Children()?.InsertAtTop(&thumb)?;
+        let bar = match ScrollBar::new(area.h, total).filter(|_| bar) {
+            Some(b) => {
+                let f = Frame::new(cx.gfx, (a.w, a.h), 0.0, cx.st.pal.faint)?;
+                clip.Children()?.InsertAtTop(&f.visual)?;
+                Some((b, f))
+            }
+            None => None,
+        };
         host.Children()?.InsertAtTop(&clip)?;
-        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default() })
+        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, bar, held: false, area, total, scroll: 0.0, out: Out::default() })
     }
     fn paint(&mut self, cx: &Cx, w: &What, again: bool) -> Result<()> {
         let k = cx.scale;
@@ -183,6 +194,10 @@ impl Body {
     }
     /// Put the mark on the right edge where the scrolling has got to.
     fn mark(&self, k: f32, spring: Option<Spring>) -> Result<()> {
+        if let Some((b, f)) = &self.bar {
+            let r = b.thumb(self.area.w, self.scroll);
+            return f.go(px(r, k), r.w / 2.0 * k, spring, Duration::ZERO);
+        }
         let h = (self.area.h * self.area.h / self.total.max(1.0)).max(24.0);
         let y = (self.area.h - h) * self.scroll / self.limit().max(1.0);
         self.thumb.SetSize(Vector2 { X: (3.0 * k).round(), Y: h * k })?;
@@ -198,12 +213,23 @@ impl Body {
         glide(&self.scroller, 0.0, -(to * cx.scale).round(), spring)?;
         // Show for a moment where we are.
         self.mark(cx.scale, spring)?;
+        if self.bar.is_some() {
+            return Ok(());
+        }
         let a = cx.gfx.compositor.CreateScalarKeyFrameAnimation()?;
         for (t, v) in [(0.1, 1.0), (0.6, 1.0), (1.0, 0.0)] {
             a.InsertKeyFrame(t, v)?;
         }
         a.SetDuration(smooth_compose::glass::span(Duration::from_millis(900)))?;
         self.thumb.StartAnimation(h!("Opacity"), &a)
+    }
+    /// The bar is brighter while somebody holds it.
+    fn hold(&mut self, cx: &Cx, on: bool) -> Result<()> {
+        self.held = on;
+        match &self.bar {
+            Some((_, f)) => f.color(cx.gfx, if on { cx.st.pal.dim } else { cx.st.pal.faint }),
+            None => Ok(()),
+        }
     }
     /// Begin where the page before this one had got to.
     fn resume(&mut self, cx: &Cx, w: &What, at: f32) -> Result<()> {
@@ -327,7 +353,7 @@ impl Page {
             Some((area, total)) => {
                 if swap || self.body.as_ref().is_none_or(|b| b.area != area || b.total != total) {
                     let was = self.body.take();
-                    let mut b = Body::new(cx, &self.root, area, total)?;
+                    let mut b = Body::new(cx, &self.root, area, total, self.out.bar)?;
                     if swap {
                         b.scroll = 0.0;
                         fade(&b.clip, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
@@ -338,6 +364,9 @@ impl Page {
                         self.drop_part(&old.clip);
                         b.scroll = old.scroll.clamp(0.0, b.limit());
                         glide(&b.scroller, 0.0, -(b.scroll * k).round(), None)?;
+                        if old.held {
+                            b.hold(cx, true)?;
+                        }
                     }
                     // It must be in its place before it is seen for the first time.
                     b.mark(k, None)?;
@@ -572,13 +601,13 @@ impl Page {
         }
         Ok(())
     }
-    /// The mark lies on its side while Start is open.
+    /// The mark gives way a little while Start is open.
     pub fn turn(&mut self, cx: &Cx, on: bool) -> Result<()> {
         if std::mem::replace(&mut self.turned, on) == on {
             return Ok(());
         }
         match self.sprites.values().find(|l| l.sprite.draw == Drawn::Mark).and_then(|l| l.pic.as_ref()) {
-            Some((_, l)) => go(&l.visual, h!("RotationAngleInDegrees"), None, if on { 90.0 } else { 0.0 }, cx.motion.panel(), Duration::ZERO),
+            Some((_, l)) => scale(&l.visual, None, if on { 0.86 } else { 1.0 }, cx.motion.panel(), Duration::ZERO),
             None => Ok(()),
         }
     }
@@ -757,6 +786,24 @@ impl Page {
         }
     }
 
+    /// Where on the scroll bar somebody takes hold of it with the pointer at this point of the page. The edge of the
+    /// page next to it counts as well: it is thin.
+    pub fn grip(&self, x: f32, y: f32) -> Option<f32> {
+        let b = self.body.as_ref()?;
+        let lane = rect(b.area.right() - LANE, b.area.y, LANE + 10.0, b.area.h);
+        b.bar.as_ref().filter(|_| lane.contains(x, y)).map(|(bar, _)| bar.grip(y - b.area.y, b.scroll))
+    }
+    /// The bar follows the pointer. `glide`: it has only just been pressed and may have to jump there.
+    pub fn pull(&mut self, cx: &Cx, w: &What, y: f32, grip: f32, glide: bool) -> Result<()> {
+        let spring = cx.motion.follow().filter(|_| glide).map(|s| Spring::new(s.omega, 1.0));
+        let Some(b) = &mut self.body else { return Ok(()) };
+        let Some(to) = b.bar.as_ref().map(|(bar, _)| bar.scroll(y - b.area.y, grip)) else { return Ok(()) };
+        b.go(cx, w, to, spring)
+    }
+    pub fn hold(&mut self, cx: &Cx, on: bool) -> Result<()> {
+        self.body.as_mut().map_or(Ok(()), |b| b.hold(cx, on))
+    }
+
     fn leave(&self, time: Duration) -> Result<()> {
         fade(&self.root, None, 0.0, time, Duration::ZERO)?;
         fade(&self.above, None, 0.0, time, Duration::ZERO)
@@ -787,6 +834,8 @@ pub struct Surface {
     old: Vec<(Page, Instant)>,
     /// Where it is or is heading, in units of the interface.
     pub rect: Rect,
+    /// Utility: what it came out of, and flies back into.
+    pub from: Rect,
 }
 
 impl Surface {
@@ -798,7 +847,7 @@ impl Surface {
         }
         glass.style(style, &cx.st.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;
-        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
+        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r, from: r };
         s.glass.move_to(s.shape(cx, r), None)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
         Ok(s)

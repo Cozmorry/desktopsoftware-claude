@@ -13,6 +13,7 @@ import { DesktopPreview } from './DesktopPreview';
 import { useRendering } from './rendering';
 import { Row, Rows } from './rows';
 import { WidgetGallery } from './WidgetGallery';
+import { WidgetsLogo } from './WidgetsLogo';
 import { Note, WidgetsFrame } from './WidgetsFrame';
 
 const SOURCE = 'https://github.com/rafatahmed210907/desktopsoftware-claude/tree/main/vendor/smooth';
@@ -37,6 +38,7 @@ function Hero({ status, options }: { status: WidgetStatus; options: WidgetOption
   return (
     <GlassCard>
       <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-3">
+        <WidgetsLogo size={52} />
         <div className="min-w-[240px] flex-1">
           <h2 className="flex items-center gap-2.5 font-display text-[19px] font-semibold tracking-tight text-text">
             {status.running && <StatusDot tone={status.trial ? 'accent' : 'good'} />}

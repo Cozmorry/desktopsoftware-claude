@@ -65,10 +65,14 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
 
 **Driver Booster** keeps hardware working.
 
-- **Scan**: every device in the PC and the driver it uses, checked against
-  Microsoft-signed (WHQL) drivers from Windows Update.
+- **Scan**: every device in the PC and the driver it uses, checked against Windows
+  Update, Microsoft's catalog of signed drivers (Realtek, AMD, Intel, MediaTek and
+  many more), and the newest drivers of NVIDIA, AMD and Intel.
 - **Update** one driver or all of them. The old driver is backed up first and
   can be rolled back from History; a restore point is optional.
+- **Program updates**: your programs compared with a list of more than 17,000, and
+  updated with one click. Also the software of mice, keyboards and controllers, such
+  as Logitech, Razer, Corsair, ATK, MCHOSE and GameSir.
 - **Game components**: DirectX, Visual C++ 2005-2022, .NET, XNA, OpenAL, PhysX
   and Vulkan, detected locally and installed from the official packages.
 - **Backup and restore** every third-party driver.
@@ -88,6 +92,10 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
   everything a little smaller so that all of it fits.
 - New tray icons show up on the bar by themselves, and one you switch off stays
   off.
+- A task manager with processes, hardware graphs, startup apps, users, details and
+  services, and the right-click menu you know from Windows.
+- Several monitors? Choose which ones get the bar. The others keep the Windows
+  taskbar.
 - They come back after a restart if they were on.
 - Every setting is in the app, with a search, and shows on the desktop right
   away. In 16 languages. Try them beside your taskbar first; it comes back when
@@ -168,9 +176,11 @@ System tools should be careful. These rules apply to every feature:
 - Every privileged action is written to an audit log you can read in the app.
 - Updates are verified with an Ed25519 signature before they run. Unsigned
   builds are never installed automatically.
-- No telemetry leaves the PC. The only network requests are the update check and,
-  in Driver Booster, Windows Update. Weather, calendars and GitHub activity in
-  the widgets use the internet once you set them up.
+- No telemetry leaves the PC. The network is used for the update check and, in
+  Driver Booster, to ask Microsoft, NVIDIA, AMD, Intel and makers of mice and
+  controllers for the newest versions. Which programs you have is compared on the
+  PC and never sent. Weather, calendars and GitHub activity in the widgets use the
+  internet once you set them up.
 
 ## Updates
 
@@ -233,6 +243,11 @@ motion are that work.
 | --- | --- | --- |
 | Widgets: [Smooth](https://github.com/fursonek/smooth) | [fursonek](https://github.com/fursonek) | GPL-3.0 |
 | Debloat list: [Win11Debloat](https://github.com/Raphire/Win11Debloat) | [Raphire](https://github.com/Raphire) | MIT |
+| List of program versions: [winget-pkgs](https://github.com/microsoft/winget-pkgs) | [Microsoft](https://github.com/microsoft) and contributors | MIT |
+| USB numbers of mouse makers: [mouse-protocol](https://github.com/OpenMouse-Project/mouse-protocol) | [OpenMouse-Project](https://github.com/OpenMouse-Project) | |
+| How wireless devices tell their battery: [BatteryHub](https://github.com/ferloom/Wireless-Device-Battery-Monitor) | [ferloom](https://github.com/ferloom) and contributors | GPL-3.0 |
+| Names of ATK, VXE and VGN mice: [ATK Control](https://github.com/NasirA1991/atk-control) | [NasirA1991](https://github.com/NasirA1991) | MIT |
+| Ideas for [Smooth](https://github.com/fursonek/smooth/pulls): device batteries, shadow controls, notification island | [piotr-krupa](https://github.com/piotr-krupa), [ChamathSadaru](https://github.com/ChamathSadaru) | |
 | Original idea | [phenomenal911](https://github.com/phenomenal911) | |
 
 Maintained by [rafatahmed210907](https://github.com/rafatahmed210907) and

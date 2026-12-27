@@ -35,6 +35,20 @@ pub fn score(query: &str, name: &str) -> Option<i32> {
     any.then_some(total - (low.len() as i32) / 4)
 }
 
+/// The same for something that can be found by further words as well: a setting. Every word has to be in its name, or to
+/// begin one of the words. There are over a thousand, so letters that only happen to be in order do not count.
+pub fn setting(query: &str, name: &str, words: &str) -> Option<i32> {
+    let low = |s: &str| s.chars().map(fold).collect::<String>();
+    let (q, n) = (low(query), low(name));
+    q.split_whitespace().next()?;
+    if q.split_whitespace().all(|w| n.contains(w)) {
+        return score(query, name);
+    }
+    let w = low(words);
+    let begins = |s: &str, x: &str| s.match_indices(x).any(|(i, _)| !s[..i].ends_with(char::is_alphanumeric));
+    q.split_whitespace().all(|x| begins(&n, x) || begins(&w, x)).then(|| 330 - (n.chars().count() as i32) / 4)
+}
+
 fn word_score(q: &[char], low: &[char], start: &dyn Fn(usize) -> bool) -> Option<i32> {
     let n = q.len();
     if n > low.len() {
@@ -123,6 +137,15 @@ pub fn as_url(q: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_setting_is_found_by_its_other_words() {
+        let env = "Edit the system environment variables";
+        assert!(setting("env", env, "").unwrap() > setting("envvar", env, "path; envvar").unwrap());
+        assert!(setting("path var", env, "path; envvar").is_some() && setting("ath", env, "path").is_none());
+        assert_eq!(setting("esv", env, "path"), None);
+        assert_eq!(setting("  ", env, "path"), None);
+        assert!(setting("ubersicht", "Übersicht", "").unwrap() > 900);
+    }
     fn best<'a>(q: &str, names: &[&'a str]) -> Option<&'a str> {
         names.iter().filter_map(|n| score(q, n).map(|s| (s, *n))).max_by_key(|x| x.0).map(|x| x.1)
     }

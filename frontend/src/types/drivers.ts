@@ -45,6 +45,28 @@ export interface DriverOffer {
   date: string | null;
   sizeBytes: number | null;
   description: string;
+  source: 'windowsUpdate' | 'catalog';
+}
+
+/** A newer driver on the page of its maker; installed from there. */
+export interface MakerUpdate {
+  id: string;
+  maker: string;
+  name: string;
+  device: string;
+  installed: string;
+  latest: string;
+  date: string | null;
+  size: string | null;
+  url: `https://${string}`;
+  ignored: boolean;
+}
+
+/** A place that was asked for updates. */
+export interface SourceState {
+  name: string;
+  ok: boolean;
+  error: string | null;
 }
 
 /** `unchecked`: shown from the instant device list before a scan (frontend only). */
@@ -63,6 +85,55 @@ export interface ScanReport {
   unmatchedOffers: DriverOffer[];
   online: boolean;
   offerError: string | null;
+  makerUpdates: MakerUpdate[];
+  sources: SourceState[];
+}
+
+export interface Program {
+  /** winget's id. */
+  id: string;
+  name: string;
+  publisher: string;
+  installed: string;
+  latest: string;
+  outdated: boolean;
+  ignored: boolean;
+}
+
+export type GearStatus = 'outdated' | 'upToDate' | 'notInstalled' | 'noList';
+
+/** The software of a maker of mice, keyboards or controllers. */
+export interface GearItem {
+  maker: string;
+  connected: boolean;
+  program: string | null;
+  installed: string | null;
+  latest: string | null;
+  date: string | null;
+  status: GearStatus;
+  /** Set when winget can install the newest version. */
+  wingetId: string | null;
+  page: `https://${string}`;
+}
+
+export interface ProgramsReport {
+  checkedAtMs: number;
+  /** How many programs the list of versions follows. */
+  tracked: number;
+  programs: Program[];
+  /** Programs here that the list doesn't know. */
+  unknown: number;
+  gear: GearItem[];
+  /** A mouse or keyboard whose maker can't be told. */
+  unnamedGear: boolean;
+  wingetAvailable: boolean;
+  error: string | null;
+}
+
+export interface ProgramResult {
+  id: string;
+  ok: boolean;
+  message: string;
 }
 
 export interface InstallResult {
@@ -77,7 +148,7 @@ export interface InstallOutcome {
   rebootRequired: boolean;
 }
 
-export type HistoryKind = 'install' | 'backup' | 'restore' | 'rollback' | 'component' | 'fix';
+export type HistoryKind = 'install' | 'backup' | 'restore' | 'rollback' | 'component' | 'program' | 'fix';
 
 export interface HistoryEntry {
   id: string;

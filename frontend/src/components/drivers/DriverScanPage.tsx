@@ -1,10 +1,10 @@
-import { CheckCircle2, Clock, CloudOff, Download, Globe, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, Clock, CloudOff, Download, ShieldCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
 import { cn } from '../../lib/cn';
 import { formatRelative } from '../../lib/time';
 import { notify } from '../../stores/notificationStore';
-import { updateCount, useDriverStore } from '../../stores/driverStore';
+import { makerUpdates, updateCount, useDriverStore } from '../../stores/driverStore';
 import type { DriverCategory, DriverOffer, ScanItem } from '../../types/drivers';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -19,6 +19,7 @@ import { DriverRow } from './DriverRow';
 import { useElevated, useJobProgress } from './hooks';
 import { HardwareOverview } from './HardwareOverview';
 import { CATEGORY_META, CATEGORY_ORDER, STATUS_RANK, groupItems, inventoryItems, scannedItems } from './meta';
+import { MakerUpdates, Sources } from './MakerUpdates';
 import { ScanRing } from './ScanRing';
 
 type Filter = 'attention' | 'upToDate' | 'ignored' | 'all';
@@ -71,11 +72,12 @@ export function DriverScanPage() {
   const shownItems = useMemo(() => allItems.filter((item) => showVirtual || !item.device.isVirtual), [allItems, showVirtual]);
 
   const updates = updateCount(report);
+  const newer = makerUpdates(report);
   const missing = report?.items.filter((item) => item.status === 'missing').length ?? 0;
   const broken = report?.items.filter((item) => item.status === 'problem').length ?? 0;
-  const issues = updates + missing + broken;
+  const issues = updates + newer.length + missing + broken;
   const scanning = phase === 'scanning';
-  /** Without Windows Update nobody knows whether there are newer drivers. */
+  /** Without any answer from Microsoft nobody knows whether there are newer drivers. */
   const unchecked = report !== null && !report.online;
 
   const allOffers = useMemo<DriverOffer[]>(() => {
@@ -113,11 +115,11 @@ export function DriverScanPage() {
 
   let nothingHere = 'Try another filter.';
   if (filter === 'upToDate' && unchecked) nothingHere = 'Updates were not checked, so no driver is known to be up to date.';
-  else if (filter === 'attention' && report?.online) nothingHere = 'Every driver is current according to Windows Update.';
+  else if (filter === 'attention' && report?.online) nothingHere = 'Every driver here is current according to Microsoft.';
   else if (filter === 'attention') nothingHere = 'No device reports a problem. Updates were not checked.';
 
-  let summary = 'Checks every device against Microsoft-signed drivers from Windows Update.';
-  if (report && unchecked) summary = `Scanned ${formatRelative(report.scannedAtMs)}, but Windows Update was not reached: ${report.items.length} devices were only checked for problems. Scan again when you are online.`;
+  let summary = 'Checks every device with Windows Update, Microsoft’s catalog of signed drivers, and NVIDIA, AMD or Intel.';
+  if (report && unchecked) summary = `Scanned ${formatRelative(report.scannedAtMs)}, but Microsoft was not reached: ${report.items.length} devices were only checked for problems. Scan again when you are online.`;
   else if (report) summary = `Last scanned ${formatRelative(report.scannedAtMs)} · ${report.items.length} devices checked`;
 
   const runInstall = async (offers: DriverOffer[]) => {
@@ -165,16 +167,16 @@ export function DriverScanPage() {
               {scanning && <p className="text-[12px] text-faint">You can leave this page; the scan goes on in the background.</p>}
             </div>
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              <Counter label="Updates available" value={report && !unchecked ? updates : '–'} tone={updates ? 'warn' : 'muted'} />
+              <Counter label="Updates available" value={report && !unchecked ? updates + newer.length : '–'} tone={updates + newer.length ? 'warn' : 'muted'} />
               <Counter label="Missing drivers" value={report ? missing : '–'} tone={missing ? 'bad' : 'muted'} />
               <Counter label="Device problems" value={report ? broken : '–'} tone={broken ? 'bad' : 'muted'} />
               <Counter label="Up to date" value={report && !unchecked ? report.items.filter((item) => item.status === 'upToDate').length : '–'} tone={unchecked ? 'muted' : 'good'} />
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px] text-muted">
-              {report && (
+              {report && report.sources.length > 0 && <Sources sources={report.sources} />}
+              {report && report.sources.length === 0 && !report.online && (
                 <span className="inline-flex items-center gap-1.5">
-                  {report.online ? <Globe size={13} className="text-good" aria-hidden /> : <CloudOff size={13} className="text-warn" aria-hidden />}
-                  {report.online ? 'Windows Update reached' : 'Windows Update not reached'}
+                  <CloudOff size={13} className="text-warn" aria-hidden /> Windows Update not reached
                 </span>
               )}
               <span className="inline-flex items-center gap-1.5">
@@ -194,6 +196,8 @@ export function DriverScanPage() {
         </p>
       )}
       {report?.offerError && <p className="text-[12px] text-muted">Windows Update said: {report.offerError}</p>}
+
+      <MakerUpdates updates={newer} onIgnore={(id) => void setIgnored(id, true)} />
 
       <HardwareOverview items={allItems} />
 

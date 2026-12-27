@@ -24,6 +24,10 @@ use crate::overlay::OverlayStore;
 /// Event name carrying each live snapshot to the frontend.
 pub const SNAPSHOT_EVENT: &str = "metrics://snapshot";
 
+/// Tells the main window whether it can be seen. While it can't, it keeps the
+/// samples for its charts and paints nothing.
+pub const WATCHED_EVENT: &str = "metrics://watched";
+
 /// Handles to the running telemetry threads.
 pub struct Telemetry {
     stop: Arc<AtomicBool>,
@@ -70,12 +74,19 @@ impl Drop for Telemetry {
 
 fn sampler_loop(app: AppHandle, tx: Sender<MetricSample>, stop: Arc<AtomicBool>) {
     let mut sampler = Sampler::new();
+    let mut watched = true;
     while !stop.load(Ordering::Relaxed) {
         sampler.set_frame_counting(
             app.try_state::<OverlayStore>()
                 .is_some_and(|overlay| overlay.shows("fps")),
         );
         let snapshot: SystemSnapshot = sampler.sample();
+        let now = is_watched(&app);
+        if now != watched {
+            watched = now;
+            let _ = app.emit(WATCHED_EVENT, watched);
+            crate::ipc::window::set_memory_target(&app, watched);
+        }
         // History is best-effort: a disconnected writer (e.g. DB error) must
         // not stop live metrics, so the send result is intentionally ignored.
         let _ = tx.send(MetricSample::from_snapshot(&snapshot));
@@ -88,6 +99,13 @@ fn sampler_loop(app: AppHandle, tx: Sender<MetricSample>, stop: Arc<AtomicBool>)
             .map_or(1000, |settings| settings.get().metrics_interval_ms);
         std::thread::sleep(Duration::from_millis(u64::from(interval).max(250)));
     }
+}
+
+/// Is the main window on the screen, not in the tray and not minimized?
+fn is_watched(app: &AppHandle) -> bool {
+    app.get_webview_window("main").is_some_and(|window| {
+        window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false)
+    })
 }
 
 fn writer_loop(db_path: PathBuf, rx: Receiver<MetricSample>, stop: Arc<AtomicBool>) {

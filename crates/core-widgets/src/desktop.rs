@@ -70,6 +70,8 @@ pub struct Status {
     pub start_with_windows: bool,
     /// Pinned to the bar; they need room there.
     pub tray_icons: usize,
+    /// The connected screens, the main one first.
+    pub screens: Vec<crate::screens::Screen>,
     pub options: Option<Map<String, Json>>,
     /// Why the settings can't be shown.
     pub options_error: Option<String>,
@@ -136,6 +138,7 @@ impl Desktop {
             start_with_windows: StartupManager::new().user_entry_enabled(STARTUP_NAME)
                 == Some(true),
             tray_icons: options::tray_icons(&self.settings_file()),
+            screens: crate::screens::list(),
             options,
             options_error,
         }
@@ -215,6 +218,29 @@ impl Desktop {
             }
             Mode::Trial => self.note_off(true),
         }
+    }
+
+    /// Has the user ever had widgets here, or decided about them?
+    fn is_new(&self) -> bool {
+        let traces = [
+            self.settings_file(),
+            self.data.join(OFF_NOTE),
+            self.data.join(SET_UP_NOTE),
+        ];
+        !traces.iter().any(|path| path.exists())
+    }
+
+    /// For the first start of a new installation: they are on unless the user
+    /// decides otherwise. Only where they work fully. False: nothing was done.
+    pub fn turn_on_first(&self) -> Result<bool, WidgetError> {
+        if support() != Support::Full
+            || !self.program.is_file()
+            || self.running().is_some()
+            || !self.is_new()
+        {
+            return Ok(false);
+        }
+        self.turn_on(Mode::Full).map(|()| true)
     }
 
     /// The user turns them off, and they stay off after a restart.
@@ -661,6 +687,21 @@ mod tests {
         let kept = std::fs::read(desktop.data.join("config.broken.toml")).unwrap();
         assert_eq!(kept, b"[bar\norder");
         desktop.repair().unwrap();
+        std::fs::remove_dir_all(&desktop.data).unwrap();
+    }
+
+    #[test]
+    fn only_somebody_new_gets_them_unasked() {
+        let desktop = empty("new");
+        assert!(desktop.is_new());
+        assert!(!desktop.turn_on_first().unwrap(), "there is no program");
+        assert!(!desktop.data.exists(), "and nothing was written");
+        desktop.note_off(true).unwrap();
+        assert!(!desktop.is_new(), "who turned them off is not asked again");
+        desktop.note_off(false).unwrap();
+        assert!(desktop.is_new());
+        std::fs::write(desktop.settings_file(), "").unwrap();
+        assert!(!desktop.is_new(), "had them before");
         std::fs::remove_dir_all(&desktop.data).unwrap();
     }
 

@@ -3,18 +3,53 @@ import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '../../lib/bridge';
 import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions, WidgetProgram } from '../../types/widgets';
-import { IconButton } from '../ui/Button';
+import { Button, IconButton } from '../ui/Button';
 import { Badge } from '../ui/Display';
 import { GlassCard } from '../ui/GlassCard';
 import { Switch } from '../ui/Switch';
-import { GLASS_APPS, mergePrograms } from './catalog';
+import { GLASS_APPS, hasGlass, mergePrograms, switchGlass } from './catalog';
 import { ChoiceRow, Row, Rows, SwitchRow } from './rows';
 
 /** With more apps than this, there is a search. */
 const SEARCH_FROM = 8;
 
+const WINDOWS_APPS = 'Windows apps';
+
+/** A switch for each app that comes with Windows. It works with "every other app" on or off. */
+function WindowsApps({ options, apps }: { options: WidgetOptions; apps: WidgetProgram[] }) {
+  const set = useWidgetsStore((s) => s.set);
+  const change = (files: string[], on: boolean) => {
+    const next = switchGlass(options, files, on);
+    set('glassAlso', next.glassAlso);
+    set('glassExcept', next.glassExcept);
+  };
+  const every = apps.map(({ file }) => file);
+  const on = every.filter((file) => hasGlass(options, file));
+  return (
+    <div className="py-2.5">
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-medium text-text">{WINDOWS_APPS}</p>
+          <p className="text-[11.5px] leading-snug text-muted">The apps of Windows on this PC. They work as always; only the background of their windows changes.</p>
+        </div>
+        <Button size="sm" disabled={on.length === every.length} onClick={() => change(every, true)}>All on</Button>
+        <Button size="sm" disabled={on.length === 0} onClick={() => change(every, false)}>All off</Button>
+      </div>
+      <ul className="mt-2 grid max-h-72 gap-x-6 overflow-y-auto rounded-[12px] px-3 sm:grid-cols-2" style={{ background: 'var(--surface-sunken)' }} aria-label="Windows apps with glass">
+        {apps.map(({ file, name }) => (
+          <li key={file} className="flex items-center gap-3 py-2">
+            <AppWindow size={15} className={on.includes(file) ? 'shrink-0 text-accent' : 'shrink-0 text-faint'} aria-hidden />
+            <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-text">{name}</span>
+            <Switch label={`Glass for ${name}`} checked={on.includes(file)} onChange={() => change([file], !on.includes(file))} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** A switch for each program that counts as "every other app". New ones have glass until they are switched off here. */
-function Programs({ without }: { without: string[] }) {
+function Programs({ without, named }: { without: string[]; named: WidgetProgram[] }) {
   const set = useWidgetsStore((s) => s.set);
   const [known, setKnown] = useState<WidgetProgram[]>([]);
   const [query, setQuery] = useState('');
@@ -28,7 +63,8 @@ function Programs({ without }: { without: string[] }) {
     window.addEventListener('focus', load);
     return () => window.removeEventListener('focus', load);
   }, [load]);
-  const all = mergePrograms(known, without);
+  // Those of Windows are in the list above.
+  const all = mergePrograms(known, without).filter(({ file }) => !named.some((app) => app.file === file));
   const words = query.trim().toLowerCase();
   const programs = all.filter(({ file, name }) => `${name} ${file}`.toLowerCase().includes(words));
   return (
@@ -86,6 +122,16 @@ export function GlassWindows({ options }: { options: WidgetOptions }) {
   const transparency = useWidgetsStore((s) => s.status?.transparency ?? true);
   const possible = !windows10 && transparency && options.glass !== 'solid';
   const chosen = options.glassApps;
+  const [windowsApps, setWindowsApps] = useState<WidgetProgram[]>([]);
+  useEffect(() => {
+    void invoke<WidgetProgram[]>('widgets_windows_apps').then(setWindowsApps).catch(() => {});
+  }, []);
+  const [others, named] = [GLASS_APPS.filter(({ id }) => id === 'others'), GLASS_APPS.filter(({ id }) => id !== 'others')];
+  const row = ({ id, label, hint, icon }: (typeof GLASS_APPS)[number]) => (
+    <Row key={id} icon={icon} title={label} {...(hint ? { hint } : {})}>
+      <Switch label={`Glass for ${label}`} checked={possible && chosen.includes(id)} disabled={!possible} onChange={() => toggle(id)} />
+    </Row>
+  );
   const toggle = (id: string) => set('glassApps', chosen.includes(id) ? chosen.filter((app) => app !== id) : [...chosen, id]);
   return (
     <GlassCard title="Windows with glass" subtitle={glassNote(options, windows10, running, transparency)}>
@@ -103,13 +149,18 @@ export function GlassWindows({ options }: { options: WidgetOptions }) {
             choices={[{ value: 'clear', label: 'Easy to read' }, { value: 'balanced', label: 'Balanced' }, { value: 'glass', label: 'More glass' }]}
           />
         )}
-        {GLASS_APPS.map(({ id, label, hint, icon }) => (
-          <Row key={id} icon={icon} title={label} {...(hint ? { hint } : {})}>
-            <Switch label={`Glass for ${label}`} checked={possible && chosen.includes(id)} disabled={!possible} onChange={() => toggle(id)} />
-          </Row>
-        ))}
-        {possible && chosen.includes('others') && <Programs without={options.glassExcept} />}
-        {possible && <SwitchRow options={options} name="glassMotion" title="Springy opening" hint="New windows fade in and spring up like the panels of the bar." />}
+        {possible && (
+          <ChoiceRow
+            options={options} name="glassBehind" title="What shines through"
+            hint={{ wallpaper: 'Your blurred wallpaper. Light and smooth on every PC.', live: 'Whatever is behind the window, blurred live. Needs more of the graphics card.' }[options.glassBehind]}
+            choices={[{ value: 'wallpaper', label: 'Wallpaper' }, { value: 'live', label: 'Live' }]}
+          />
+        )}
+        {named.map(row)}
+        {possible && windowsApps.length > 0 && <WindowsApps options={options} apps={windowsApps} />}
+        {others.map(row)}
+        {possible && chosen.includes('others') && <Programs without={options.glassExcept} named={windowsApps} />}
+        {possible && <SwitchRow options={options} name="glassMotion" title="Springy opening" hint="New windows spring up like the panels of the bar. This moves the windows of other programs, which can stutter in large ones." />}
       </Rows>
     </GlassCard>
   );

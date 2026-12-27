@@ -75,6 +75,11 @@ pub mod g {
     pub const HIDE: char = '\u{ED1A}';
     pub const WINDOW: char = '\u{E8A7}';
     pub const FOCUS: char = '\u{F272}';
+    pub const SAVE: char = '\u{E74E}';
+    pub const HISTORY: char = '\u{E81C}';
+    pub const LIST: char = '\u{EA37}';
+    pub const SERVICE: char = '\u{E912}';
+    pub const TASKS: char = '\u{E9D9}';
     pub const TODO: char = '\u{E9D5}';
     pub const STASH: char = '\u{F0E3}';
     pub const BOLT: char = '\u{E945}';
@@ -154,12 +159,51 @@ impl PartialEq for Drawn {
     }
 }
 
+/// How wide the lane of a scroll bar is. What scrolls next to it leaves that much room.
+pub const LANE: f32 = 14.0;
+/// A bar next to a long list that can be taken hold of. `view`: how much of the list can be seen, `total`: all of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScrollBar {
+    view: f32,
+    total: f32,
+}
+impl ScrollBar {
+    const LEAST: f32 = 30.0;
+    /// `None` if there is nothing to scroll.
+    pub fn new(view: f32, total: f32) -> Option<ScrollBar> {
+        (total > view && view > ScrollBar::LEAST).then_some(ScrollBar { view, total })
+    }
+    fn height(&self) -> f32 {
+        (self.view * self.view / self.total).max(ScrollBar::LEAST)
+    }
+    /// The part that moves, in a view `w` wide.
+    pub fn thumb(&self, w: f32, scroll: f32) -> Rect {
+        let way = self.view - self.height();
+        rect(w - 8.0, way * (scroll / (self.total - self.view)).clamp(0.0, 1.0), 6.0, self.height())
+    }
+    /// Where on the bar somebody takes hold of it. Next to it means its middle, so that it jumps there.
+    pub fn grip(&self, y: f32, scroll: f32) -> f32 {
+        let t = self.thumb(LANE, scroll);
+        if (t.y..t.bottom()).contains(&y) {
+            y - t.y
+        } else {
+            t.h / 2.0
+        }
+    }
+    /// How far the list has scrolled with the pointer at `y`.
+    pub fn scroll(&self, y: f32, grip: f32) -> f32 {
+        ((y - grip) / (self.view - self.height()).max(1.0)).clamp(0.0, 1.0) * (self.total - self.view)
+    }
+}
+
 /// Everything a view declares besides what it paints.
 #[derive(Default, Clone)]
 pub struct Out {
     pub spots: Vec<Spot>,
     /// Where the scrolled part goes and how tall it is.
     pub body: Option<(Rect, f32)>,
+    /// It has a bar on its right that is always there. Others only show for a moment where they are.
+    pub bar: bool,
     pub caret: Option<Rect>,
     /// The selection frame; it glides between places.
     pub ring: Option<(Rect, f32)>,
@@ -405,8 +449,12 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
-        // Four drops around a point.
         Drawn::Mark => {
+            thread_local!(static LOGO: Option<Rc<Bitmap>> = smooth_platform::image::decode(include_bytes!("../res/logo.png"), 0).ok().map(|p| Bitmap::new(p.w, p.h, p.bgra)));
+            if let Some(b) = LOGO.with(|b| b.clone()) {
+                return p.image_fit(&b, r, 1.0);
+            }
+            // Four drops around a point.
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
                 let s = r.h * 0.285;
                 let q = rect(r.cx() + if dx < 0.0 { -s - 1.0 } else { 1.0 }, r.cy() + if dy < 0.0 { -s - 1.0 } else { 1.0 }, s, s);
@@ -427,4 +475,29 @@ pub fn bytes(n: u64) -> String {
     };
     let s = if v >= 100.0 || u == "KB" { format!("{v:.0}") } else { format!("{v:.1}") };
     format!("{} {}", if smooth_core::i18n::decimal_comma() { s.replace('.', ",") } else { s }, smooth_core::i18n::tr(u))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_scroll_bar_goes_with_the_pointer() {
+        let bar = ScrollBar::new(400.0, 10_000.0).unwrap();
+        let end = 10_000.0 - 400.0;
+        assert_eq!((bar.thumb(700.0, 0.0).y, bar.thumb(700.0, end).bottom()), (0.0, 400.0));
+        assert!(bar.thumb(700.0, 0.0).h >= 30.0, "can still be hit with a very long list");
+        // Taken hold of anywhere on it, nothing moves until the pointer does.
+        for scroll in [0.0, 1234.0, end] {
+            let t = bar.thumb(700.0, scroll);
+            for y in [t.y + 1.0, t.cy(), t.bottom() - 1.0] {
+                assert!((bar.scroll(y, bar.grip(y, scroll)) - scroll).abs() < 0.5, "{scroll} at {y}");
+            }
+        }
+        // Next to it: its middle comes there. Beyond the ends it stays at the end.
+        let grip = bar.grip(200.0, 0.0);
+        assert!((bar.scroll(200.0, grip) - end / 2.0).abs() < 1.0);
+        assert_eq!((bar.scroll(-500.0, grip), bar.scroll(5000.0, grip)), (0.0, end));
+        assert_eq!(ScrollBar::new(400.0, 400.0), None, "nothing to scroll");
+    }
 }

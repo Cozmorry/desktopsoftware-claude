@@ -13,10 +13,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use core_drivers::backup::{self, BackupManifest, RestoreResult};
+use core_drivers::catalog;
 use core_drivers::components::{self, GameComponent};
 use core_drivers::fixes::{self, DisplayStatus, FixReport, GhostDevice};
+use core_drivers::makers;
+use core_drivers::programs;
 use core_drivers::store::{DriverStore, HistoryEntry, HistoryKind, new_id};
-use core_drivers::wua::{InstallOutcome, WuaClient};
+use core_drivers::wua::{InstallOutcome, InstallResult, WuaClient};
 use core_drivers::{DeviceDriver, DriverStatus, ScanReport, inventory, now_ms, problems, scan};
 use core_model::{AuditOutcome, Privilege};
 use serde::Serialize;
@@ -74,6 +77,9 @@ fn audit(app: &AppHandle, operation: &str, ok: bool, detail: String) {
 
 /// Re-derives each item's status after the ignore list changed.
 fn restatus(report: &mut ScanReport, ignored: &std::collections::HashSet<String>) {
+    for update in &mut report.maker_updates {
+        update.ignored = ignored.contains(&update.id);
+    }
     for item in &mut report.items {
         item.ignored = item
             .offer
@@ -106,7 +112,8 @@ pub async fn drivers_inventory() -> Result<Vec<DeviceDriver>, String> {
     jobs::blocking(inventory::list_devices).await
 }
 
-/// Full scan: inventory, then Windows Update offers. Read-only.
+/// Full scan: inventory, then Windows Update, the Microsoft Update Catalog
+/// and the makers. Read-only.
 #[tauri::command]
 pub async fn drivers_scan(app: AppHandle) -> Result<ScanReport, String> {
     jobs::blocking(move || {
@@ -126,23 +133,48 @@ pub async fn drivers_scan(app: AppHandle) -> Result<ScanReport, String> {
         };
         job.progress(
             Some(35.0),
-            format!(
-                "Found {} devices. Checking Windows Update for newer drivers",
-                devices.len()
-            ),
+            format!("Found {} devices. Looking for newer drivers", devices.len()),
         );
-        let offers = state.wua.search();
-        job.progress(Some(90.0), "Comparing drivers");
-        let report = scan::build_report(devices, offers, &state.store.ignored());
+        // All sources at once; Windows Update takes the longest.
+        let found = std::thread::scope(|scope| {
+            let catalog = scope.spawn(|| {
+                catalog::search(&devices, &|done, total| {
+                    job.progress(
+                        Some(35.0 + done as f32 / total.max(1) as f32 * 35.0),
+                        format!("Checked {done} of {total} chips in Microsoft's driver catalog"),
+                    );
+                })
+            });
+            let makers = scope.spawn(|| {
+                let chipset = makers::chipset_version(&programs::installed());
+                makers::search(&devices, chipset.as_deref())
+            });
+            let windows_update = state.wua.search();
+            let unread = || "The answer could not be read.".to_owned();
+            let (maker_updates, maker_states) = makers.join().unwrap_or_default();
+            scan::Found {
+                windows_update,
+                catalog: catalog.join().unwrap_or_else(|_| Err(unread())),
+                makers: maker_updates,
+                maker_states,
+            }
+        });
+        job.progress(Some(92.0), "Comparing drivers");
+        let report = scan::build_report(devices, found, &state.store.ignored());
         let _ = state.store.save_scan(&report);
         let outdated = report
             .items
             .iter()
             .filter(|item| item.status == DriverStatus::Outdated)
             .count()
-            + report.unmatched_offers.len();
+            + report.unmatched_offers.len()
+            + report
+                .maker_updates
+                .iter()
+                .filter(|update| !update.ignored)
+                .count();
         let summary = if !report.online {
-            "Scan finished offline: Windows Update could not be reached.".to_owned()
+            "Scan finished offline: Microsoft could not be reached.".to_owned()
         } else if outdated == 0 {
             "All drivers are up to date.".to_owned()
         } else {
@@ -178,7 +210,7 @@ pub fn drivers_set_ignored(
 
 // ------------------------------------------------------------- install
 
-/// Installs the selected Windows Update drivers: restore point (optional),
+/// Installs the selected drivers from Windows Update and the catalog: restore point (optional),
 /// backup of the current drivers, install, history and audit.
 #[tauri::command]
 pub async fn drivers_install(
@@ -275,27 +307,88 @@ fn install_blocking(
 
     let total = update_ids.len().max(1) as f32;
     let progress_job = &job;
-    let outcome = state.wua.install(
-        update_ids.clone(),
-        Box::new({
-            let app = app.clone();
-            let id = progress_job.id().to_owned();
-            let title = title.clone();
-            move |index, _count, message| {
-                use tauri::Emitter;
-                let _ = app.emit(
-                    jobs::JOB_PROGRESS_EVENT,
-                    jobs::JobProgress {
-                        id: id.clone(),
-                        kind: "driverInstall",
-                        title: title.clone(),
-                        percent: Some(10.0 + index as f32 / total * 85.0),
-                        message: message.to_owned(),
-                    },
-                );
+    let (from_catalog, from_windows_update): (Vec<String>, Vec<String>) = update_ids
+        .iter()
+        .cloned()
+        .partition(|id| id.starts_with(catalog::PREFIX));
+    let ahead = from_catalog.len();
+    let mut done = InstallOutcome {
+        results: Vec::new(),
+        reboot_required: false,
+    };
+    for (index, id) in from_catalog.iter().enumerate() {
+        let title = targets
+            .iter()
+            .find(|(target, _)| target == id)
+            .and_then(|(_, device)| device.as_ref())
+            .map_or_else(|| "Driver".to_owned(), |device| device.name.clone());
+        job.progress(
+            Some(10.0 + index as f32 / total * 85.0),
+            format!("Downloading and installing the driver for {title}"),
+        );
+        let result = catalog::install(id, &state.store.dir().join("downloads"));
+        let (ok, message) = match result {
+            Ok((message, restart)) => {
+                done.reboot_required |= restart;
+                (true, message)
             }
-        }),
-    );
+            Err(message) => (false, message),
+        };
+        done.results.push(InstallResult {
+            update_id: id.clone(),
+            title,
+            ok,
+            message,
+        });
+    }
+    let waiting = from_windows_update.clone();
+    let outcome = if from_windows_update.is_empty() {
+        Ok(done)
+    } else {
+        state
+            .wua
+            .install(
+                from_windows_update,
+                Box::new({
+                    let app = app.clone();
+                    let id = progress_job.id().to_owned();
+                    let title = title.clone();
+                    move |index, _count, message| {
+                        use tauri::Emitter;
+                        let _ = app.emit(
+                            jobs::JOB_PROGRESS_EVENT,
+                            jobs::JobProgress {
+                                id: id.clone(),
+                                kind: "driverInstall",
+                                title: title.clone(),
+                                percent: Some(10.0 + (ahead + index) as f32 / total * 85.0),
+                                message: message.to_owned(),
+                            },
+                        );
+                    }
+                }),
+            )
+            // What the catalog has installed stands, whatever comes after it.
+            .map(|mut more| {
+                more.results.splice(0..0, done.results.clone());
+                more.reboot_required |= done.reboot_required;
+                more
+            })
+            .or_else(|error| {
+                if done.results.is_empty() {
+                    return Err(error);
+                }
+                // Those that came first are installed; these are not.
+                done.results
+                    .extend(waiting.into_iter().map(|update_id| InstallResult {
+                        title: "Driver from Windows Update".to_owned(),
+                        update_id,
+                        ok: false,
+                        message: error.clone(),
+                    }));
+                Ok(done)
+            })
+    };
     let outcome = match outcome {
         Ok(outcome) => outcome,
         Err(error) => {

@@ -545,7 +545,8 @@ pub enum Change {
 /// Report `Change::Moved` as well.
 pub static FOLLOW: AtomicBool = AtomicBool::new(false);
 /// While a window is dragged it moves with every step of the mouse; this often is enough.
-const MOVES: Duration = Duration::from_millis(50);
+const MOVES: Duration = Duration::from_millis(120);
+const SHOWS: Duration = Duration::from_millis(50);
 
 thread_local! {
     static POST: RefCell<Option<Post<Change>>> = const { RefCell::new(None) };
@@ -583,7 +584,7 @@ pub fn watch(post: Post<Change>) {
                 }
                 // Explorer may show it as often as we hide it. Whoever hears of it looks again a little later.
                 let now = Instant::now();
-                if SHOWN.get().is_some_and(|t| now - t < MOVES) {
+                if SHOWN.get().is_some_and(|t| now - t < SHOWS) {
                     return;
                 }
                 SHOWN.set(Some(now));

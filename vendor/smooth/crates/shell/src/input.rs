@@ -36,6 +36,8 @@ pub enum Grab {
     /// The slider and its box, and whether it is one of the thick ones.
     Slide(Slide, Rect, bool),
     Text(Field, Slot),
+    /// The scroll bar of a list: which screen, and where on the bar.
+    Scroll(isize, Slot, f32),
     /// An app being moved along the bar.
     App(String, isize),
     Island(Island),
@@ -171,6 +173,11 @@ impl App {
                 let (f, slot) = (*f, *slot);
                 self.place_caret(n, slot, f, x, true);
             }
+            Grab::Scroll(win, slot, grip) if *win == h => {
+                let (slot, grip) = (*slot, *grip);
+                self.pull(n, slot, y, grip, false);
+            }
+            Grab::Scroll(..) => {}
             Grab::App(..) => self.drag_app(n, x),
             Grab::Island(i) => {
                 let i = *i;
@@ -354,6 +361,13 @@ impl App {
             return;
         }
         let Some((slot, place)) = hit else { return };
+        let grip = self.screens[n].surface(slot).and_then(|s| s.page.grip(x - s.rect.x, y - s.rect.y));
+        if let Some(grip) = grip.filter(|_| button == Button::Left) {
+            win::capture(Some(h));
+            self.grab = Grab::Scroll(h, slot, grip);
+            let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hold(cx, true));
+            return self.pull(n, slot, y, grip, true);
+        }
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {
@@ -396,6 +410,18 @@ impl App {
                 Grab::Press { win: h, slot, place, label: spot.label.clone(), button, x, y, drag: spot.drag.clone(), take: spot.take }
             }
         };
+    }
+    /// The scroll bar goes along with the pointer.
+    fn pull(&mut self, n: usize, slot: Slot, y: f32, grip: f32, glide: bool) {
+        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
+            let what = s.what.clone();
+            s.page.pull(cx, &what, y - s.rect.y, grip, glide)
+        });
+    }
+    fn let_go_of_bar(&mut self, win: isize, slot: Slot) {
+        if let Some(n) = self.index(win) {
+            let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hold(cx, false));
+        }
     }
     /// What was pressed gives way and lights up at that point; `None` when it is let go.
     fn feel(&mut self, n: usize, slot: Slot, place: Place, at: Option<(f32, f32)>) {
@@ -480,6 +506,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Window => self.drop_window(),
+            Grab::Scroll(win, slot, _) => self.let_go_of_bar(win, slot),
             _ => {}
         }
         // What was pressed may have taken the bar off this screen.
@@ -511,6 +538,7 @@ impl App {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
             }
+            Grab::Scroll(win, slot, _) => self.let_go_of_bar(win, slot),
             Grab::Text(..) => {}
         }
     }
@@ -550,6 +578,8 @@ impl App {
                 }
             }
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
+            Slide::Shadow => self.set(|c| c.look.shadow_strength = 1.5 * v),
+            Slide::Shelf => self.set(|c| c.bar.shelf_strength = 0.15 + 0.85 * v),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }
     }
@@ -648,6 +678,7 @@ impl App {
             What::Start => Some(Field::Search),
             What::Clips => Some(Field::Clips),
             What::Settings(_) => Some(Field::Setting),
+            What::Widget(Island::TaskManager) if self.st.tm.sheet != crate::views::taskman::Sheet::Performance => Some(Field::Tasks),
             _ => None,
         }
     }
@@ -775,6 +806,7 @@ impl App {
             Field::Search => {
                 (self.st.results, self.st.selected) = (crate::search::results(&self.st, self.st.draft(f)), 0);
                 self.later(Tick::Files, 120);
+                self.reveal = true;
                 self.dirty |= topic::SEARCH;
             }
             Field::Town => self.later(Tick::Towns, 350),
@@ -802,7 +834,7 @@ impl App {
             VK_ESCAPE if menu => return self.close_menu(),
             VK_ESCAPE => {
                 match self.st.field {
-                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Setting) => {
+                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Setting | Field::Tasks) => {
                         self.st.drafts.insert(f, TextBox::default());
                         self.dirty |= topic::EDIT;
                         self.edited(f);
@@ -820,10 +852,11 @@ impl App {
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_UP | VK_DOWN if menu => return self.step(if k == VK_UP { -1 } else { 1 }),
             VK_UP | VK_DOWN if searching && self.focus.is_none() => {
-                let n = self.st.results.len().min(crate::views::start::ROWS);
+                let n = self.st.results.len();
                 if n > 0 {
                     self.st.selected = (self.st.selected + if k == VK_UP { n - 1 } else { 1 }) % n;
                     self.dirty |= topic::SEARCH;
+                    self.reveal = true;
                 }
                 return;
             }

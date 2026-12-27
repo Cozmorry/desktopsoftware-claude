@@ -230,6 +230,59 @@ pub fn monitors() -> Vec<Monitor> {
     v.sort_by_key(|m| (!m.primary, m.x, m.y));
     v
 }
+/// Utility: what a screen is called, and how to know it again.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScreenName {
+    /// As in `Monitor::name`: `\\.\DISPLAY1`. Windows may give it to another screen after a restart.
+    pub device: String,
+    /// The model and where it is plugged in. Stays the same. The app finds it in the same way.
+    pub key: String,
+    /// `EK220Q H3`; empty for the screen of a laptop.
+    pub model: String,
+}
+/// Cut out of `\\?\DISPLAY#ACR0B4D#5&2a&0&UID4352#{e6f0...}`.
+fn screen_key(path: &str) -> String {
+    path.trim_start_matches(r"\\?\").split("#{").next().unwrap_or(path).to_uppercase()
+}
+pub fn screen_names() -> Vec<ScreenName> {
+    use windows::Win32::Devices::Display::*;
+    unsafe {
+        let mut paths = vec![];
+        // What is plugged in can change between the two questions.
+        for _ in 0..3 {
+            let (mut p, mut m) = (0, 0);
+            if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut p, &mut m).is_err() {
+                return vec![];
+            }
+            paths = vec![DISPLAYCONFIG_PATH_INFO::default(); p as usize];
+            let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); m as usize];
+            let r = QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &mut p, paths.as_mut_ptr(), &mut m, modes.as_mut_ptr(), None);
+            paths.truncate(p as usize);
+            if r.is_ok() {
+                break;
+            }
+            paths.clear();
+        }
+        let mut out: Vec<ScreenName> = vec![];
+        for p in &paths {
+            let mut source = DISPLAYCONFIG_SOURCE_DEVICE_NAME::default();
+            source.header =
+                DISPLAYCONFIG_DEVICE_INFO_HEADER { r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, size: size_of_val(&source) as u32, adapterId: p.sourceInfo.adapterId, id: p.sourceInfo.id };
+            let mut target = DISPLAYCONFIG_TARGET_DEVICE_NAME::default();
+            target.header =
+                DISPLAYCONFIG_DEVICE_INFO_HEADER { r#type: DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, size: size_of_val(&target) as u32, adapterId: p.targetInfo.adapterId, id: p.targetInfo.id };
+            if DisplayConfigGetDeviceInfo(&mut source.header) != 0 || DisplayConfigGetDeviceInfo(&mut target.header) != 0 {
+                continue;
+            }
+            let device = text(&source.viewGdiDeviceName);
+            // Two screens that show the same are one place with one bar.
+            if !out.iter().any(|s| s.device == device) {
+                out.push(ScreenName { device, key: screen_key(&text(&target.monitorDevicePath)), model: text(&target.monitorFriendlyDeviceName) });
+            }
+        }
+        out
+    }
+}
 pub fn cursor() -> (i32, i32) {
     let mut p = POINT::default();
     unsafe {
@@ -520,6 +573,18 @@ pub fn give_back() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_screen_is_known_by_its_model_and_place() {
+        use super::*;
+        assert_eq!(screen_key(r"\\?\DISPLAY#ACR0B4D#5&2a8c&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}"), "DISPLAY#ACR0B4D#5&2A8C&0&UID4352");
+        let names = screen_names();
+        for m in monitors() {
+            // A session without a real screen has no names.
+            if !names.is_empty() {
+                assert!(names.iter().any(|n| n.device == m.name && !n.key.is_empty()), "{names:?}");
+            }
+        }
+    }
     #[test]
     fn knows_the_language_of_windows() {
         let name = super::ui_language();

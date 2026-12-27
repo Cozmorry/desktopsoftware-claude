@@ -30,6 +30,9 @@ Replaces the Windows taskbar and Start with a floating glass bar and panels.
 
 - **Try beside the taskbar** runs them next to your taskbar and replaces nothing.
 - **Turn on** puts them in its place, after asking the first time.
+- With several monitors, **Bar > Screens** chooses which of them get the bar. The
+  others keep the Windows taskbar.
+- **Task Manager** is one of the widgets you can switch on under **Bar**.
 - **Look**, **Bar**, **Home panel** and **Keys & privacy** change them. Every
   choice shows right away, in the preview and on your desktop.
 - **All settings** in the sidebar opens everything else, such as your town for

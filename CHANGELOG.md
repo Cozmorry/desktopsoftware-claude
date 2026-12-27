@@ -4,6 +4,72 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+## [1.5.4] - 2026-12-27
+
+### Added
+
+- **Choose the screens for the bar** in Widgets > Bar: every connected monitor is
+  listed with its number and name, such as *Display 1: EK220Q H3*. A screen you
+  switch off keeps the normal Windows taskbar.
+- **Task Manager widget**: switch it on in Widgets > Bar. It has the pages of the
+  one in Windows: processes, hardware with a graph for the processor, memory, each
+  disk, network and graphics card, app history, startup apps, users, details and
+  services. There is a search, *Run new task*, and a right-click menu with end task,
+  end process tree, efficiency mode, priority, processors, memory dump, file
+  location, search online and properties, and a bar at the side for scrolling.
+- **Device batteries**: a new widget for the bar shows how full your wireless mouse,
+  headset, keyboard and controller are, with a panel for all of them. It knows
+  Bluetooth devices, more than 300 mice with their own receiver (ATK, VXE, VGN,
+  Redragon, LAMZU, Pulsar, Attack Shark and others), Logitech, Razer, SteelSeries
+  Arctis, HyperX Cloud III S, Xbox and PlayStation. Each shows the name of its real
+  model, such as ATK U2 Ultimate 2.0, and you can give it a name of your own.
+- **The search finds everything in Windows**: all pages and options of the Windows
+  settings, the whole control panel (such as "Edit the system environment variables"),
+  system tools by their short names (`cmd`, `winver`, `gpedit.msc`) and typed places
+  (`%appdata%`). The list scrolls, and your own files come before those of programs.
+- **Notification island**: notifications can glide in at the top of the screen. Choose
+  its size, its speed, and the main screen, the one you use, or every screen.
+- **Shadow** of the bar and the panels: on or off, and from 0 to 150 %.
+- **Glass for the apps of Windows**: Paint, Snipping Tool, Photos, Microsoft Store,
+  Clock, Edge and the others on your PC each have a switch in Widgets > Look, with
+  *All on* and *All off*. The apps themselves work as before.
+- **More control over the background of the bar**: glass behind it while an app is
+  maximised, while any window is open, always or never, and how strong it is. Also by
+  right-clicking the bar.
+- **Program updates** in Driver Booster: compares your programs with a list of more
+  than 17,000 and updates them with one click. The comparison happens on your PC.
+- **Mouse, keyboard and controller software**: recognises devices of Logitech,
+  Razer, Corsair, SteelSeries, ATK, MCHOSE, GameSir, 8BitDo and others, and says
+  when a newer version is out. Makers that publish no version number are named as
+  such, with a link to their page.
+- **Far more drivers** in Driver Booster: the scan now also asks Microsoft's catalog
+  of signed drivers (Realtek, AMD, Intel, MediaTek and many more), and shows newer
+  drivers from NVIDIA, AMD and Intel with a link to the maker.
+
+### Changed
+
+- The widgets are on from the start in a new installation on Windows 11, and a window
+  says how to turn them off: the Windows taskbar and everything else is then as
+  before. Nothing changes for those who already have the app.
+- Windows with glass: on for every app unless you choose otherwise. Games, full-screen
+  windows and programs running as administrator stay as they are.
+- The app needs much less of the processor and graphics card while it is open: the
+  dashboard about a third of what it was. In the tray it paints nothing and gives
+  memory back.
+- The widgets have a logo of their own: on the Start button of the bar, in the Widgets
+  section and on their program.
+- Panels of the widgets fly out of their icon and shrink back into it, like windows of
+  Windows. The graphics card does all of it.
+- Windows with glass are as smooth as without: while one moves, opens, minimises or
+  maximises it is a normal window, and the glass comes back softly when it rests. It
+  now shows your blurred wallpaper, which costs next to nothing; *Live* is still there
+  in Widgets > Look. Windows hidden behind others no longer have any.
+- *Springy opening* of other programs' windows is off unless you want it.
+- The widgets' bar on the main screen only: the other screens now show the Windows
+  taskbar instead of nothing.
+
 ## [1.5.3] - 2026-12-27
 
 ### Added

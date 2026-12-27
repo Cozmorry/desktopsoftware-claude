@@ -1,8 +1,9 @@
 //! Utility: a sheet of glass that fills a window of its own, without tint, rim or content. It lies behind a window of
 //! another program that lets it shine through.
 use crate::effect::Effect;
-use crate::gfx::Gfx;
-use crate::glass::span;
+use crate::gfx::{Gfx, Layer};
+use crate::painter::Bitmap;
+use std::rc::Rc;
 use std::time::Duration;
 use windows::core::*;
 use windows::Graphics::Effects::IGraphicsEffectSource;
@@ -10,7 +11,7 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::*;
-use windows_numerics::Vector2;
+use windows_numerics::{Vector2, Vector3};
 
 /// How the glass fits the window in front of it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,47 +22,78 @@ pub struct Tone {
     pub glow: f32,
 }
 
+/// The wallpaper of one screen, blurred once, and where that screen is.
+pub struct Wall {
+    pub at: (i32, i32, i32, i32),
+    picture: Layer,
+}
+impl Wall {
+    pub fn new(gfx: &Rc<Gfx>, at: (i32, i32, i32, i32), b: &Bitmap) -> Result<Wall> {
+        let picture = gfx.layer()?;
+        picture.paint(b.w as f32, b.h as f32, 1.0, |p| p.image(b, p.area(), 0.0, 1.0))?;
+        picture.stretch()?;
+        Ok(Wall { at, picture })
+    }
+}
+
 pub struct Pane {
     _target: DesktopWindowTarget,
+    /// All of the window; blurs what is behind it.
     sheet: SpriteVisual,
+    /// Instead of that: the wallpaper of each screen, and where that is.
+    walls: Vec<(SpriteVisual, (i32, i32))>,
 }
 
 impl Pane {
     /// It follows the size of the window by itself.
-    pub fn new(gfx: &Gfx, win: HWND, tone: Tone) -> Result<Pane> {
+    pub fn new(gfx: &Gfx, win: HWND) -> Result<Pane> {
         let c = &gfx.compositor;
         let target = unsafe { c.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(win, false)? };
         let sheet = c.CreateSpriteVisual()?;
         sheet.SetRelativeSizeAdjustment(Vector2 { X: 1.0, Y: 1.0 })?;
         target.SetRoot(&sheet)?;
-        let p = Pane { _target: target, sheet };
-        p.style(gfx, tone)?;
-        Ok(p)
+        Ok(Pane { _target: target, sheet, walls: vec![] })
     }
-    pub fn style(&self, gfx: &Gfx, tone: Tone) -> Result<()> {
+    /// Without `walls` it blurs whatever is behind it at the moment, which costs time with every change there.
+    pub fn style(&mut self, gfx: &Gfx, tone: Tone, walls: &[Wall]) -> Result<()> {
         let c = &gfx.compositor;
         let src = || CompositionEffectSourceParameter::Create(h!("behind"))?.cast::<IGraphicsEffectSource>();
         // The window in front lets only a little through, so that its text stays bright. What is behind it makes up for
         // that with more colour: unlike more light, that takes little from the text.
         let colour = |amount| Ok::<_, Error>(Effect::saturation(src()?, amount));
-        let brush = if tone.dark {
+        let factory = if tone.dark {
             let glow = Effect::exposure(colour(2.0)?.cast()?, tone.glow);
-            c.CreateEffectFactory(&glow).or_else(|_| c.CreateEffectFactory(&colour(1.8)?))?.CreateBrush()?
+            c.CreateEffectFactory(&glow).or_else(|_| c.CreateEffectFactory(&colour(1.8)?))?
         } else {
-            c.CreateEffectFactory(&colour(1.5)?)?.CreateBrush()?
+            c.CreateEffectFactory(&colour(1.5)?)?
         };
-        brush.SetSourceParameter(h!("behind"), &c.CreateHostBackdropBrush()?)?;
-        self.sheet.SetBrush(&brush)
+        let brush = |source: &CompositionBrush| {
+            let b = factory.CreateBrush()?;
+            b.SetSourceParameter(h!("behind"), source)?;
+            Ok::<_, Error>(b)
+        };
+        let kids = self.sheet.Children()?;
+        kids.RemoveAll()?;
+        self.walls.clear();
+        if walls.is_empty() {
+            return self.sheet.SetBrush(&brush(&c.CreateHostBackdropBrush()?.cast()?)?);
+        }
+        self.sheet.SetBrush(None)?;
+        for w in walls {
+            let v = c.CreateSpriteVisual()?;
+            v.SetSize(Vector2 { X: w.at.2 as f32, Y: w.at.3 as f32 })?;
+            v.SetBrush(&brush(&w.picture.brush().cast()?)?)?;
+            kids.InsertAtTop(&v)?;
+            self.walls.push((v, (w.at.0, w.at.1)));
+        }
+        Ok(())
     }
-    /// Appear once the window in front has grown to its place.
-    pub fn appear(&self) -> Result<()> {
-        let a = self.sheet.Compositor()?.CreateScalarKeyFrameAnimation()?;
-        a.InsertKeyFrame(0.0, 0.0)?;
-        a.InsertKeyFrame(1.0, 1.0)?;
-        a.SetDelayTime(span(Duration::from_millis(90)))?;
-        a.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay)?;
-        a.SetDuration(span(Duration::from_millis(180)))?;
-        self.sheet.StartAnimation(h!("Opacity"), &a)
+    /// The window is there now, in pixels of the desktop: the wallpaper in it stays where it is on the screen.
+    pub fn place(&self, x: i32, y: i32) -> Result<()> {
+        self.walls.iter().try_for_each(|(v, at)| v.SetOffset(Vector3 { X: (at.0 - x) as f32, Y: (at.1 - y) as f32, Z: 0.0 }))
+    }
+    pub fn appear(&self, time: Duration) -> Result<()> {
+        crate::glass::fade(&self.sheet, Some(0.0), 1.0, time, Duration::ZERO)
     }
 }
 

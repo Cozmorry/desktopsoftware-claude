@@ -81,6 +81,16 @@ export function SliderControl({ options, name, label, min, max, step, show }: {
   );
 }
 
+/** How dark the shadow of the bar and the panels is. */
+export function ShadowStrength({ options }: { options: WidgetOptions }) {
+  return <SliderControl options={options} name="shadowStrength" label="Strength of the shadow" min={0} max={1.5} step={0.01} show={(strength) => `${Math.round(strength * 100)} %`} />;
+}
+
+/** How strong the glass behind the whole bar is. */
+export function BarGlassStrength({ options }: { options: WidgetOptions }) {
+  return <SliderControl options={options} name="barGlassStrength" label="Strength of that glass" min={0.15} max={1} step={0.01} show={(strength) => `${Math.round(strength * 100)} %`} />;
+}
+
 type ListName = 'calendars' | 'aiSources' | 'hiddenApps' | 'muted';
 
 /** Entries that can be removed and, with `add`, new ones typed in. */

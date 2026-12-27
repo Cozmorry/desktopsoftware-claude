@@ -46,3 +46,8 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 tracing-appender.workspace = true
 directories.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# The versions Tauri uses, for settings of the browser engine it has no API for.
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Foundation"] }

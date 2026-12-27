@@ -1,7 +1,6 @@
-import { motion } from 'motion/react';
 import type { ReactNode } from 'react';
-import { springSoft } from '../../lib/motion';
-
+import { cn } from '../../lib/cn';
+import { useGlide, useShown } from '../../lib/motionless';
 import { TONE_COLOR, toneForPercent } from './tone';
 import type { Tone } from './tone';
 
@@ -33,6 +32,8 @@ export function RingGauge({
   const circumference = 2 * Math.PI * radius;
   const arc = circumference * SWEEP;
   const clamped = value === null ? 0 : Math.min(100, Math.max(0, value));
+  const glide = useGlide(clamped);
+  const shown = useShown();
   const color = TONE_COLOR[tone ?? toneForPercent(clamped)];
   // Rotate so the gap is centered at the bottom.
   const rotation = 90 + ((1 - SWEEP) / 2) * 360;
@@ -58,7 +59,8 @@ export function RingGauge({
           strokeLinecap="round"
           strokeDasharray={`${arc} ${circumference}`}
         />
-        <motion.circle
+        <circle
+          className={cn((glide || !shown) && 'glide')}
           cx={size / 2}
           cy={size / 2}
           r={radius}
@@ -67,10 +69,8 @@ export function RingGauge({
           strokeWidth={stroke}
           strokeLinecap="round"
           strokeDasharray={`${arc} ${circumference}`}
-          initial={{ strokeDashoffset: arc }}
-          animate={{ strokeDashoffset: arc * (1 - clamped / 100) }}
-          transition={springSoft}
-          style={{ filter: `drop-shadow(0 0 6px ${color})` }}
+          // Fills up from empty when it appears.
+          style={{ strokeDashoffset: shown ? arc * (1 - clamped / 100) : arc, filter: `drop-shadow(0 0 6px ${color})` }}
         />
       </svg>
       <div className="absolute inset-0 grid place-items-center text-center">

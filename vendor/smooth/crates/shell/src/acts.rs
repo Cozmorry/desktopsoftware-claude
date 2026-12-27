@@ -25,6 +25,88 @@ pub struct At {
     pub y: f32,
 }
 
+/// Utility: the task manager.
+impl App {
+    fn task(&mut self, d: crate::views::taskman::Do, at: At) {
+        use crate::views::taskman::{Ask, Do};
+        use smooth_platform::{procs, services, startup};
+        let tm = &mut self.st.tm;
+        self.dirty |= topic::VIEW;
+        // Whether Windows did it, for what can fail.
+        let mut done = true;
+        match d {
+            Do::Page(s) => {
+                (tm.sheet, tm.sort, tm.ask, tm.chosen) = (s, Default::default(), None, None);
+                self.st.drafts.insert(Field::Tasks, TextBox::default());
+            }
+            Do::Find(s, words) => {
+                (tm.sheet, tm.sort, tm.ask, tm.chosen) = (s, Default::default(), None, None);
+                self.st.drafts.insert(Field::Tasks, TextBox::new(&words));
+            }
+            Do::Meter(m) => tm.meter = m,
+            Do::Sort(c) => tm.sort_by(c),
+            Do::Choose(k) => tm.chosen = Some(k),
+            Do::Expand(k) => {
+                if !tm.open.remove(&k) {
+                    tm.open.insert(k);
+                }
+            }
+            Do::Ask(a) => tm.ask = a,
+            Do::Sure => match tm.ask.take() {
+                Some(Ask::End { which, .. }) => done = which.into_iter().filter(|w| !procs::end(*w)).count() == 0,
+                Some(Ask::Stop { name, order, .. }) => return self.task(Do::Service(name, order), at),
+                None => {}
+            },
+            Do::Efficient(all, on) => done = all.into_iter().filter(|w| procs::set_efficient(*w, on)).count() > 0,
+            Do::Priority(w, p) => done = procs::set_priority(w, p),
+            Do::Affinity(w, mask) => {
+                // The last one cannot be taken away.
+                done = mask == 0 || procs::set_affinity(w, mask);
+                if done {
+                    // Usually more than one is chosen.
+                    self.open_menu(What::Menu(Menu::Affinity(w)), at.monitor, at.x, at.y);
+                }
+            }
+            Do::Dump(w, file) => {
+                self.say(tr("Writing the memory of {} to a file").replace("{}", &file).as_str(), "");
+                let post = self.link.clone();
+                util::thread("dump", move || post.send(crate::jobs::Msg::Dumped(file.clone(), procs::dump(w, &file))));
+            }
+            Do::Properties(p) => {
+                self.expect();
+                self.close(false);
+                util::thread("properties", move || {
+                    procs::properties(&p);
+                });
+            }
+            Do::Startup(name, everybody, on) => {
+                let entry = tm.startup.iter().find(|e| e.name == name && e.everybody == everybody).cloned();
+                // Windows may ask something first, and waits for the answer.
+                util::thread("startup", move || {
+                    entry.map(|e| startup::set(&e, on));
+                });
+            }
+            Do::Service(name, order) => {
+                util::thread("service", move || {
+                    services::order(&name, order);
+                });
+            }
+            Do::Disconnect(session) => done = procs::disconnect(session),
+            Do::Run => {
+                self.expect();
+                self.close(false);
+                util::thread("run", || {
+                    taskbar::run_dialog();
+                });
+            }
+        }
+        if !done {
+            self.say(tr("Windows did not allow it"), tr("Programs with administrator rights need the Task Manager of Windows"));
+        }
+        self.later(Tick::Stats, 150);
+    }
+}
+
 impl App {
     pub fn show_desktop(&mut self) {
         self.close(false);
@@ -124,6 +206,7 @@ impl App {
                     self.say(tr("Windows did not allow it"), "");
                 }
             }
+            Act::Task(d) => self.task(d, at),
             Act::Window(h) => {
                 self.close(false);
                 wins::activate(h);
@@ -221,6 +304,14 @@ impl App {
                 }
             }
             Act::NoteDismiss(id) => self.dismiss(id),
+            Act::TestNote => self.test_note(),
+            Act::NameDevice(key) => {
+                let now = self.st.devices.iter().find(|d| d.key == key).map_or(String::new(), |d| self.st.device_name(d).to_string());
+                self.set_field(None);
+                self.st.naming = Some(key);
+                self.st.drafts.insert(Field::Device, TextBox::new(&now));
+                self.set_field(Some(Field::Device));
+            }
             Act::NotesClear => {
                 self.to.notes(notify::Cmd::Clear);
                 self.st.notes.clear();
@@ -352,6 +443,13 @@ impl App {
                         std::thread::sleep(Duration::from_millis(350));
                     }
                     util::open(&u);
+                });
+            }
+            Act::Setting(p) => {
+                self.expect();
+                self.close(false);
+                util::thread("open", move || {
+                    smooth_platform::tasks::open(&p);
                 });
             }
             Act::Reveal(p) => {
@@ -529,7 +627,7 @@ impl App {
             a.dirty |= topic::EDIT;
         };
         match f {
-            Field::Search | Field::Filter | Field::Clips | Field::Setting => {}
+            Field::Search | Field::Filter | Field::Clips | Field::Setting | Field::Tasks => {}
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.
@@ -604,7 +702,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Name | Field::Font | Field::Github | Field::Device => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -614,6 +712,18 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
+            Field::Device => {
+                let Some(key) = self.st.naming.take() else { return };
+                let own = self.st.devices.iter().any(|d| d.key == key && d.name == t);
+                self.set(|c| {
+                    // Without a name it gets its own back.
+                    if t.is_empty() || own {
+                        c.bar.device_names.remove(&key);
+                    } else {
+                        c.bar.device_names.insert(key, t);
+                    }
+                });
+            }
             Field::Github => {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();

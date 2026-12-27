@@ -1,7 +1,6 @@
-import { motion } from 'motion/react';
 import type { ComponentType, ReactNode } from 'react';
 import { cn } from '../../lib/cn';
-import { springSoft } from '../../lib/motion';
+import { useGlide, useShown } from '../../lib/motionless';
 import { TONE_COLOR, toneForPercent } from './tone';
 import type { Tone } from './tone';
 
@@ -9,6 +8,8 @@ import type { Tone } from './tone';
 export function ProgressBar({ value, tone, label, className }: { value: number | null; tone?: Tone; label: string; className?: string }) {
   const clamped = value === null ? null : Math.min(100, Math.max(0, value));
   const color = TONE_COLOR[tone ?? toneForPercent(clamped ?? 0)];
+  const glide = useGlide(clamped ?? 0);
+  const shown = useShown();
   return (
     <div
       role="progressbar"
@@ -22,12 +23,10 @@ export function ProgressBar({ value, tone, label, className }: { value: number |
       {clamped === null ? (
         <span className="animate-shimmer absolute inset-y-0 left-0 w-1/3 rounded-full" style={{ background: color }} />
       ) : (
-        <motion.span
-          className="absolute inset-y-0 left-0 rounded-full"
-          style={{ background: color, boxShadow: `0 0 10px -2px ${color}` }}
-          initial={{ width: 0 }}
-          animate={{ width: `${clamped}%` }}
-          transition={springSoft}
+        // As wide as the track and moved in from the left: that takes no new layout.
+        <span
+          className={cn('absolute inset-0 rounded-full', (glide || !shown) && 'glide')}
+          style={{ background: color, transform: `translateX(${(shown ? clamped : 0) - 100}%)` }}
         />
       )}
     </div>

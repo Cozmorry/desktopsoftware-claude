@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
+use smooth_core::config::{Ai, Count, Detail, DiskShows, Island, NoteSize};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
@@ -79,6 +79,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
+            Island::TaskManager | Island::Batteries => Some(s.detail.clone()).filter(|t| !t.is_empty()),
             _ => None,
         };
     }
@@ -95,6 +96,11 @@ fn detail(st: &State, i: Island) -> String {
             DiskShows::Free => format!("{}: {}", d.letter, tr("{} free").replace("{}", &bytes(d.free))),
             DiskShows::Activity => format!("{}: {}", d.letter, tr("{} active").replace("{}", &percent(d.busy))),
         }),
+        Island::TaskManager => {
+            let m = s.mem_used as f32 / s.mem_total.max(1) as f32;
+            let disk = s.disks.iter().map(|d| d.busy).fold(0.0, f32::max);
+            format!("{} {}, {} {}, {} {}", tr("Processor"), percent(s.cpu), tr("Memory"), percent(m), tr("Disk"), percent(disk))
+        }
         Island::Network => format!("{} {}, {} {}", tr("Download"), speed(s.down), tr("Upload"), speed(s.up)),
         Island::Ai => {
             let all: Vec<_> = on_bar(st).map(|(p, w)| format!("{} {}", p.name, percent(st.cfg.ai.shown(w.used / 100.0)))).collect();
@@ -102,7 +108,84 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Batteries => st.devices.iter().map(|d| format!("{} {}", st.device_name(d), device_level(d))).collect::<Vec<_>>().join(", "),
         _ => String::new(),
+    }
+}
+
+fn leads_to(t: &Toast) -> Act {
+    match &t.to {
+        To::Sender => Act::NoteOpen(t.note.id),
+        To::Thread(id) => Act::Agent(id.clone()),
+        To::Update => Act::Open(What::Update),
+    }
+}
+
+/// Utility: the island at the top of the screen.
+pub fn note_size(st: &State, sh: &Shared) -> (f32, f32) {
+    let text = st.toast.as_ref().map_or(0.0, |t| sh.measure(&t.note.title, 14.0, 600, None).0.max(sh.measure(&t.note.body.replace('\n', " "), 12.5, 400, None).0));
+    match st.cfg.alerts.island_size {
+        NoteSize::Auto => ((text + 128.0).clamp(270.0, 460.0).ceil(), 66.0),
+        NoteSize::Small => (290.0, 56.0),
+        NoteSize::Normal => (370.0, 66.0),
+        NoteSize::Large => (460.0, 88.0),
+    }
+}
+pub fn note(ui: &mut Ui) {
+    let (st, c, a) = (ui.st, ui.c, ui.p.area());
+    let Some(t) = &st.toast else { return };
+    let n = &t.note;
+    let s = ui.spot(a, &format!("{}: {}. {}", n.app, n.title, n.body), a.h / 2.0, leads_to(t));
+    s.alt = Act::NoteDismiss(n.id);
+    let mut a = a.inset(9.0, 0.0);
+    let d = a.h - 18.0;
+    let face = a.cut_left(d).center(d, d);
+    ui.p.ring(face.cx(), face.cy(), d / 2.0 - 1.2, 2.2, 1.0, c.accent.alpha(0.75), c.track);
+    let pic = face.center(d * 0.62, d * 0.62);
+    match smooth_core::color::Color::parse(&n.body) {
+        _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, pic),
+        Some(picked) => ui.p.fill(pic, 8.0, picked),
+        None if n.app == smooth_core::NAME => super::welcome::mark(ui, pic),
+        None => ui.p.icon(g::BELL, pic, d * 0.4, c.dim),
+    }
+    a.cut_left(12.0);
+    ui.icon_button(a.cut_right(32.0).center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+    a.cut_right(6.0);
+    let large = st.cfg.alerts.island_size == NoteSize::Large;
+    let (title, body) = (if n.title.is_empty() { &n.app } else { &n.title }, if n.body.is_empty() { &n.app } else { &n.body });
+    let lines = if large { 34.0 } else { 17.0 };
+    let mut q = a.center(a.w, 20.0 + lines);
+    ui.text(title, q.cut_top(20.0), 14.0, 600, c.text);
+    if large {
+        ui.para(body, q, 12.5, c.dim);
+    } else {
+        ui.text(&body.replace('\n', " · "), q, 12.5, 400, c.dim);
+    }
+}
+
+/// Utility: the picture for a kind of device.
+pub fn device_glyph(k: smooth_platform::batteries::Kind) -> char {
+    use smooth_platform::batteries::Kind;
+    match k {
+        Kind::Mouse => '\u{E962}',
+        Kind::Keyboard => g::KEYBOARD,
+        Kind::Headset => g::HEADPHONES,
+        Kind::Controller => '\u{E7FC}',
+        Kind::Other => g::BLUETOOTH,
+    }
+}
+/// `–` as long as it has not said it.
+pub fn device_level(d: &smooth_platform::batteries::Device) -> String {
+    d.percent.map_or("–".into(), |p| percent(p as f32 / 100.0))
+}
+/// Red when it will not last much longer.
+pub fn device_color(c: &Palette, d: &smooth_platform::batteries::Device) -> Color {
+    match d.percent {
+        _ if d.away => c.faint,
+        _ if d.charging => c.good,
+        Some(p) if p <= 15 => c.bad,
+        Some(p) if p <= 30 => c.warn,
+        _ => c.text,
     }
 }
 
@@ -113,14 +196,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Pill => Some(match st.pill() {
             Pill::Toast => {
                 let t = st.toast.as_ref()?;
-                (
-                    format!("{}: {}. {}", t.note.app, t.note.title, t.note.body),
-                    match &t.to {
-                        To::Sender => Act::NoteOpen(t.note.id),
-                        To::Thread(id) => Act::Agent(id.clone()),
-                        To::Update => Act::Open(What::Update),
-                    },
-                )
+                (format!("{}: {}. {}", t.note.app, t.note.title, t.note.body), leads_to(t))
             }
             Pill::Agents => match st.busy_agents()[..] {
                 [a] => (format!("{}: {}", a.title, doing(a.phase)), Act::Agent(a.id.clone())),
@@ -135,6 +211,8 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Cpu => w("Processor"),
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
+        Island::TaskManager => w("Task Manager"),
+        Island::Batteries => w("Device batteries"),
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
@@ -152,6 +230,10 @@ fn on_bar(st: &State) -> impl Iterator<Item = (&smooth_core::usage::Plan, smooth
 
 pub fn percent(v: f32) -> String {
     smooth_core::i18n::percent((v.clamp(0.0, 1.0) * 100.0).round() as u32)
+}
+/// Also for more than all of it.
+pub fn percent_over(v: f32) -> String {
+    smooth_core::i18n::percent((v.max(0.0) * 100.0).round() as u32)
 }
 pub fn load_color(c: &Palette, v: f32) -> Color {
     if v > 0.92 {
@@ -364,6 +446,22 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
             }
         }
+        Island::TaskManager => {
+            // Processor, memory and the busiest disk, as three columns that fill up.
+            let s = &st.stats;
+            let disk = s.disks.iter().map(|d| d.busy).fold(0.0, f32::max);
+            f.icon(g::TASKS, 15.0, c.dim);
+            f.gap(8.0);
+            for (n, v) in [s.cpu, s.mem_used as f32 / s.mem_total.max(1) as f32, disk].into_iter().enumerate() {
+                f.gap(if n > 0 { 3.0 } else { 0.0 });
+                f.add(6.0, |ui, r| {
+                    let r = r.center(6.0, 20.0);
+                    let h = (r.h * v.clamp(0.0, 1.0)).max(3.0);
+                    ui.p.fill(r, 2.5, c.track);
+                    ui.p.fill(rect(r.x, r.bottom() - h, r.w, h), 2.5, load_color(&c, v));
+                });
+            }
+        }
         Island::Network => {
             for (glyph, v) in [('↓', st.stats.down), ('↑', st.stats.up)] {
                 f.text(&glyph.to_string(), 13.0, 600, c.accent);
@@ -427,6 +525,19 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
             f.gap(5.0);
             f.text(&span(st.screen.total(day)), 13.0, 600, c.text);
+        }
+        Island::Batteries => {
+            for (n, d) in st.devices.iter().take(3).enumerate() {
+                f.gap(if n > 0 { 13.0 } else { 0.0 });
+                f.icon(device_glyph(d.kind), 16.0, device_color(&c, d));
+                f.gap(6.0);
+                f.sized(&device_level(d), "88%", 13.0, 600, if d.away { c.faint } else { c.text });
+            }
+            if st.devices.is_empty() {
+                f.icon('\u{E962}', 16.0, c.dim);
+                f.gap(6.0);
+                f.text("–", 13.0, 600, c.dim);
+            }
         }
         Island::Wallpaper => {
             f.x = 5.0;

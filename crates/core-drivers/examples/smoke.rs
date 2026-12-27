@@ -27,7 +27,16 @@ fn main() {
         }
         Err(error) => println!("offers error: {error}"),
     }
-    let report = core_drivers::scan::build_report(devices, offers, &Default::default());
+    let report = core_drivers::scan::build_report(
+        devices,
+        core_drivers::scan::Found {
+            windows_update: offers,
+            catalog: Ok(Default::default()),
+            makers: Vec::new(),
+            maker_states: Vec::new(),
+        },
+        &Default::default(),
+    );
     let outdated = report
         .items
         .iter()

@@ -176,6 +176,9 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             let data = data_dir(&handle);
+            // Before anything below writes there.
+            let first =
+                install_kind() == InstallKind::Installed && !data.join("audit.jsonl").exists();
 
             // Register state before anything that can pump window messages
             // (the UAC prompt below does): the page may already be calling
@@ -195,8 +198,9 @@ pub fn run() {
             app.manage(ipc::updater::UpdaterState::new());
             app.manage(ipc::files::ScanState::new());
             app.manage(ipc::drivers::DriverState::new(&data));
+            app.manage(ipc::programs::ProgramState::default());
             app.manage(ipc::widgets::WidgetState::default());
-            ipc::widgets::take_over(&handle);
+            ipc::widgets::take_over(&handle, first);
             ipc::widgets::watch_programs(&handle);
             let store = app.state::<settings::SettingsStore>();
 
@@ -316,6 +320,10 @@ pub fn run() {
             ipc::drivers::drivers_backup_create,
             ipc::drivers::drivers_backup_restore,
             ipc::drivers::drivers_backups_reveal,
+            ipc::programs::programs_last,
+            ipc::programs::programs_check,
+            ipc::programs::programs_update,
+            ipc::programs::programs_set_ignored,
             ipc::drivers::game_components,
             ipc::drivers::game_components_install,
             ipc::drivers::drivers_fix,
@@ -324,6 +332,7 @@ pub fn run() {
             ipc::drivers::drivers_ghosts_remove,
             ipc::drivers::drivers_display_status,
             ipc::drivers::drivers_export_report,
+            ipc::widgets::widgets_introduce,
             ipc::widgets::widgets_status,
             ipc::widgets::widgets_render,
             ipc::widgets::widgets_start,
@@ -333,6 +342,7 @@ pub fn run() {
             ipc::widgets::widgets_repair,
             ipc::widgets::widgets_open_settings,
             ipc::widgets::widgets_programs,
+            ipc::widgets::widgets_windows_apps,
             ipc::widgets::widgets_forget_program,
             ipc::widgets::widgets_towns,
             ipc::debloat::debloat_list,

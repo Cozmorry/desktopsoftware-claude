@@ -31,12 +31,28 @@ choice!(
     GlassText { Balanced, Clear, Glass }
 );
 choice!(
+    /// Utility: how large the island for notifications is, on which screens it shows, and how fast it moves.
+    NoteSize { Auto, Small, Normal, Large }
+);
+choice!(
+    /// The screen that is used, the main one, or all.
+    NoteOn { Active, Main, Every }
+);
+choice!(
+    /// See `NoteSize`.
+    NoteSpeed { Smooth, Fast, Slow }
+);
+choice!(
+    /// Utility: what windows with glass let through.
+    Behind { Wallpaper, Live }
+);
+choice!(
     /// Utility: where Start opens: above its button, out of the pill, or at a place of the screen.
     StartAt { Apps, Pill, Left, Middle, Right }
 );
 choice!(
     /// Utility: when a sheet of glass lies behind the whole bar, from one side of the screen to the other.
-    Shelf { Maximised, Never, Always }
+    Shelf { Maximised, Never, Always, Open }
 );
 choice!(
     /// When the bar leaves by itself.
@@ -122,6 +138,10 @@ pub enum Island {
     Wallpaper,
     Tray,
     ShowDesktop,
+    /// Utility: everything the Task Manager of Windows shows under Performance.
+    TaskManager,
+    /// Utility: how full the batteries of wireless devices are.
+    Batteries,
 }
 
 impl Island {
@@ -139,6 +159,8 @@ impl Island {
         Island::Wallpaper,
         Island::Tray,
         Island::ShowDesktop,
+        Island::TaskManager,
+        Island::Batteries,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
@@ -195,12 +217,21 @@ pub struct Look {
     pub speed: MotionSpeed,
     pub marquee: bool,
     pub album_colour: bool,
+    /// Utility: the shadow of the bar and the panels, and how dark it is: 1 is as Smooth has it, up to 1.5.
+    pub shadow: bool,
+    pub shadow_strength: f32,
     /// Utility: programs whose windows have glass behind them. Windows 11 only.
     pub glass_apps: Vec<GlassApp>,
     /// Utility: of `Others`, the programs that stay as they are, by their file names in small letters.
     pub glass_except: Vec<String>,
+    /// Utility: programs that have glass even without `Others`, such as Paint.
+    pub glass_also: Vec<String>,
     /// Utility: and new ones come up with a spring.
-    pub glass_motion: bool,
+    /// It moves the windows of other programs, which some of them do not follow smoothly.
+    pub glass_spring: bool,
+    /// Utility: what is seen through them: the wallpaper, which costs nothing, or whatever is behind them, blurred anew
+    /// with every change.
+    pub glass_behind: Behind,
     /// Utility: how much their text gives way to the glass.
     pub glass_text: GlassText,
 }
@@ -211,6 +242,8 @@ pub struct Bar {
     pub edge: Edge,
     pub order: Vec<Island>,
     pub all_screens: bool,
+    /// Utility: of all screens, those that have no bar and keep the taskbar of Windows. By `ScreenName::key`.
+    pub screens_off: Vec<String>,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
     /// Open panels beside the bar without moving its islands.
@@ -221,6 +254,8 @@ pub struct Bar {
     /// Utility: everything gets a little smaller when the islands do not fit, instead of leaving some of them out.
     pub shrink: bool,
     pub shelf: Shelf,
+    /// Utility: how much of that glass can be seen, 0.15 – 1.
+    pub shelf_strength: f32,
     pub hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
@@ -241,16 +276,29 @@ pub struct Bar {
     pub tray_auto: bool,
     /// Utility: except for these, which the user has taken off.
     pub tray_off: Vec<String>,
+    /// Utility: what the user calls the devices whose batteries are shown, by `batteries::Device::key`.
+    pub device_names: BTreeMap<String, String>,
 }
 
 impl Look {
-    /// `file`: such as `discord.exe`.
-    pub fn toggle_except(&mut self, file: &str) {
-        if self.glass_except.iter().any(|f| f == file) {
-            self.glass_except.retain(|f| f != file);
-        } else {
+    /// Is a program to have glass that has no name in `GlassApp`? `file`: such as `discord.exe`.
+    pub fn has_glass(&self, file: &str) -> bool {
+        let others = self.glass_apps.contains(&GlassApp::Others);
+        self.glass_also.iter().any(|f| f == file) || others && !self.glass_except.iter().any(|f| f == file)
+    }
+    pub fn toggle_program(&mut self, file: &str) {
+        let on = self.has_glass(file);
+        self.glass_also.retain(|f| f != file);
+        self.glass_except.retain(|f| f != file);
+        if on {
             self.glass_except.push(file.to_owned());
+        } else if !self.glass_apps.contains(&GlassApp::Others) {
+            self.glass_also.push(file.to_owned());
         }
+    }
+    /// Is there any window that is to have it?
+    pub fn any_glass(&self) -> bool {
+        !self.glass_apps.is_empty() || !self.glass_also.is_empty()
     }
     pub fn toggle_glass(&mut self, app: GlassApp) {
         if self.glass_apps.contains(&app) {
@@ -262,6 +310,26 @@ impl Look {
 }
 
 impl Bar {
+    /// Utility: switch the bar on one screen on or off. `here`: all that are connected, the main one first. The last one
+    /// stays on.
+    pub fn toggle_screen(&mut self, key: &str, here: &[String]) {
+        let mut off = self.off_here(here);
+        if off.iter().any(|k| k == key) {
+            off.retain(|k| k != key);
+        } else if off.len() + 1 < here.len() {
+            off.push(key.to_owned());
+        } else {
+            return;
+        }
+        // Screens that are not here now are remembered.
+        off.extend(self.screens_off.iter().filter(|k| !here.contains(k)).cloned());
+        (self.all_screens, self.screens_off) = (true, off);
+    }
+    /// Utility: which of these have no bar.
+    pub fn off_here(&self, here: &[String]) -> Vec<String> {
+        let off = |n: usize, k: &String| if self.all_screens { self.screens_off.contains(k) } else { n > 0 };
+        here.iter().enumerate().filter(|(n, k)| off(*n, k)).map(|x| x.1.clone()).collect()
+    }
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
@@ -363,6 +431,11 @@ pub struct Alerts {
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
     pub muted: Vec<String>,
+    /// Utility: they come down from the top of the screen instead of into the pill.
+    pub island: bool,
+    pub island_size: NoteSize,
+    pub island_on: NoteOn,
+    pub island_speed: NoteSpeed,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -428,9 +501,13 @@ impl Default for Look {
             speed: MotionSpeed::Normal,
             marquee: true,
             album_colour: true,
-            glass_apps: vec![GlassApp::Explorer, GlassApp::Settings, GlassApp::Menus],
+            glass_apps: GlassApp::ALL.to_vec(),
             glass_except: vec![],
-            glass_motion: true,
+            glass_also: vec![],
+            glass_spring: false,
+            shadow: true,
+            shadow_strength: 1.0,
+            glass_behind: Behind::Wallpaper,
             glass_text: GlassText::Balanced,
         }
     }
@@ -442,12 +519,14 @@ impl Default for Bar {
             edge: Edge::Bottom,
             order: vec![Disk, Memory, Pill, Apps, Cpu, Tray, Status, Ai, ShowDesktop],
             all_screens: true,
+            screens_off: vec![],
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
             start_at: StartAt::Apps,
             apps_in_middle: true,
             shrink: false,
             shelf: Shelf::Maximised,
+            shelf_strength: 1.0,
             hide: Hide::Never,
             reserve_space: true,
             icon_size: 26.0,
@@ -462,6 +541,7 @@ impl Default for Bar {
             tray_pins: vec![],
             tray_auto: true,
             tray_off: vec![],
+            device_names: BTreeMap::new(),
         }
     }
 }
@@ -482,7 +562,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![], island: false, island_size: NoteSize::Auto, island_on: NoteOn::Active, island_speed: NoteSpeed::Smooth }
     }
 }
 impl Default for Games {
@@ -607,6 +687,18 @@ mod tests {
     }
 
     #[test]
+    fn a_program_can_have_glass_with_or_without_all_others() {
+        let mut look = Look { glass_apps: vec![], ..Default::default() };
+        look.toggle_program("mspaint.exe");
+        assert!(look.has_glass("mspaint.exe") && !look.has_glass("photos.exe") && look.any_glass());
+        look.toggle_glass(GlassApp::Others);
+        assert!(look.has_glass("mspaint.exe") && look.has_glass("photos.exe"));
+        look.toggle_program("mspaint.exe");
+        assert!(!look.has_glass("mspaint.exe"));
+        look.toggle_glass(GlassApp::Others);
+        assert!(!look.has_glass("mspaint.exe") && !look.any_glass());
+    }
+    #[test]
     fn tray_icons_come_by_themselves_until_they_are_taken_off() {
         let keys = |k: &[&str]| k.iter().map(|k| k.to_string()).collect::<Vec<_>>();
         let mut bar = Bar::default();
@@ -628,6 +720,23 @@ mod tests {
         assert_eq!(bar.tray_pins.len(), 4);
         bar.tray_auto = false;
         assert!(!bar.tray_seen(&keys(&["app:new:1"])));
+    }
+
+    #[test]
+    fn each_screen_can_be_switched() {
+        let here = ["A".to_string(), "B".into()];
+        let mut bar = Bar { screens_off: vec!["Z".into()], ..Default::default() };
+        bar.toggle_screen("B", &here);
+        assert_eq!(bar.screens_off, ["B", "Z"]);
+        bar.toggle_screen("A", &here);
+        assert_eq!(bar.off_here(&here), ["B"], "one has to stay");
+        bar.toggle_screen("B", &here);
+        assert_eq!(bar.screens_off, ["Z"], "one that is not connected is kept");
+        // Only on the main screen, as it was called before there was a choice.
+        bar.all_screens = false;
+        assert_eq!(bar.off_here(&here), ["B"]);
+        bar.toggle_screen("B", &here);
+        assert!(bar.all_screens && bar.off_here(&here).is_empty());
     }
 
     #[test]

@@ -45,7 +45,7 @@ fn is_source(text: &str) -> bool {
     is_web_address(text) || (text.ends_with(".json") && is_plain(text))
 }
 /// The file name of a program, as the widgets compare it.
-fn is_program(text: &str) -> bool {
+pub(crate) fn is_program(text: &str) -> bool {
     text.len() > 4
         && text.ends_with(".exe")
         && is_plain(text)
@@ -95,7 +95,14 @@ const FIELDS: &[Field] = &[
         "glass_except",
         Kind::List(is_program),
     ),
-    field("glassMotion", "look", "glass_motion", Kind::Switch(true)),
+    field("glassAlso", "look", "glass_also", Kind::List(is_program)),
+    field("glassMotion", "look", "glass_spring", Kind::Switch(false)),
+    field(
+        "glassBehind",
+        "look",
+        "glass_behind",
+        Kind::Choice(&["wallpaper", "live"]),
+    ),
     field(
         "glassText",
         "look",
@@ -133,12 +140,25 @@ const FIELDS: &[Field] = &[
         "barGlass",
         "bar",
         "shelf",
-        Kind::Choice(&["maximised", "always", "never"]),
+        Kind::Choice(&["maximised", "always", "never", "open"]),
+    ),
+    field(
+        "barGlassStrength",
+        "bar",
+        "shelf_strength",
+        Kind::Share(1.0, 0.15, 1.0),
     ),
     field("appsInMiddle", "bar", "apps_in_middle", Kind::Switch(true)),
     field("shrink", "bar", "shrink", Kind::Switch(false)),
     field("trayAuto", "bar", "tray_auto", Kind::Switch(true)),
     field("allScreens", "bar", "all_screens", Kind::Switch(true)),
+    // Ours: of all screens, those that keep the taskbar of Windows.
+    field(
+        "screensOff",
+        "bar",
+        "screens_off",
+        Kind::List(crate::screens::is_key),
+    ),
     field(
         "floatingPanels",
         "bar",
@@ -243,6 +263,32 @@ const FIELDS: &[Field] = &[
         Kind::Choice(&["off", "needed", "all"]),
     ),
     field("muted", "alerts", "muted", Kind::List(is_plain)),
+    field("noteIsland", "alerts", "island", Kind::Switch(false)),
+    field(
+        "noteIslandSize",
+        "alerts",
+        "island_size",
+        Kind::Choice(&["auto", "small", "normal", "large"]),
+    ),
+    field(
+        "noteIslandOn",
+        "alerts",
+        "island_on",
+        Kind::Choice(&["active", "main", "every"]),
+    ),
+    field(
+        "noteIslandSpeed",
+        "alerts",
+        "island_speed",
+        Kind::Choice(&["smooth", "fast", "slow"]),
+    ),
+    field("shadow", "look", "shadow", Kind::Switch(true)),
+    field(
+        "shadowStrength",
+        "look",
+        "shadow_strength",
+        Kind::Share(1.0, 0.0, 1.5),
+    ),
     field("aiClaude", "ai", "claude", Kind::Switch(true)),
     field("aiCodex", "ai", "codex", Kind::Switch(true)),
     field("aiT3", "ai", "t3", Kind::Switch(true)),
@@ -297,6 +343,8 @@ const ISLANDS: &[&str] = &[
     "wallpaper",
     "tray",
     "show-desktop",
+    "task-manager",
+    "batteries",
 ];
 /// Programs whose windows can have glass; `others` is everything else.
 const GLASS_APPS: &[&str] = &[
@@ -340,7 +388,7 @@ impl Kind {
             Kind::Accent => json!(""),
             Kind::IconSize => json!(DEFAULT_ICON_SIZE),
             Kind::Islands => json!(DEFAULT_ISLANDS),
-            Kind::GlassApps => json!(["explorer", "settings", "menus"]),
+            Kind::GlassApps => json!(GLASS_APPS),
             Kind::Text(_) => json!(""),
             Kind::Whole(default, ..) => json!(default),
             Kind::Share(default, ..) => json!(default),
@@ -724,6 +772,7 @@ mod tests {
             json!({"glassExcept": ["c:\\x\\discord.exe"]}),
             json!({"town": {"name": "Nowhere", "lat": 100, "lon": 0}}),
             json!({"language": "xx"}),
+            json!({"screensOff": ["Monitor 2"]}),
             json!({"glassApps": ["explorer", "browser"]}),
             json!({"glassApps": "explorer"}),
             json!({"islands": ["pill", "apps"]}),
@@ -754,7 +803,7 @@ mod tests {
     #[test]
     fn programs_with_glass_are_written_as_the_widgets_read_them() {
         let scratch = Scratch::new("glass", None);
-        let default = json!(["explorer", "settings", "menus"]);
+        let default = json!(GLASS_APPS);
         assert_eq!(read(&scratch.file()).unwrap()["glassApps"], default);
         write(&scratch.file(), &patch(json!({ "glassApps": [] }))).unwrap();
         assert_eq!(read(&scratch.file()).unwrap()["glassApps"], json!([]));

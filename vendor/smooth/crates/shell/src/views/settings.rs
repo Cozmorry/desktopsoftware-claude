@@ -253,6 +253,8 @@ pub fn island_name(i: Island) -> &'static str {
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
+        Island::TaskManager => tr("Task Manager"),
+        Island::Batteries => tr("Device batteries"),
     }
 }
 
@@ -288,23 +290,39 @@ fn rows(l: &mut List, p: Page) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                 l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
             }
-            if smooth_platform::util::win11() {
-                l.toggle(tr("Glass for File Explorer"), tr("Its windows let a little of what is behind them through"), cfg.look.glass_apps.contains(&GlassApp::Explorer), |c| c.look.toggle_glass(GlassApp::Explorer));
-                l.toggle(tr("Glass for classic right-click menus"), "", cfg.look.glass_apps.contains(&GlassApp::Menus), |c| c.look.toggle_glass(GlassApp::Menus));
-                l.toggle(tr("Glass for other programs"), tr("Not for games, or what runs as administrator"), cfg.look.glass_apps.contains(&GlassApp::Others), |c| c.look.toggle_glass(GlassApp::Others));
-                if cfg.look.glass_apps.contains(&GlassApp::Others) {
-                    for (file, name) in others(st) {
-                        let on = !cfg.look.glass_except.contains(&file);
-                        l.switch(&name, &file.clone(), on, Act::Set(Rc::new(move |c| c.look.toggle_except(&file))));
-                    }
+            l.toggle(tr("Shadow"), tr("Soft shadow around the bar and the panels"), cfg.look.shadow, |c| c.look.shadow ^= true);
+            if cfg.look.shadow {
+                if let Some(mut q) = l.row(tr("Strength of the shadow"), "", 280.0) {
+                    l.ui.right(&super::bar::percent_over(cfg.look.shadow_strength), q.cut_right(48.0), 12.5, 600, l.ui.c.text);
+                    let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
+                    l.ui.slider(r, cfg.look.shadow_strength / 1.5, None, tr("Strength of the shadow"), Slide::Shadow);
                 }
-                if !cfg.look.glass_apps.is_empty() {
+            }
+            if smooth_platform::util::win11() {
+                l.toggle(tr("Glass for File Explorer"), tr("Its windows let a little of what is behind them through"), cfg.look.glass_apps.contains(&GlassApp::Explorer), |c| {
+                    c.look.toggle_glass(GlassApp::Explorer)
+                });
+                l.toggle(tr("Glass for classic right-click menus"), "", cfg.look.glass_apps.contains(&GlassApp::Menus), |c| c.look.toggle_glass(GlassApp::Menus));
+                l.toggle(tr("Glass for other programs"), tr("Not for games, or what runs as administrator"), cfg.look.glass_apps.contains(&GlassApp::Others), |c| {
+                    c.look.toggle_glass(GlassApp::Others)
+                });
+                // Those that are open, so that Paint can have glass without all others.
+                for (file, name) in others(st) {
+                    let on = cfg.look.has_glass(&file);
+                    l.switch(&name, &file.clone(), on, Act::Set(Rc::new(move |c| c.look.toggle_program(&file))));
+                }
+                if cfg.look.any_glass() {
                     l.pick(
                         tr("Text on the glass"),
                         tr("The window in use is always a little clearer"),
                         picks!(cfg.look.glass_text, look.glass_text; tr("Easy to read") => GlassText::Clear, tr("Balanced") => GlassText::Balanced, tr("More glass") => GlassText::Glass),
                     );
-                    l.toggle(tr("Windows with glass open with a spring"), "", cfg.look.glass_motion, |c| c.look.glass_motion ^= true);
+                    l.pick(
+                        tr("Behind other windows"),
+                        tr("Live blurs what is behind; wallpaper costs less"),
+                        picks!(cfg.look.glass_behind, look.glass_behind; tr("Wallpaper") => Behind::Wallpaper, tr("Live") => Behind::Live),
+                    );
+                    l.toggle(tr("Windows with glass open with a spring"), "", cfg.look.glass_spring, |c| c.look.glass_spring ^= true);
                 }
             }
             accent(l);
@@ -323,6 +341,16 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
             l.toggle(tr("Keep the apps in the middle"), tr("The rest of the bar grows to the left and right of them"), cfg.bar.apps_in_middle, |c| c.bar.apps_in_middle ^= true);
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
+            // Utility: each screen by its name. Those without the bar keep the taskbar of Windows.
+            if st.connected.len() > 1 {
+                let here: Vec<String> = st.connected.iter().map(|s| s.0.clone()).collect();
+                let off = cfg.bar.off_here(&here);
+                for (key, name) in &st.connected {
+                    let (key, here) = (key.clone(), here.clone());
+                    l.switch(name, "", !off.contains(&key), Act::Set(Rc::new(move |c| c.bar.toggle_screen(&key, &here))));
+                }
+                l.note(tr("A screen without the bar keeps the Windows taskbar"));
+            }
             if cfg.bar.all_screens {
                 l.pick(
                     tr("Open apps"),
@@ -333,8 +361,14 @@ fn rows(l: &mut List, p: Page) {
             l.pick(
                 tr("Glass behind the whole bar"),
                 tr("Like the taskbar of Windows"),
-                picks!(cfg.bar.shelf, bar.shelf; tr("Maximised") => Shelf::Maximised, tr("Always") => Shelf::Always, tr("Never") => Shelf::Never),
+                picks!(cfg.bar.shelf, bar.shelf; tr("Maximised") => Shelf::Maximised, tr("Window open") => Shelf::Open, tr("Always") => Shelf::Always, tr("Never") => Shelf::Never),
             );
+            if cfg.bar.shelf != Shelf::Never {
+                if let Some(q) = l.row(tr("Strength of that glass"), "", 230.0) {
+                    let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
+                    l.ui.slider(r, (cfg.bar.shelf_strength - 0.15) / 0.85, None, tr("Strength of that glass"), Slide::Shelf);
+                }
+            }
             l.pick(
                 tr("Start opens"),
                 "",
@@ -412,6 +446,18 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("For how long"), "", picks!(cfg.alerts.seconds, alerts.seconds; tr("4 s") => 4, tr("6 s") => 6, tr("10 s") => 10, tr("20 s") => 20));
             l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
             l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
+            l.section(tr("Notification island"));
+            l.toggle(tr("Notification island"), tr("At the top of the screen instead of in the pill"), cfg.alerts.island, |c| c.alerts.island ^= true);
+            if cfg.alerts.island {
+                l.pick(
+                    tr("Size of the island"),
+                    "",
+                    picks!(cfg.alerts.island_size, alerts.island_size; tr("Auto") => NoteSize::Auto, tr("Small") => NoteSize::Small, tr("Normal") => NoteSize::Normal, tr("Large") => NoteSize::Large),
+                );
+                l.pick(tr("Show it on"), "", picks!(cfg.alerts.island_on, alerts.island_on; tr("Main screen") => NoteOn::Main, tr("Screen in use") => NoteOn::Active, tr("Every screen") => NoteOn::Every));
+                l.pick(tr("Speed"), "", picks!(cfg.alerts.island_speed, alerts.island_speed; tr("Fast") => NoteSpeed::Fast, tr("Smooth") => NoteSpeed::Smooth, tr("Very smooth") => NoteSpeed::Slow));
+            }
+            l.button(tr("Test notification"), "", tr("Send"), Act::TestNote);
             l.section("T3 Code");
             l.pick(
                 tr("Agents"),
@@ -554,7 +600,10 @@ fn rows(l: &mut List, p: Page) {
         Page::Privacy => {
             l.section(tr("What stays here"));
             l.note(tr("There is no account and no tracking. Notes, clipboard and screen time live in one folder on this PC and are never sent anywhere."));
-            l.note(&tr("Login codes are forgotten when Smooth closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them.").replace(smooth_core::APP, smooth_core::NAME));
+            l.note(
+                &tr("Login codes are forgotten when Smooth closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them.")
+                    .replace(smooth_core::APP, smooth_core::NAME),
+            );
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
             l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
@@ -585,7 +634,7 @@ fn rows(l: &mut List, p: Page) {
     }
 }
 
-/// Utility: the other programs that are open now, and those that were left out before.
+/// Utility: the other programs that are open now, and those that were chosen or left out before.
 fn others(st: &State) -> Vec<(String, String)> {
     use smooth_platform::glassed::{file_of, is_game, is_other};
     let mut all: Vec<(String, String)> = vec![];
@@ -596,7 +645,7 @@ fn others(st: &State) -> Vec<(String, String)> {
             all.push((file, name));
         }
     }
-    for f in &st.cfg.look.glass_except {
+    for f in st.cfg.look.glass_except.iter().chain(&st.cfg.look.glass_also) {
         if !all.iter().any(|a| a.0 == *f) {
             all.push((f.clone(), smooth_platform::util::file_stem(f)));
         }

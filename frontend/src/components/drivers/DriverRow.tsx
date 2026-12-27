@@ -114,13 +114,14 @@ export function DriverRow({
                 <>
                   <Detail label="Update" value={offer.title} />
                   <Detail label="Published by" value={offer.provider || offer.manufacturer || 'Microsoft Update'} />
+                  <Detail label="Found in" value={offer.source === 'catalog' ? 'Microsoft Update Catalog' : 'Windows Update'} />
                   {offer.sizeBytes !== null && <Detail label="Download size" value={formatBytes(offer.sizeBytes)} />}
                 </>
               )}
               <div className={cn('flex flex-wrap items-center gap-2 sm:col-span-2', !offer && !vendor && 'hidden')}>
                 {offer && (
                   <span className="inline-flex items-center gap-1 text-[11.5px] text-muted">
-                    <ShieldCheck size={13} className="text-good" aria-hidden /> Microsoft-signed (WHQL) package from Windows Update
+                    <ShieldCheck size={13} className="text-good" aria-hidden /> Microsoft-signed package from {offer.source === 'catalog' ? 'the Microsoft Update Catalog' : 'Windows Update'}
                   </span>
                 )}
                 <span className="flex-1" />
