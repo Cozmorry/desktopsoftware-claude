@@ -81,8 +81,12 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
   home panel with music, timer, to-do list, notifications and calendar.
 - Start and search, quick settings, a clipboard list and a window switcher.
 - The same blurred glass behind File Explorer, Settings, classic right-click
-  menus and any other app you choose, with a switch for each. Games are left
+  menus and any other app you choose, with a switch for each app you have used.
+  You decide how much glass there is and how clear the text stays. Games are left
   alone, and nothing is loaded into other programs.
+- Put as much on the bar as you like: when it is full, the app offers to make
+  everything a little smaller so that all of it fits.
+- They come back after a restart if they were on.
 - Every setting is in the app, with a search, and shows on the desktop right
   away. In 16 languages. Try them beside your taskbar first; it comes back when
   you turn them off.

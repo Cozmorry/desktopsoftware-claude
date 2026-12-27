@@ -45,8 +45,10 @@ saving. On a desktop PC all of that is left out, including the Power tile.
 | Turn on | After asking once, runs it in place of the taskbar. It takes the Windows key, Alt+Tab, Win+A, Win+B and Win+V |
 | Turn off, Bring it back | `--quit`. If the taskbar is still hidden a few seconds later, `--restore` |
 | Look, Bar, Home panel, Keys & privacy | Change only the chosen value in `%LOCALAPPDATA%\Smooth\config.toml`, then `--reload`: running widgets show it at once. The file as it was before the first change is kept as `config.before-utility.toml` |
-| Windows with glass (Look) | File Explorer, Settings, classic right-click menus, Notepad, Calculator, Terminal and every other app, each with its own switch; below Every other app, one for each app that is open. Puts a window with live blur behind each of their windows and makes that window a little see-through, as much as Tint says; the glass is brighter in return, so text stays easy to read. Never games (by their folder, their engine or what Windows knows), anything full screen or a program that runs as administrator. Windows 11 only; on for File Explorer, Settings and the menus. The newer right-click menu of the desktop is not among them: Windows gives it glass of its own, and changing it takes code inside Explorer |
+| Windows with glass (Look) | File Explorer, Settings, classic right-click menus, Notepad, Calculator, Terminal and every other app, each with its own switch; below Every other app, one for each app that is or was open. Puts a window with live blur behind each of their windows and makes that window a little see-through, as much as Tint says; so text stays easy to read. Never games (by their folder, their engine or what Windows knows), anything full screen or a program that runs as administrator. Windows 11 only; on for File Explorer, Settings and the menus. The newer right-click menu of the desktop is not among them: Windows gives it glass of its own, and changing it takes code inside Explorer |
 | Springy opening (Look) | Moves a new window up to its place with the spring of the panels while it fades in. Lets go as soon as you or the program move the window. Closing is not animated: Windows removes the window first |
+| Which apps (Look, below Every other app) | The programs that had a window open while the app ran, noted every 20 seconds, also from the tray: file name and what the program calls itself, in `programs.json` in the app's folder. Closed ones can be taken off the list |
+| Make room for all widgets (Bar) | `bar.shrink`: the size at which all islands fit, not below 70 %, for the bar and everything that opens from it, on each screen for itself. Counted with usual widths (`bar_needs` in `core/src/layout.rs`, the same in `fit.ts`), so the bar doesn't change with every number. The app asks before it switches it on. Off: what is furthest from the pill is left out, as in the original |
 | Text on the glass (Look) | How much a window with glass lets through: `look.glass_text`. The window in use lets through a little less. The glass behind a dark window is not lightened (except with More glass) and is chosen by looking at the window itself, not at the theme of the widgets |
 | Start opens (Bar) | Above the apps, out of the clock pill (as in the original), or at the left, middle or right |
 | Glass behind the whole bar (Bar) | A sheet of glass under the islands across the screen, in the strip that maximised windows leave free. While a window on that screen is maximised (default), always or never. Not over full-screen programs; clicks go through it |
@@ -78,6 +80,10 @@ the PC, which can be switched off under Keys & privacy. Weather, calendars and
 GitHub activity use the network only once you set them up. Looking for
 your town sends the name you type to Open-Meteo (`towns.rs`). The program does not
 look for new versions of itself.
+
+The app keeps a list of the programs you open, for choosing which of them get
+glass: only file names and what the programs call themselves, never when or how
+long. It stays on the PC.
 
 ## Updating and removing
 

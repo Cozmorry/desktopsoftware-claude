@@ -8,6 +8,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Make room for all widgets**: when a widget doesn't fit on the bar any more, the
+  app asks whether to make everything a little smaller or to leave it off. A bar
+  that is too full already can be made to fit with one click. It grows back when
+  you switch something off.
+- **Which apps** under Every other app lists every app you have opened while the
+  app was running, also in the tray, with **Running** or **Closed** and a search.
 - **Text on the glass** in Widgets > Look: Easy to read, Balanced or More glass.
 - **Undo** after removing a startup entry, and **Back to how it was** in Visual
   effects.

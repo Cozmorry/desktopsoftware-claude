@@ -197,6 +197,7 @@ pub fn run() {
             app.manage(ipc::drivers::DriverState::new(&data));
             app.manage(ipc::widgets::WidgetState::default());
             ipc::widgets::take_over(&handle);
+            ipc::widgets::watch_programs(&handle);
             let store = app.state::<settings::SettingsStore>();
 
             let autostarted =
@@ -332,6 +333,7 @@ pub fn run() {
             ipc::widgets::widgets_repair,
             ipc::widgets::widgets_open_settings,
             ipc::widgets::widgets_programs,
+            ipc::widgets::widgets_forget_program,
             ipc::widgets::widgets_towns,
             ipc::debloat::debloat_list,
             ipc::debloat::debloat_applied,

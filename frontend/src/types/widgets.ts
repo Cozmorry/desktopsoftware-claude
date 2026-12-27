@@ -26,6 +26,8 @@ export interface WidgetOptions {
   barGlass: 'maximised' | 'always' | 'never';
   /** The apps stay in the middle of the screen; the rest grows outwards. */
   appsInMiddle: boolean;
+  /** Everything gets a little smaller when the bar is full, instead of leaving something out. */
+  shrink: boolean;
   allScreens: boolean;
   floatingPanels: boolean;
   magnify: boolean;
@@ -95,11 +97,12 @@ export interface WidgetTown {
   lon: number;
 }
 
-/** A program with an open window. */
+/** A program that has a window open, or had one while the app ran. */
 export interface WidgetProgram {
   /** File name in small letters. */
   file: string;
   name: string;
+  running: boolean;
 }
 
 export interface WidgetStatus {
@@ -117,6 +120,8 @@ export interface WidgetStatus {
   transparency: boolean;
   taskbarHidden: boolean;
   startWithWindows: boolean;
+  /** Tray icons pinned to the bar. */
+  trayIcons: number;
   options: WidgetOptions | null;
   optionsError: string | null;
 }

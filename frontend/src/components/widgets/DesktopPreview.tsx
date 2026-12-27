@@ -6,11 +6,10 @@ import { springSoft } from '../../lib/motion';
 import type { WidgetOptions } from '../../types/widgets';
 import { IslandPicture, RealGlass, RealPanel } from './RealWidgets';
 import { islandInfo } from './catalog';
+import { SIZE } from './fit';
 import { css, islandLayer, realBarWidth, u, useRendering } from './rendering';
 import type { Rendering } from './rendering';
 import { useWallpaper } from './useWallpaper';
-
-const SIZE = { small: 0.88, normal: 1, large: 1.14, larger: 1.3 } as const;
 
 /** The panels that open from the bar, and their widths together. */
 const PANELS = ['quick', 'home', 'start'];

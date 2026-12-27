@@ -218,6 +218,8 @@ pub struct Bar {
     pub start_at: StartAt,
     /// Utility: the apps stay in the middle of the screen, and what is beside them grows outwards.
     pub apps_in_middle: bool,
+    /// Utility: everything gets a little smaller when the islands do not fit, instead of leaving some of them out.
+    pub shrink: bool,
     pub shelf: Shelf,
     pub hide: Hide,
     /// Only while the bar never hides.
@@ -402,6 +404,7 @@ impl Default for Bar {
             floating_panels: false,
             start_at: StartAt::Apps,
             apps_in_middle: true,
+            shrink: false,
             shelf: Shelf::Maximised,
             hide: Hide::Never,
             reserve_space: true,

@@ -1,5 +1,6 @@
 //! Where the islands go: side by side, the whole row in the middle of the screen.
 
+use crate::config::Island;
 use crate::{rect, Rect};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,6 +26,35 @@ pub fn row<K: Copy>(items: &[Item<K>], width: f32, gap: f32) -> Vec<Placed<K>> {
         x += i.w + gap;
     }
     out
+}
+
+/// Utility: no smaller than that, or it could not be read.
+pub const LEAST_FIT: f32 = 0.7;
+
+/// Utility: how much room a full bar takes, in units of the interface. These are usual widths rather than those of the
+/// moment, so that the bar does not change its size with every number it shows or app that opens. The app asks with the
+/// same numbers before it switches an island on (frontend: components/widgets/fit.ts).
+pub fn bar_needs(order: &[Island], tray: usize) -> f32 {
+    let w = |i: &Island| match i {
+        Island::Status => 230.0,
+        Island::Pill => 190.0,
+        // Start and eight apps.
+        Island::Apps => 388.0,
+        Island::Memory => 134.0,
+        Island::Cpu => 135.0,
+        Island::Disk => 134.0,
+        Island::Network => 168.0,
+        Island::Github => 192.0,
+        Island::ScreenTime => 144.0,
+        Island::Tray => 12.0 + 32.0 * tray as f32,
+        Island::Ai | Island::Wallpaper | Island::ShowDesktop => 40.0,
+    };
+    let order = order.iter().filter(|i| **i != Island::Tray || tray > 0);
+    order.map(|i| w(i) + 8.0).sum::<f32>() + 8.0
+}
+/// Utility: the size at which all of it fits on a screen `w` units wide; 1 if it does anyway.
+pub fn bar_fit(order: &[Island], tray: usize, w: f32) -> f32 {
+    ((w / bar_needs(order, tray) * 100.0).floor() / 100.0).clamp(LEAST_FIT, 1.0)
 }
 
 /// Utility: move a whole row so that `who` is in the middle of the screen, as far as the others stay between `from` and
@@ -126,6 +156,18 @@ pub fn input_bounds(boxes: &[(i32, i32, i32, i32, i32)], w: i32, h: i32) -> (i32
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_full_bar_gets_smaller_until_it_fits() {
+        let first = crate::config::Bar::default().order;
+        assert_eq!(bar_fit(&first, 0, 1920.0), 1.0, "what everybody starts with has room");
+        let all: Vec<Island> = Island::ALL.to_vec();
+        let fit = bar_fit(&all, 6, 1920.0);
+        assert!((0.8..0.95).contains(&fit), "{fit}");
+        assert!(bar_needs(&all, 6) * fit <= 1920.0);
+        assert_eq!(bar_fit(&all, 6, 2560.0), 1.0);
+        assert_eq!(bar_fit(&all, 6, 1000.0), LEAST_FIT);
+        assert_eq!(bar_needs(&[Island::Tray], 0), 8.0, "nothing pinned, nothing there");
+    }
     #[test]
     fn a_dropped_window_stays_on_its_screen() {
         let work = rect(-1920.0, 360.0, 1920.0, 1040.0);

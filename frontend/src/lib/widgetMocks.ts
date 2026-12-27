@@ -18,9 +18,14 @@ const status: WidgetStatus = {
   transparency: query.get('transparency') !== '0',
   taskbarHidden: false,
   startWithWindows: false,
+  trayIcons: 4,
   options: { ...WIDGET_DEFAULTS },
   optionsError: null,
 };
+
+let programs = ['Discord', 'Google Chrome', 'Visual Studio Code', 'OBS Studio', 'Paint', 'Spotify', 'Steam', 'VLC media player', 'WinRAR', 'Zoom'].map((name, index) => ({
+  name, file: `${name.toLowerCase().replaceAll(' ', '')}.exe`, running: index < 3,
+}));
 
 export async function mockWallpaper(): Promise<{ image: string | null; color: string | null }> {
   const image = '/widget-preview/wallpaper.jpg';
@@ -38,7 +43,11 @@ async function mockRender(dark: boolean): Promise<unknown> {
 
 export async function mockWidgets(command: string, args?: Record<string, unknown>): Promise<unknown> {
   if (command === 'widgets_programs') {
-    return ['Discord', 'Google Chrome', 'Spotify', 'Steam', 'Visual Studio Code'].map((name) => ({ name, file: `${name.toLowerCase().replaceAll(' ', '')}.exe` }));
+    return programs;
+  }
+  if (command === 'widgets_forget_program') {
+    programs = programs.filter(({ file }) => file !== args?.file);
+    return programs;
   }
   if (command === 'widgets_towns') {
     return [{ name: String(args?.name ?? ''), region: 'Example region, Country', lat: 23.7, lon: 90.4 }];

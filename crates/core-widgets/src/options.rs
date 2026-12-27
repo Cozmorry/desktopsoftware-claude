@@ -136,6 +136,7 @@ const FIELDS: &[Field] = &[
         Kind::Choice(&["maximised", "always", "never"]),
     ),
     field("appsInMiddle", "bar", "apps_in_middle", Kind::Switch(true)),
+    field("shrink", "bar", "shrink", Kind::Switch(false)),
     field("allScreens", "bar", "all_screens", Kind::Switch(true)),
     field(
         "floatingPanels",
@@ -567,6 +568,14 @@ pub fn read(path: &Path) -> Result<Map<String, Json>, WidgetError> {
             (field.name.to_owned(), current)
         })
         .collect())
+}
+
+/// How many tray icons are pinned to the bar. They are chosen in the widgets.
+pub fn tray_icons(path: &Path) -> usize {
+    load(path)
+        .ok()
+        .and_then(|file| Some(file.get("bar")?.get("tray_pins")?.as_array()?.len()))
+        .unwrap_or(0)
 }
 
 /// Changes the settings in `patch` and keeps the rest of the file. Nothing is

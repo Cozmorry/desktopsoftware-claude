@@ -239,6 +239,30 @@ mod tests {
         assert_eq!(at(ctx.w).right(), ctx.w - MARGIN);
     }
     #[test]
+    fn nothing_is_left_out_once_the_bar_may_shrink() {
+        let sh = shared();
+        for w in [1920.0, 1707.0, 1536.0] {
+            let (_, mut st) = screen(w, 864.0);
+            for n in 0..6 {
+                let mut icon = smooth_platform::tray::Icon::default();
+                icon.pin_key = format!("app:chat:{n}");
+                icon.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
+                st.cfg.bar.toggle_tray_pin(&icon.pin_key);
+                st.tray.push(icon);
+            }
+            st.cfg.bar.order = Island::ALL.to_vec();
+            let fit = smooth_core::layout::bar_fit(&st.cfg.bar.order, 6, w);
+            assert!(fit < 1.0);
+            let wide = w / fit;
+            let placed = islands(&st, &sh, &mut screen(wide, 864.0).0, None);
+            assert_eq!(placed.len(), Island::ALL.len(), "on a screen of {w}");
+            for pair in placed.windows(2) {
+                assert!(pair[0].1.right() < pair[1].1.x, "{:?} over {:?}", pair[0].0, pair[1].0);
+            }
+            assert!(placed[0].1.x >= 0.0 && placed[placed.len() - 1].1.right() <= wide);
+        }
+    }
+    #[test]
     fn the_button_for_the_desktop_goes_to_the_corner() {
         let sh = shared();
         let (mut ctx, mut st) = screen(1536.4, 864.0);

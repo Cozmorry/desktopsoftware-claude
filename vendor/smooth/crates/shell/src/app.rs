@@ -2186,7 +2186,8 @@ impl App {
             }
             self.after(Tick::Restyle, 25);
         }
-        if was.general.size != now.general.size || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
+        let resized = self.screens.iter().any(|s| (s.scale - crate::overlay::scale_of(&self.st, &s.m)).abs() > 0.001);
+        if resized || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
             let open = self.shown.panel.clone();
             self.start_over();
             // Stay in the settings while trying things out.

@@ -12,7 +12,7 @@ const call = vi.mocked(invoke);
 
 const base: WidgetStatus = {
   support: 'full', windowsBuild: 26100, hasBattery: false, available: true, smoothVersion: '0.6.0',
-  running: false, trial: false, transparency: true, taskbarHidden: false, startWithWindows: false, optionsError: null,
+  running: false, trial: false, transparency: true, taskbarHidden: false, startWithWindows: false, trayIcons: 0, optionsError: null,
   options: { ...WIDGET_DEFAULTS, theme: 'dark', islands: ['cpu', 'status', 'pill', 'apps'] },
 };
 

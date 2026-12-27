@@ -3,7 +3,7 @@ import type { WidgetOptions } from '../types/widgets';
 /** What the widgets start with; the same as in core_widgets (options.rs). For the browser preview and tests. */
 export const WIDGET_DEFAULTS: WidgetOptions = {
   theme: 'auto', glass: 'live', accent: '', glassApps: ['explorer', 'settings', 'menus'], glassMotion: true, glassText: 'balanced', motion: 'springy', size: 'normal',
-  edge: 'bottom', startAt: 'apps', hide: 'never', iconSize: 26, barGlass: 'maximised', appsInMiddle: true, allScreens: true, floatingPanels: false, magnify: true,
+  edge: 'bottom', startAt: 'apps', hide: 'never', iconSize: 26, barGlass: 'maximised', appsInMiddle: true, shrink: false, allScreens: true, floatingPanels: false, magnify: true,
   islands: ['disk', 'memory', 'pill', 'apps', 'cpu', 'status', 'ai', 'show-desktop'],
   music: true, timer: true, stash: true, todo: true, notifications: true, calendar: true,
   replaceTaskbar: true, winKey: true, altTab: true, clipboardKey: true, clipboardHistory: true,

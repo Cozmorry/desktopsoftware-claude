@@ -68,6 +68,8 @@ pub struct Status {
     /// The Windows taskbar is hidden.
     pub taskbar_hidden: bool,
     pub start_with_windows: bool,
+    /// Pinned to the bar; they need room there.
+    pub tray_icons: usize,
     pub options: Option<Map<String, Json>>,
     /// Why the settings can't be shown.
     pub options_error: Option<String>,
@@ -133,6 +135,7 @@ impl Desktop {
             taskbar_hidden: self.taskbar_hidden(),
             start_with_windows: StartupManager::new().user_entry_enabled(STARTUP_NAME)
                 == Some(true),
+            tray_icons: options::tray_icons(&self.settings_file()),
             options,
             options_error,
         }

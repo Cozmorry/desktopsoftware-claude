@@ -1,16 +1,62 @@
 // Copyright 2026 Tahsan Ahmed Rafat and contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The programs that have a window open now, for choosing which of them get
-//! the glass of the widgets.
+//! The programs that have a window open now, or had one while the app ran, for
+//! choosing which of them get the glass of the widgets.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Program {
     /// File name in small letters, as the widgets compare it.
     pub file: String,
     pub name: String,
+}
+
+/// A program to show, open or not.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Listed {
+    #[serde(flatten)]
+    pub program: Program,
+    pub running: bool,
+}
+
+/// More than anyone has. The oldest go first.
+const MOST: usize = 400;
+
+/// Adds the open programs to those known. True when there is something to save.
+pub fn remember(known: &mut Vec<Program>, open: &[Program]) -> bool {
+    let mut changed = false;
+    for program in open {
+        match known.iter_mut().find(|old| old.file == program.file) {
+            Some(old) if old == program => {}
+            Some(old) => {
+                old.clone_from(program);
+                changed = true;
+            }
+            None => {
+                known.push(program.clone());
+                changed = true;
+            }
+        }
+    }
+    if known.len() > MOST {
+        known.drain(..known.len() - MOST);
+    }
+    changed
+}
+
+/// All known programs, those that are open first.
+pub fn list(known: &[Program], open: &[Program]) -> Vec<Listed> {
+    let mut all: Vec<Listed> = known
+        .iter()
+        .map(|program| Listed {
+            program: program.clone(),
+            running: open.iter().any(|other| other.file == program.file),
+        })
+        .collect();
+    all.sort_by_key(|one| (!one.running, one.program.name.to_lowercase()));
+    all
 }
 
 /// Have a switch of their own, have glass already, or are the desktop.
@@ -148,6 +194,26 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_seen_once_stays_in_the_list() {
+        let program = |file: &str, name: &str| Program {
+            file: file.to_owned(),
+            name: name.to_owned(),
+        };
+        let mut known = Vec::new();
+        let both = [program("a.exe", "Zebra"), program("b.exe", "Bee")];
+        assert!(remember(&mut known, &both));
+        assert!(!remember(&mut known, &both[..1]), "nothing new");
+        let all = list(&known, &both[..1]);
+        let shown: Vec<_> = all
+            .iter()
+            .map(|one| (one.program.name.as_str(), one.running))
+            .collect();
+        assert_eq!(shown, [("Zebra", true), ("Bee", false)]);
+        assert!(remember(&mut known, &[program("b.exe", "Bee 2")]));
+        assert_eq!((known.len(), known[1].name.as_str()), (2, "Bee 2"));
+    }
 
     #[test]
     fn offers_programs_but_no_games_and_nothing_twice() {

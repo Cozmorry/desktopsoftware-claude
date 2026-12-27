@@ -143,6 +143,6 @@ export const cleanGithub = (text: string) => text.trim().replace(/\/+$/, '').spl
 
 export function mergePrograms(open: WidgetProgram[], without: string[]): WidgetProgram[] {
   const known = new Set(open.map(({ file }) => file));
-  const closed = without.filter((file) => !known.has(file)).map((file) => ({ file, name: file.replace(/\.exe$/, '') }));
-  return [...open, ...closed].sort((a, b) => a.name.localeCompare(b.name));
+  const closed = without.filter((file) => !known.has(file)).map((file) => ({ file, name: file.replace(/\.exe$/, ''), running: false }));
+  return [...open, ...closed].sort((a, b) => Number(b.running) - Number(a.running) || a.name.localeCompare(b.name));
 }

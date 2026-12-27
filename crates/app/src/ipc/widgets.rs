@@ -13,6 +13,7 @@ use base64::Engine;
 use core_model::{AuditOutcome, Privilege};
 use core_widgets::PROGRAM;
 use core_widgets::desktop::{Desktop, Mode, Status};
+use core_widgets::programs::{self, Listed, Program};
 use serde_json::{Map, Value, json};
 use tauri::{AppHandle, Manager};
 
@@ -25,6 +26,8 @@ pub struct WidgetState {
     busy: Mutex<()>,
     /// Held while the preview is painted.
     painting: Mutex<()>,
+    /// Programs seen so far; `None` until the file was read.
+    programs: Mutex<Option<Vec<Program>>>,
 }
 
 /// The widgets program next to the installed app. A development build uses
@@ -212,10 +215,71 @@ pub async fn widgets_autostart(app: AppHandle, enabled: bool) -> Result<Status, 
     .await
 }
 
-/// The programs with a window open now, games left out.
+/// Programs that were open while the app ran. Only file names and what the
+/// programs call themselves, kept on this PC.
+fn programs_path(app: &AppHandle) -> PathBuf {
+    crate::data_dir(app).join("programs.json")
+}
+
+/// Notes the programs that are open now, and lists all known ones.
+fn note_programs(app: &AppHandle) -> Result<Vec<Listed>, String> {
+    let state = app.state::<WidgetState>();
+    let mut known = state
+        .programs
+        .lock()
+        .unwrap_or_else(|held| held.into_inner());
+    let path = programs_path(app);
+    if known.is_none() {
+        // Damaged, it starts anew: whatever is opened again is back.
+        *known = Some(crate::store::read(&path).ok().flatten().unwrap_or_default());
+    }
+    let known = known.get_or_insert_default();
+    let open = programs::open();
+    if programs::remember(known, &open) {
+        crate::store::write(&path, known).map_err(|error| error.to_string())?;
+    }
+    Ok(programs::list(known, &open))
+}
+
+/// Looks for new programs for as long as the app runs, also in the tray.
+pub fn watch_programs(app: &AppHandle) {
+    const EVERY: std::time::Duration = std::time::Duration::from_secs(20);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        loop {
+            if let Err(error) = note_programs(&app) {
+                tracing::debug!(%error, "could not note the open programs");
+            }
+            std::thread::sleep(EVERY);
+        }
+    });
+}
+
+/// All programs seen so far, games left out, those that are open first.
 #[tauri::command]
-pub async fn widgets_programs() -> Result<Vec<core_widgets::programs::Program>, String> {
-    jobs::blocking(|| Ok(core_widgets::programs::open())).await
+pub async fn widgets_programs(app: AppHandle) -> Result<Vec<Listed>, String> {
+    jobs::blocking(move || note_programs(&app)).await
+}
+
+/// Takes a closed program off the list. It is back once it is opened again.
+#[tauri::command]
+pub async fn widgets_forget_program(app: AppHandle, file: String) -> Result<Vec<Listed>, String> {
+    jobs::blocking(move || {
+        {
+            let state = app.state::<WidgetState>();
+            let mut known = state
+                .programs
+                .lock()
+                .unwrap_or_else(|held| held.into_inner());
+            if let Some(known) = known.as_mut() {
+                known.retain(|program| program.file != file);
+                crate::store::write(&programs_path(&app), known)
+                    .map_err(|error| error.to_string())?;
+            }
+        }
+        note_programs(&app)
+    })
+    .await
 }
 
 /// Towns of that name, for the weather. Asks Open-Meteo.

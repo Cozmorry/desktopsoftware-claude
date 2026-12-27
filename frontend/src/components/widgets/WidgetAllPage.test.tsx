@@ -16,7 +16,7 @@ const sources = Object.values(import.meta.glob<string>(['./allSettings.tsx', './
 
 function open(options: Partial<WidgetOptions> = {}) {
   const status = { running: true, support: 'full', options: { ...WIDGET_DEFAULTS, ...options } } as WidgetStatus;
-  call.mockImplementation(async (command) => (command === 'widgets_programs' ? [{ file: 'discord.exe', name: 'Discord' }] : status));
+  call.mockImplementation(async (command) => (command === 'widgets_programs' ? [{ file: 'discord.exe', name: 'Discord', running: true }, { file: 'vlc.exe', name: 'VLC', running: false }] : status));
   useWidgetsStore.setState({ status, pending: {}, busy: null, error: null });
   render(<WidgetAllPage />);
 }
@@ -82,7 +82,7 @@ describe('All settings', () => {
     expect(changed()).toEqual({ glassExcept: ['spotify.exe', 'discord.exe'] });
   });
 
-  it('lists each app once, open or not', () => {
-    expect(mergePrograms([{ file: 'b.exe', name: 'B' }], ['b.exe', 'a.exe']).map(({ name }) => name)).toEqual(['a', 'B']);
+  it('lists each app once, the open ones first', () => {
+    expect(mergePrograms([{ file: 'b.exe', name: 'B', running: true }], ['b.exe', 'a.exe']).map(({ name }) => name)).toEqual(['B', 'a']);
   });
 });

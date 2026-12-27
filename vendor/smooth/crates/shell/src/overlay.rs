@@ -195,6 +195,14 @@ pub struct Overlay {
     hide_at: Option<Instant>,
 }
 
+/// Pixels for a unit of the interface.
+pub fn scale_of(st: &State, m: &Monitor) -> f32 {
+    let scale = m.scale * st.cfg.general.size.factor();
+    let bar = &st.cfg.bar;
+    // Utility: a full bar takes everything down with it, or the panels would not match what they grow out of.
+    scale * if bar.shrink { smooth_core::layout::bar_fit(&bar.order, bar.tray_pins.len(), m.w as f32 / scale) } else { 1.0 }
+}
+
 impl Overlay {
     pub fn new(gfx: &Rc<Gfx>, st: &State, m: &Monitor) -> Result<Overlay> {
         let (show, input) = win::pair(m.x, m.y, m.w, m.h)?;
@@ -204,7 +212,7 @@ impl Overlay {
         })
     }
     fn inside(gfx: &Rc<Gfx>, st: &State, m: &Monitor, show: isize, input: isize) -> Result<Overlay> {
-        let scale = m.scale * st.cfg.general.size.factor();
+        let scale = scale_of(st, m);
         let c = &gfx.compositor;
         // Not the topmost layer: live pictures of windows go above it.
         let target = unsafe { c.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(smooth_platform::util::hwnd(show), false)? };
