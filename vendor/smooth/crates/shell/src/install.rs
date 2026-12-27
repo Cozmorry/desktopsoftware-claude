@@ -55,6 +55,10 @@ pub fn turned_off() -> bool {
 pub fn note_off(off: bool) {
     let _ = if off { std::fs::write(off_note(), "") } else { std::fs::remove_file(off_note()) };
 }
+/// Utility: there once the app has set the entry up. If the entry is gone then, the user has removed it.
+fn set_up_note() -> PathBuf {
+    util::data_dir().join("starts-with-windows.txt")
+}
 
 fn folder(var: &str, rest: &str) -> PathBuf {
     PathBuf::from(std::env::var_os(var).unwrap_or_default()).join(rest)
@@ -68,6 +72,7 @@ pub fn forget() -> Done {
         util::reg_delete(HKEY_CURRENT_USER, RUN, APP);
         util::reg_delete(HKEY_CURRENT_USER, APPROVED, APP);
     }
+    let _ = std::fs::remove_file(set_up_note());
     claude_undo().map_err(wrong)?;
     // Both were only there to give the status line back.
     for f in [earlier_line(), before_us(&claude_settings())] {

@@ -61,8 +61,8 @@ fn main() {
                 std::process::exit(1);
             }
         }
-        "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
-        "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
+        "--guard" => guard::detach(arg(1).parse().unwrap_or(0), arg(2) == guard::TRIAL),
+        "--watch" => guard::watch(arg(1).parse().unwrap_or(0), arg(2) == guard::TRIAL),
         "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
         "--restore" => {
             taskbar::restore();
@@ -122,8 +122,8 @@ fn run(trial: bool, signin: bool) {
         install::note_off(false);
         // A copy that did not end properly may have left the taskbar hidden.
         taskbar::give_back(PATIENCE);
-        guard::start();
     }
+    guard::start(trial);
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |p| {
         let text = format!("{} {}\n{p}\n{}\n", smooth_core::APP, env!("CARGO_PKG_VERSION"), std::backtrace::Backtrace::force_capture());
@@ -134,11 +134,13 @@ fn run(trial: bool, signin: bool) {
         Ok(Ok(())) => {}
         Ok(Err(e)) => {
             taskbar::give_back(PATIENCE);
+            smooth_platform::glassed::restore();
             install::failed(&e);
             std::process::exit(1);
         }
         Err(_) => {
             taskbar::give_back(PATIENCE);
+            smooth_platform::glassed::restore();
             std::process::exit(guard::PANIC as i32);
         }
     }

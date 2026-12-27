@@ -47,11 +47,12 @@ saving. On a desktop PC all of that is left out, including the Power tile.
 | Look, Bar, Home panel, Keys & privacy | Change only the chosen value in `%LOCALAPPDATA%\Smooth\config.toml`, then `--reload`: running widgets show it at once. The file as it was before the first change is kept as `config.before-utility.toml` |
 | Windows with glass (Look) | File Explorer, Settings, classic right-click menus, Notepad, Calculator, Terminal and every other app, each with its own switch; below Every other app, one for each app that is open. Puts a window with live blur behind each of their windows and makes that window a little see-through, as much as Tint says; the glass is brighter in return, so text stays easy to read. Never games (by their folder, their engine or what Windows knows), anything full screen or a program that runs as administrator. Windows 11 only; on for File Explorer, Settings and the menus. The newer right-click menu of the desktop is not among them: Windows gives it glass of its own, and changing it takes code inside Explorer |
 | Springy opening (Look) | Moves a new window up to its place with the spring of the panels while it fades in. Lets go as soon as you or the program move the window. Closing is not animated: Windows removes the window first |
+| Text on the glass (Look) | How much a window with glass lets through: `look.glass_text`. The window in use lets through a little less. The glass behind a dark window is not lightened (except with More glass) and is chosen by looking at the window itself, not at the theme of the widgets |
 | Start opens (Bar) | Above the apps, out of the clock pill (as in the original), or at the left, middle or right |
 | Glass behind the whole bar (Bar) | A sheet of glass under the islands across the screen, in the strip that maximised windows leave free. While a window on that screen is maximised (default), always or never. Not over full-screen programs; clicks go through it |
 | Keep the apps in the middle (Bar) | The app icons stay in the middle of the screen while the rest grows outwards, panels included. Only when one side has no room left does the row move. Off: the row is centred as a whole, as in the original |
 | All settings (sidebar) | A page with every setting of `config.toml` and a search (`allSettings.tsx`, `options.rs`). It works while the widgets are off. Which tray icons are pinned, connecting Claude Code and the place of each AI account need the widgets themselves; a button opens their own settings window |
-| Start with Windows | A Run entry named Smooth, set up when the widgets are turned on. It runs `--signin`, which starts them only if they were on when the PC was turned off: turning them off leaves `turned-off.txt` in their folder. Switching it off only marks the entry disabled, as Task Manager does, and turning the widgets on again leaves it off |
+| Start with Windows | A Run entry named Smooth, set up when the widgets are turned on. It runs `--signin`, which starts them only if they were on when the PC was turned off: turning them off leaves `turned-off.txt` in their folder. Switching it off only marks the entry disabled, as Task Manager does, and turning the widgets on again leaves it off. An entry somebody has deleted is not made again (`starts-with-windows.txt` says it was there once) |
 
 ## Safety
 
@@ -60,7 +61,7 @@ saving. On a desktop PC all of that is left out, including the Power tile.
   crashes. The app checks after every stop and has its own button for it.
 - **Other programs stay as they are.** Nothing is loaded into them. Their windows
   get a standard Windows style from outside and a mark, by which the program, the
-  second process or the next start puts them back. A window that another program
+  second process (also during a trial) or the next start puts them back. A window that another program
   already made transparent, or that does not respond, is left alone.
 - **Never as administrator.** The program file lies in the folder of the
   installed app, which any program of the user can change. Started by the

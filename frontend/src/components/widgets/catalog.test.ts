@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ISLANDS, islandInfo, moveIsland, partsFor, toggleIsland } from './catalog';
+import { cleanCalendar, cleanGithub, cleanPath, ISLANDS, islandInfo, moveIsland, partsFor, toggleIsland } from './catalog';
 
 describe('widget catalog', () => {
   it('adds and removes islands without touching the rest', () => {
@@ -12,6 +12,20 @@ describe('widget catalog', () => {
     expect(moveIsland(['a', 'b', 'c'], 2, -1)).toEqual(['a', 'c', 'b']);
     expect(moveIsland(['a', 'b'], 0, -1)).toEqual(['a', 'b']);
     expect(moveIsland(['a', 'b'], 1, 1)).toEqual(['a', 'b']);
+  });
+
+  it('keeps the desktop button in its corner while others move', () => {
+    expect(moveIsland(['a', 'b', 'show-desktop'], 1, 1)).toEqual(['a', 'b', 'show-desktop']);
+    expect(moveIsland(['a', 'b', 'show-desktop'], 0, 1)).toEqual(['b', 'a', 'show-desktop']);
+    expect(moveIsland(['a', 'b', 'show-desktop'], 2, -1)).toEqual(['a', 'show-desktop', 'b']);
+  });
+
+  it('takes addresses and paths the way people paste them', () => {
+    expect(cleanCalendar(' webcal://p1.icloud.com/x.ics ')).toBe('https://p1.icloud.com/x.ics');
+    expect(cleanPath('"C:\\limits.json"')).toBe('C:\\limits.json');
+    expect(cleanGithub('https://github.com/ada/')).toBe('ada');
+    expect(cleanGithub('@ada')).toBe('ada');
+    expect(cleanGithub('ada')).toBe('ada');
   });
 
   it('has the three fixed islands and copes with unknown ones', () => {

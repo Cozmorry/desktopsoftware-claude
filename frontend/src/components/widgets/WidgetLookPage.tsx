@@ -3,13 +3,18 @@ import type { WidgetOptions } from '../../types/widgets';
 import { GlassCard } from '../ui/GlassCard';
 import { AccentPicker } from './AccentPicker';
 import { GlassWindows } from './GlassWindows';
-import { ChoiceRow, Row, Rows } from './rows';
+import { AUTOSTART_HINT, AutostartSwitch, ChoiceRow, Row, Rows } from './rows';
 import { WidgetSettings } from './WidgetsFrame';
 
 function Controls({ options }: { options: WidgetOptions }) {
   const battery = useWidgetsStore((s) => s.status?.hasBattery ?? false);
   return (
     <>
+      <GlassCard>
+        <Row title="Start with Windows" hint={AUTOSTART_HINT}>
+          <AutostartSwitch />
+        </Row>
+      </GlassCard>
       <GlassCard title="Colours">
         <Rows>
           <ChoiceRow

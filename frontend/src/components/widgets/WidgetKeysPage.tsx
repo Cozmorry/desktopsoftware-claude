@@ -21,7 +21,7 @@ export function WidgetKeysPage() {
               <SwitchRow options={options} name="replaceTaskbar" title="Windows taskbar" hint="Hidden while the widgets run. It comes back when they end, also after a crash." />
               <SwitchRow options={options} name="winKey" title="Windows key" hint="Opens the new Start and search." />
               <SwitchRow options={options} name="altTab" title="Alt + Tab" hint="Opens the new window switcher." />
-              <SwitchRow options={options} name="clipboardKey" title="Win + V" hint="Opens the new clipboard list." />
+              <SwitchRow options={options} name="clipboardKey" title="Win + V" hint={options.clipboardHistory ? 'Opens the new clipboard list.' : 'Opens the new clipboard list. Switch on “Remember what you copy” below first.'} />
             </Rows>
           </GlassCard>
           <GlassCard title="Privacy" subtitle="No account and no tracking. This is what it keeps or sends.">

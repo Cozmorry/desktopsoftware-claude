@@ -42,17 +42,19 @@ export function Language({ value }: { value: string }) {
 }
 
 /** A line of text that takes effect when it is left, or with Enter. */
-export function TextControl({ options, name, label, placeholder }: { options: WidgetOptions; name: Extract<KeysOf<string>, 'name' | 'font' | 'github'>; label: string; placeholder: string }) {
+export function TextControl({ options, name, label, placeholder, clean = (text) => text.trim() }: { options: WidgetOptions; name: Extract<KeysOf<string>, 'name' | 'font' | 'github'>; label: string; placeholder: string; clean?: (text: string) => string }) {
   const set = useWidgetsStore((s) => s.set);
   const saved = options[name];
   const [text, setText] = useState(saved);
   useEffect(() => setText(saved), [saved]);
   const keep = () => {
-    if (text.trim() !== saved) set(name, text.trim());
+    const next = clean(text);
+    setText(next);
+    if (next !== saved) set(name, next);
   };
   return (
     <input
-      className="field w-52" value={text} placeholder={placeholder} aria-label={label} maxLength={60} spellCheck={false}
+      className="field w-52" value={text} placeholder={placeholder} aria-label={label} maxLength={120} spellCheck={false}
       onChange={(event) => setText(event.target.value)} onBlur={keep}
       onKeyDown={(event) => {
         if (event.key === 'Enter') keep();
@@ -83,14 +85,14 @@ type ListName = 'calendars' | 'aiSources' | 'hiddenApps' | 'muted';
 
 /** Entries that can be removed and, with `add`, new ones typed in. */
 export function ListControl({ options, name, label, add }: {
-  options: WidgetOptions; name: ListName; label: string; add?: { placeholder: string; valid: (text: string) => boolean; wrong: string };
+  options: WidgetOptions; name: ListName; label: string; add?: { placeholder: string; valid: (text: string) => boolean; wrong: string; clean?: (text: string) => string };
 }) {
   const set = useWidgetsStore((s) => s.set);
   const [text, setText] = useState('');
   const [wrong, setWrong] = useState(false);
   const list = options[name];
   const keep = () => {
-    const entry = text.trim();
+    const entry = add?.clean?.(text) ?? text.trim();
     if (!entry) return;
     if (!add?.valid(entry)) {
       setWrong(true);

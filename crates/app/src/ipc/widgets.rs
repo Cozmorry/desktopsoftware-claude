@@ -181,6 +181,13 @@ pub async fn widgets_stop(app: AppHandle) -> Result<Status, String> {
     change(app, "widgets.stop", detail.to_owned(), Desktop::turn_off).await
 }
 
+/// Keeps a settings file that can't be read and starts with a new one.
+#[tauri::command]
+pub async fn widgets_repair(app: AppHandle) -> Result<Status, String> {
+    let detail = "Replaced a settings file that couldn't be read; the old one is kept";
+    change(app, "widgets.repair", detail.to_owned(), Desktop::repair).await
+}
+
 /// Changes settings. Running widgets show them at once.
 #[tauri::command]
 pub async fn widgets_configure(

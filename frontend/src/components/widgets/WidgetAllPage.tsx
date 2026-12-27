@@ -13,6 +13,7 @@ import { WidgetsFrame } from './WidgetsFrame';
 
 function SettingRow({ setting, options }: { setting: Setting; options: WidgetOptions }) {
   const { title, hint, wide } = setting;
+  if (setting.when?.(options) === false) return <Row title={title} hint={setting.otherwise ?? ''} />;
   if (!wide) {
     return (
       <Row title={title} {...(hint ? { hint } : {})}>

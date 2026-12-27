@@ -2,6 +2,7 @@ import { AlertTriangle, Info } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions } from '../../types/widgets';
+import { Button } from '../ui/Button';
 import { Skeleton } from '../ui/Display';
 import { GlassCard } from '../ui/GlassCard';
 import { DesktopPreview } from './DesktopPreview';
@@ -29,11 +30,23 @@ export function WidgetsFrame({ children }: { children: (options: WidgetOptions) 
   useWidgetRefresh();
   const status = useWidgetsStore((s) => s.status);
   const error = useWidgetsStore((s) => s.error);
+  const busy = useWidgetsStore((s) => s.busy);
+  const repair = useWidgetsStore((s) => s.repair);
   const options = useWidgetOptions();
   return (
     <div className="flex flex-col gap-4">
       {error && <Note tone="bad">{error}</Note>}
-      {status?.optionsError && <Note tone="bad">{status.optionsError}. Turn the widgets on once to repair it.</Note>}
+      {status?.optionsError && (
+        <Note tone="bad">
+          <p>The settings of the widgets can’t be read. Start with new ones to use them again. The old file is kept as config.broken.toml.</p>
+          <p className="mt-1 text-[11.5px] text-muted">{status.optionsError}</p>
+          <div className="mt-2.5">
+            <Button size="sm" variant="primary" loading={busy === 'repair'} disabled={busy !== null && busy !== 'repair'} onClick={() => void repair()}>
+              Start with new settings
+            </Button>
+          </div>
+        </Note>
+      )}
       {options ? children(options) : !error && !status?.optionsError && (
         <GlassCard>
           <Skeleton className="aspect-video w-full" />
@@ -59,7 +72,7 @@ export function WidgetSettings({ preview, children }: { preview: 'desktop' | 'ba
     <WidgetsFrame>
       {(options) => (
         <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-12">
-          <GlassCard title="Preview" subtitle={running ? 'Your desktop changes right away, too.' : 'On your wallpaper. Used when you turn the widgets on.'} className={bar ? 'xl:col-span-12' : 'xl:col-span-6'}>
+          <GlassCard title="Preview" subtitle={running ? 'Your desktop changes right away, too.' : 'On your wallpaper. Used when you turn the widgets on.'} className={bar ? 'xl:col-span-12' : 'xl:sticky xl:top-0 xl:col-span-6'}>
             {preview === 'home' ? <HomePreview options={options} /> : <DesktopPreview options={options} panels={!bar} />}
           </GlassCard>
           <div className={bar ? 'grid grid-cols-1 items-start gap-4 lg:grid-cols-2 xl:col-span-12' : 'flex flex-col gap-4 xl:col-span-6'}>{children(options)}</div>

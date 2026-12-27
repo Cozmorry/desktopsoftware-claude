@@ -13,6 +13,8 @@ export interface WidgetOptions {
   glassExcept: string[];
   /** New windows with glass come up with a spring. */
   glassMotion: boolean;
+  /** What matters more where a window has glass behind it. */
+  glassText: 'balanced' | 'clear' | 'glass';
   motion: 'springy' | 'calm';
   size: 'small' | 'normal' | 'large' | 'larger';
   edge: 'bottom' | 'top';
@@ -111,6 +113,8 @@ export interface WidgetStatus {
   running: boolean;
   /** Running beside the Windows taskbar. */
   trial: boolean;
+  /** The transparency effects of Windows; without them nothing has glass. */
+  transparency: boolean;
   taskbarHidden: boolean;
   startWithWindows: boolean;
   options: WidgetOptions | null;

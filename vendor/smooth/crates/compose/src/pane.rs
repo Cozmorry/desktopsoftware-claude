@@ -12,8 +12,14 @@ use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::*;
 use windows_numerics::Vector2;
 
-/// In stops of light.
-const GLOW: f32 = 0.9;
+/// How the glass fits the window in front of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tone {
+    /// The window itself is dark, whatever the colours of this program are.
+    pub dark: bool,
+    /// In stops of light, only behind a dark window. More is more glass, but takes contrast from grey text.
+    pub glow: f32,
+}
 
 pub struct Pane {
     _target: DesktopWindowTarget,
@@ -22,24 +28,24 @@ pub struct Pane {
 
 impl Pane {
     /// It follows the size of the window by itself.
-    pub fn new(gfx: &Gfx, win: HWND, dark: bool) -> Result<Pane> {
+    pub fn new(gfx: &Gfx, win: HWND, tone: Tone) -> Result<Pane> {
         let c = &gfx.compositor;
         let target = unsafe { c.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(win, false)? };
         let sheet = c.CreateSpriteVisual()?;
         sheet.SetRelativeSizeAdjustment(Vector2 { X: 1.0, Y: 1.0 })?;
         target.SetRoot(&sheet)?;
         let p = Pane { _target: target, sheet };
-        p.style(gfx, dark)?;
+        p.style(gfx, tone)?;
         Ok(p)
     }
-    pub fn style(&self, gfx: &Gfx, dark: bool) -> Result<()> {
+    pub fn style(&self, gfx: &Gfx, tone: Tone) -> Result<()> {
         let c = &gfx.compositor;
         let src = || CompositionEffectSourceParameter::Create(h!("behind"))?.cast::<IGraphicsEffectSource>();
         // The window in front lets only a little through, so that its text stays bright. What is behind it makes up for
-        // that with more colour and, behind a dark window, more light.
+        // that with more colour: unlike more light, that takes little from the text.
         let colour = |amount| Ok::<_, Error>(Effect::saturation(src()?, amount));
-        let brush = if dark {
-            let glow = Effect::exposure(colour(1.7)?.cast()?, GLOW);
+        let brush = if tone.dark {
+            let glow = Effect::exposure(colour(2.0)?.cast()?, tone.glow);
             c.CreateEffectFactory(&glow).or_else(|_| c.CreateEffectFactory(&colour(1.8)?))?.CreateBrush()?
         } else {
             c.CreateEffectFactory(&colour(1.5)?)?.CreateBrush()?
@@ -72,7 +78,9 @@ mod tests {
         let c = Compositor::new().unwrap();
         let src = || CompositionEffectSourceParameter::Create(h!("behind")).unwrap().cast::<IGraphicsEffectSource>().unwrap();
         c.CreateEffectFactory(&Effect::saturation(src(), 1.5)).unwrap();
-        let glow = Effect::exposure(Effect::saturation(src(), 1.7).cast().unwrap(), GLOW);
-        c.CreateEffectFactory(&glow).unwrap().CreateBrush().unwrap();
+        for stops in [-0.4, 0.2, 0.9] {
+            let glow = Effect::exposure(Effect::saturation(src(), 2.0).cast().unwrap(), stops);
+            c.CreateEffectFactory(&glow).unwrap().CreateBrush().unwrap();
+        }
     }
 }

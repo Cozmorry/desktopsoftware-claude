@@ -5,9 +5,10 @@ import type { WidgetOptions } from '../../types/widgets';
 import { AccentPicker } from './AccentPicker';
 import { GlassWindows } from './GlassWindows';
 import { Islands } from './WidgetBarPage';
-import { PANELS } from './catalog';
+import { cleanCalendar, cleanGithub, cleanPath, PANELS } from './catalog';
 import { Choice, Language, ListControl, SliderControl, TextControl, Toggle, TownControl } from './controls';
 import type { ChoiceName } from './controls';
+import { AUTOSTART_HINT, AutostartSwitch } from './rows';
 import type { KeysOf } from './rows';
 
 /** One setting. `wide` controls stand below their text. */
@@ -17,8 +18,10 @@ export interface Setting {
   /** Other words people may look for. */
   words?: string;
   wide?: boolean;
-  /** Left out while it has no effect. */
+  /** Left out while it has no effect, or with `otherwise` shown without its control. */
   when?: (options: WidgetOptions) => boolean;
+  /** What it takes for this to have an effect. */
+  otherwise?: string;
   control: (options: WidgetOptions) => ReactNode;
 }
 
@@ -37,7 +40,7 @@ export interface SettingPage {
   groups: SettingGroup[];
 }
 
-type More = Pick<Setting, 'hint' | 'words' | 'when'>;
+type More = Pick<Setting, 'hint' | 'words' | 'when' | 'otherwise'>;
 
 const toggle = (name: KeysOf<boolean>, title: string, more: More = {}): Setting => ({
   title, ...more, control: (options) => <Toggle options={options} name={name} label={title} />,
@@ -68,6 +71,7 @@ export const SETTING_PAGES: SettingPage[] = [
       {
         title: 'Windows',
         settings: [
+          { title: 'Start with Windows', hint: AUTOSTART_HINT, words: 'autostart sign in boot restart', control: () => <AutostartSwitch /> },
           toggle('replaceTaskbar', 'Replace the taskbar', { hint: 'The Windows taskbar hides while the widgets run, and comes back when they end.' }),
           toggle('stepAside', 'Step aside for games', { hint: 'Hides the bar in full-screen games.', words: 'fullscreen gaming' }),
         ],
@@ -114,9 +118,9 @@ export const SETTING_PAGES: SettingPage[] = [
           choose('startAt', 'Start opens', [['apps', 'Apps'], ['pill', 'Pill'], ['left', 'Left'], ['middle', 'Middle'], ['right', 'Right']], { words: 'start menu position' }),
           toggle('floatingPanels', 'Floating panels', { hint: 'Panels open above the bar, so nothing on it moves.' }),
           choose('hide', 'Hide by itself', [['never', 'Never'], ['covered', 'When covered'], ['always', 'Always']], { hint: 'Touch the edge of the screen to bring it back.', words: 'autohide' }),
-          toggle('reserveSpace', 'Keep space for the bar', { hint: 'Maximised windows end where it begins.', when: (options) => options.hide === 'never' }),
+          toggle('reserveSpace', 'Keep space for the bar', { hint: 'Maximised windows end where it begins.', when: (options) => options.hide === 'never', otherwise: 'Only for a bar that never hides.' }),
           toggle('allScreens', 'On every screen', { words: 'monitor display second' }),
-          choose('appsOn', 'Open apps', [['everywhere', 'All'], ['main-and-own', 'All on main'], ['own', 'Only its own']], { hint: 'On the bar of each screen.', when: (options) => options.allScreens }),
+          choose('appsOn', 'Open apps', [['everywhere', 'All'], ['main-and-own', 'All on main'], ['own', 'Only its own']], { hint: 'On the bar of each screen.', when: (options) => options.allScreens, otherwise: 'Only with the bar on every screen.' }),
         ],
       },
       { title: 'On the bar', settings: [], words: 'islands order disks memory processor network github screen time wallpaper tray show desktop', block: (options) => <Islands order={options.islands} /> },
@@ -201,7 +205,7 @@ export const SETTING_PAGES: SettingPage[] = [
           toggle('aiT3', 'T3 Code', { hint: 'It knows the limits of all accounts you use in it.' }),
           {
             title: 'Something else', hint: 'A JSON file or an https:// address with limits.', wide: true,
-            control: (options) => <ListControl options={options} name="aiSources" label="Other sources" add={{ placeholder: 'C:\\…\\limits.json', valid: (text) => https(text) || text.endsWith('.json'), wrong: 'It has to be a .json file or start with https://' }} />,
+            control: (options) => <ListControl options={options} name="aiSources" label="Other sources" add={{ placeholder: 'C:\\…\\limits.json', valid: (text) => https(text) || text.endsWith('.json'), wrong: 'It has to be a .json file or start with https://', clean: cleanPath }} />,
           },
         ],
       },
@@ -231,9 +235,9 @@ export const SETTING_PAGES: SettingPage[] = [
         settings: [
           {
             title: 'Calendars', hint: 'The private .ics address from Google, Outlook or Apple.', words: 'events agenda', wide: true,
-            control: (options) => <ListControl options={options} name="calendars" label="Calendars" add={{ placeholder: 'https://…', valid: https, wrong: 'The address has to start with https://' }} />,
+            control: (options) => <ListControl options={options} name="calendars" label="Calendars" add={{ placeholder: 'https://…', valid: https, wrong: 'The address has to start with https:// or webcal://', clean: cleanCalendar }} />,
           },
-          { title: 'GitHub', hint: 'Shows the public contributions of this user.', control: (options) => <TextControl options={options} name="github" label="GitHub user" placeholder="User name" /> },
+          { title: 'GitHub', hint: 'Shows the public contributions of this user.', control: (options) => <TextControl options={options} name="github" label="GitHub user" placeholder="User name" clean={cleanGithub} /> },
         ],
       },
     ],
@@ -266,7 +270,7 @@ export function visibleGroups(options: WidgetOptions, pageId: string, query: str
       page.groups.map((group) => ({
         ...group,
         title: words.length > 0 && !group.block ? `${page.label}: ${group.title}` : group.title,
-        settings: group.settings.filter((setting) => (setting.when?.(options) ?? true) && has(words, page.label, group.title, setting.title, setting.hint, setting.words)),
+        settings: group.settings.filter((setting) => ((setting.when?.(options) ?? true) || setting.otherwise !== undefined) && has(words, page.label, group.title, setting.title, setting.hint, setting.words)),
         block: group.block && has(words, page.label, group.title, group.words) ? group.block : undefined,
       })),
     )

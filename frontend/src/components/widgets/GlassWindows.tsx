@@ -7,7 +7,7 @@ import { IconButton } from '../ui/Button';
 import { GlassCard } from '../ui/GlassCard';
 import { Switch } from '../ui/Switch';
 import { GLASS_APPS, mergePrograms } from './catalog';
-import { Row, Rows, SwitchRow } from './rows';
+import { ChoiceRow, Row, Rows, SwitchRow } from './rows';
 
 /** A switch for each program that counts as "every other app". New ones have glass until they are switched off here. */
 function Programs({ without }: { without: string[] }) {
@@ -53,8 +53,9 @@ function Programs({ without }: { without: string[] }) {
 }
 
 /** What the glass behind other windows does, or why there can be none now. */
-function glassNote(options: WidgetOptions, windows10: boolean, running: boolean): string {
+function glassNote(options: WidgetOptions, windows10: boolean, running: boolean, transparency: boolean): string {
   if (windows10) return 'Needs Windows 11.';
+  if (!transparency) return 'Transparency effects are off in Windows, so nothing can have glass. Switch them on under Visual effects, or in Windows Settings > Personalization > Colors.';
   if (options.glass === 'solid') return 'Choose Live or Wallpaper above to use it.';
   const what = 'The blurred glass of the widgets as the background of other windows. Nothing in those programs is changed. Games, full-screen windows and programs running as administrator are left alone.';
   return running ? what : `${what} It shows while the widgets are on.`;
@@ -64,19 +65,33 @@ export function GlassWindows({ options }: { options: WidgetOptions }) {
   const set = useWidgetsStore((s) => s.set);
   const running = useWidgetsStore((s) => s.status?.running ?? false);
   const windows10 = useWidgetsStore((s) => s.status?.support === 'windows10');
-  const possible = !windows10 && options.glass !== 'solid';
+  const transparency = useWidgetsStore((s) => s.status?.transparency ?? true);
+  const possible = !windows10 && transparency && options.glass !== 'solid';
   const chosen = options.glassApps;
   const toggle = (id: string) => set('glassApps', chosen.includes(id) ? chosen.filter((app) => app !== id) : [...chosen, id]);
   return (
-    <GlassCard title="Windows with glass" subtitle={glassNote(options, windows10, running)}>
+    <GlassCard title="Windows with glass" subtitle={glassNote(options, windows10, running, transparency)}>
       <Rows>
+        {possible && (
+          <ChoiceRow
+            options={options} name="glassText" title="Text on the glass"
+            hint={
+              {
+                clear: 'Text comes first; only a hint of the glass is left.',
+                balanced: 'The window you use is a little clearer than the ones behind it.',
+                glass: 'As much glass as possible. Grey text gets harder to read.',
+              }[options.glassText]
+            }
+            choices={[{ value: 'clear', label: 'Easy to read' }, { value: 'balanced', label: 'Balanced' }, { value: 'glass', label: 'More glass' }]}
+          />
+        )}
         {GLASS_APPS.map(({ id, label, hint, icon }) => (
           <Row key={id} icon={icon} title={label} {...(hint ? { hint } : {})}>
             <Switch label={`Glass for ${label}`} checked={possible && chosen.includes(id)} disabled={!possible} onChange={() => toggle(id)} />
           </Row>
         ))}
         {possible && chosen.includes('others') && <Programs without={options.glassExcept} />}
-        {possible && chosen.length > 0 && <SwitchRow options={options} name="glassMotion" title="Springy opening" hint="New windows fade in and spring up like the panels of the bar." />}
+        {possible && <SwitchRow options={options} name="glassMotion" title="Springy opening" hint="New windows fade in and spring up like the panels of the bar." />}
       </Rows>
     </GlassCard>
   );

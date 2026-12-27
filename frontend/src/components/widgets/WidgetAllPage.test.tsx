@@ -33,14 +33,22 @@ describe('All settings', () => {
     expect(missing).toEqual([]);
   });
 
-  it('finds settings of all pages, and only those that have an effect', () => {
+  it('finds settings of all pages, also those that have no effect now', () => {
     const titles = (query: string, options: Partial<WidgetOptions> = {}) => visibleGroups({ ...WIDGET_DEFAULTS, ...options }, 'general', query).flatMap((group) => group.settings.map((setting) => setting.title));
     expect(titles('celsius')).toEqual([]);
     expect(titles('temperature')).toEqual(['Units']);
     expect(titles('keep space')).toEqual(['Keep space for the bar']);
-    expect(titles('keep space', { hide: 'always' })).toEqual([]);
+    expect(titles('keep space', { hide: 'always' })).toEqual(['Keep space for the bar']);
+    expect(titles('muted')).toEqual([]);
     expect(visibleGroups(WIDGET_DEFAULTS, 'general', 'discord')).toHaveLength(1);
     for (const { id } of SETTING_PAGES) expect(visibleGroups(WIDGET_DEFAULTS, id, '').length).toBeGreaterThan(0);
+  });
+
+  it('says what a setting without effect needs, in place of its control', () => {
+    useUiStore.setState({ pendingSearch: 'Keep space' });
+    open({ hide: 'always' });
+    expect(screen.getByText('Only for a bar that never hides.')).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Keep space for the bar' })).toBeNull();
   });
 
   it('shows what the search of the app was for, and changes it right there', () => {

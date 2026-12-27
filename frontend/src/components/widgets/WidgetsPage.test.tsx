@@ -12,7 +12,7 @@ const call = vi.mocked(invoke);
 
 const base: WidgetStatus = {
   support: 'full', windowsBuild: 26100, hasBattery: false, available: true, smoothVersion: '0.6.0',
-  running: false, trial: false, taskbarHidden: false, startWithWindows: false, optionsError: null,
+  running: false, trial: false, transparency: true, taskbarHidden: false, startWithWindows: false, optionsError: null,
   options: { ...WIDGET_DEFAULTS, theme: 'dark', islands: ['cpu', 'status', 'pill', 'apps'] },
 };
 
@@ -56,6 +56,15 @@ describe('WidgetsPage', () => {
     open();
     press('Try beside the taskbar');
     await waitFor(() => expect(started()).toEqual([['widgets_start', { trial: true }]]));
+  });
+
+  it('says so at the top when the taskbar was left hidden', async () => {
+    open({ taskbarHidden: true });
+    press('Bring it back now');
+    await waitFor(() => expect(call).toHaveBeenCalledWith('widgets_stop'));
+    cleanup();
+    open({ taskbarHidden: true, running: true });
+    expect(screen.queryByText('Bring it back now')).toBeNull();
   });
 
   it('can always bring back a hidden taskbar', async () => {

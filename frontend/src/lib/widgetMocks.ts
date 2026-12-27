@@ -15,6 +15,7 @@ const status: WidgetStatus = {
   smoothVersion: '0.6.0',
   running: false,
   trial: false,
+  transparency: query.get('transparency') !== '0',
   taskbarHidden: false,
   startWithWindows: false,
   options: { ...WIDGET_DEFAULTS },
@@ -55,6 +56,9 @@ export async function mockWidgets(command: string, args?: Record<string, unknown
       break;
     case 'widgets_configure':
       status.options = { ...status.options, ...(args?.patch as Partial<WidgetOptions>) } as WidgetOptions;
+      break;
+    case 'widgets_repair':
+      Object.assign(status, { options: { ...WIDGET_DEFAULTS }, optionsError: null });
       break;
     case 'widgets_autostart':
       status.startWithWindows = args?.enabled === true;

@@ -8,7 +8,6 @@ import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { StatusDot } from '../ui/Display';
 import { GlassCard } from '../ui/GlassCard';
-import { Switch } from '../ui/Switch';
 import { supportWarning } from './catalog';
 import { DesktopPreview } from './DesktopPreview';
 import { useRendering } from './rendering';
@@ -77,6 +76,18 @@ function Hero({ status, options }: { status: WidgetStatus; options: WidgetOption
           <Note tone={status.support === 'none' ? 'bad' : 'warn'}>{warning}</Note>
         </div>
       )}
+      {status.taskbarHidden && !status.running && (
+        <div className="mb-4">
+          <Note tone="warn">
+            <span className="flex flex-wrap items-center gap-3">
+              The Windows taskbar is still hidden.
+              <Button size="sm" variant="secondary" icon={Undo2} onClick={() => void stop()} disabled={busy !== null}>
+                Bring it back now
+              </Button>
+            </span>
+          </Note>
+        </div>
+      )}
       <DesktopPreview options={options} />
       <ConfirmDialog
         open={asking}
@@ -101,16 +112,13 @@ function Hero({ status, options }: { status: WidgetStatus; options: WidgetOption
 }
 
 function Controls({ status }: { status: WidgetStatus }) {
-  const { busy, stop, setAutostart } = useWidgetsStore();
+  const { busy, stop } = useWidgetsStore();
   const Device = status.hasBattery ? Laptop : Monitor;
   const windows = (status.windowsBuild ?? 0) >= 22000 ? 'Windows 11' : 'Windows 10';
   return (
     <GlassCard>
       <div className="grid grid-cols-1 gap-x-10 lg:grid-cols-2">
         <Rows>
-          <Row title="Start with Windows" hint="If the widgets are on when you shut down or restart, they come back after you sign in.">
-            <Switch label="Start with Windows" checked={status.startWithWindows} disabled={!status.available || busy !== null} onChange={() => void setAutostart(!status.startWithWindows)} />
-          </Row>
           <Row title="Taskbar missing?" hint="Ends the widgets and brings the Windows taskbar back. It normally returns by itself.">
             <Button size="sm" variant="secondary" icon={Undo2} onClick={() => void stop()} disabled={busy !== null || !(status.running || status.taskbarHidden)}>
               Bring it back
@@ -142,8 +150,8 @@ function Overview({ status, options }: { status: WidgetStatus; options: WidgetOp
   return (
     <>
       <Hero status={status} options={options} />
-      <Controls status={status} />
       {rendering && <WidgetGallery rendering={rendering} options={options} />}
+      <Controls status={status} />
     </>
   );
 }

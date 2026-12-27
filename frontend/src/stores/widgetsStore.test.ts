@@ -50,6 +50,26 @@ describe('widgetsStore', () => {
     expect(store()).toMatchObject({ pending: {}, error: 'the widgets don’t answer' });
   });
 
+  it('keeps what was chosen after a change that fails', async () => {
+    let fail: (reason: Error) => void = () => {};
+    call.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    store().set('theme', 'dark');
+    await vi.advanceTimersByTimeAsync(250);
+    store().set('iconSize', 20);
+    fail(new Error('no answer'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store().pending).toEqual({ iconSize: 20 });
+  });
+
+  it('forgets that the state could not be read once it can', async () => {
+    call.mockRejectedValueOnce(new Error('busy'));
+    await store().refresh();
+    expect(store().error).toBe('busy');
+    call.mockResolvedValue(status());
+    await store().refresh();
+    expect(store().error).toBeNull();
+  });
+
   it('sends pending choices before it turns the widgets on', async () => {
     call.mockResolvedValue(status({ running: true }));
     store().set('theme', 'light');

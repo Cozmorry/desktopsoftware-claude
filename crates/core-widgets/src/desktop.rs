@@ -27,6 +27,10 @@ const SIGN_IN: &str = "--signin";
 /// In the data folder while the user has the widgets turned off. The program
 /// removes it when it starts in place of the taskbar.
 const OFF_NOTE: &str = "turned-off.txt";
+/// There once the startup entry was set up. If the entry is gone after that,
+/// somebody has removed it, and it is not made again unasked. `--forget`
+/// removes it as well.
+const SET_UP_NOTE: &str = "starts-with-windows.txt";
 /// The accent of Windows as it is installed.
 const DEFAULT_ACCENT: &str = "#0078d4";
 
@@ -59,6 +63,8 @@ pub struct Status {
     pub running: bool,
     /// Running beside the taskbar.
     pub trial: bool,
+    /// The transparency effects of Windows are on; without them nothing has glass.
+    pub transparency: bool,
     /// The Windows taskbar is hidden.
     pub taskbar_hidden: bool,
     pub start_with_windows: bool,
@@ -123,6 +129,7 @@ impl Desktop {
             smooth_version: crate::SMOOTH_VERSION,
             running: running.is_some(),
             trial: running.is_some_and(|(_, mode)| mode == Mode::Trial),
+            transparency: core_system::os::transparency(),
             taskbar_hidden: self.taskbar_hidden(),
             start_with_windows: StartupManager::new().user_entry_enabled(STARTUP_NAME)
                 == Some(true),
@@ -180,7 +187,12 @@ impl Desktop {
             self.stop()?;
         }
         // The app has asked and shown everything the first-run window would.
-        options::skip_welcome(&self.settings_file())?;
+        let settings = self.settings_file();
+        if options::skip_welcome(&settings).is_err() {
+            // It makes no sense to anyone. It is kept, and there is a new one.
+            options::set_aside(&settings)?;
+            options::skip_welcome(&settings)?;
+        }
         let switches: &[&str] = match mode {
             Mode::Trial => &["--try"],
             Mode::Full => &[],
@@ -227,15 +239,35 @@ impl Desktop {
 
     /// Has Windows start them at sign-in, unless the user said no to that.
     fn come_back(&self) -> Result<(), WidgetError> {
+        let removed = self.data.join(SET_UP_NOTE).exists();
         match StartupManager::new().user_entry_enabled(STARTUP_NAME) {
             Some(false) => Ok(()),
+            None if removed => Ok(()),
             _ => self.set_start_with_windows(true),
         }
+    }
+
+    /// Entries from before 1.5.2 start the widgets whether they were on or not.
+    fn update_entry(&self) -> Result<(), WidgetError> {
+        let startup = StartupManager::new();
+        let old = format!("\"{}\"", self.program.display());
+        match startup.user_entry_command(STARTUP_NAME) {
+            Some(command) if command.trim().eq_ignore_ascii_case(&old) => startup
+                .set_user_entry_command(STARTUP_NAME, &self.at_sign_in())
+                .map_err(|error| desktop_error(error.to_string())),
+            _ => Ok(()),
+        }
+    }
+
+    /// What Windows runs at sign-in.
+    fn at_sign_in(&self) -> String {
+        format!("\"{}\" {SIGN_IN}", self.program.display())
     }
 
     /// At every start of the app: widgets that were turned on before they
     /// could come back by themselves do so from now on. True when that is new.
     pub fn keep_on(&self) -> Result<bool, WidgetError> {
+        self.update_entry()?;
         let on = self
             .running()
             .is_some_and(|(pid, mode)| mode == Mode::Full && self.is_current(pid));
@@ -246,7 +278,10 @@ impl Desktop {
         {
             return Ok(false);
         }
-        self.come_back().map(|()| true)
+        self.come_back()?;
+        Ok(StartupManager::new()
+            .user_entry_enabled(STARTUP_NAME)
+            .is_some())
     }
 
     fn wait_for_start(&self, started: &UserProcess) -> Result<(), WidgetError> {
@@ -308,6 +343,19 @@ impl Desktop {
         self.run(&[]).map(drop)
     }
 
+    /// Sets a settings file that can't be read aside and starts with a new one.
+    pub fn repair(&self) -> Result<(), WidgetError> {
+        let file = self.settings_file();
+        if options::read(&file).is_ok() {
+            return Ok(());
+        }
+        let mode = self.running().map(|(_, mode)| mode);
+        self.stop()?;
+        options::set_aside(&file)?;
+        options::skip_welcome(&file)?;
+        mode.map_or(Ok(()), |mode| self.start(mode))
+    }
+
     /// Changes settings. Running widgets take them over at once.
     pub fn configure(&self, patch: &Map<String, Json>) -> Result<(), WidgetError> {
         let file = self.settings_file();
@@ -346,12 +394,14 @@ impl Desktop {
         let startup = StartupManager::new();
         let result = if on {
             self.check()?;
-            startup
-                .add(
-                    STARTUP_NAME,
-                    &format!("\"{}\" {SIGN_IN}", self.program.display()),
-                )
-                .map(drop)
+            // They come back if they were on. Without the note they would come
+            // up at the next sign-in although nobody has turned them on yet.
+            if !self.running().is_some_and(|(_, mode)| mode == Mode::Full) {
+                self.note_off(true)?;
+            }
+            let _ = std::fs::create_dir_all(&self.data)
+                .and_then(|()| std::fs::write(self.data.join(SET_UP_NOTE), ""));
+            startup.add(STARTUP_NAME, &self.at_sign_in()).map(drop)
         } else if startup.user_entry_enabled(STARTUP_NAME).is_some() {
             startup.set_enabled(&format!("hkcu-run:{STARTUP_NAME}"), false)
         } else {
@@ -594,6 +644,21 @@ mod tests {
         assert!(!desktop.bring_up_to_date().unwrap());
         assert!(!desktop.keep_on().unwrap(), "nothing runs");
         assert!(desktop.turn_on(Mode::Full).is_err());
+    }
+
+    #[test]
+    fn a_settings_file_that_makes_no_sense_is_kept_and_replaced() {
+        let desktop = empty("repair");
+        std::fs::create_dir_all(&desktop.data).unwrap();
+        std::fs::write(desktop.settings_file(), "[bar\norder").unwrap();
+        assert!(desktop.status().options_error.is_some());
+        desktop.repair().unwrap();
+        let status = desktop.status();
+        assert!(status.options_error.is_none() && status.options.is_some());
+        let kept = std::fs::read(desktop.data.join("config.broken.toml")).unwrap();
+        assert_eq!(kept, b"[bar\norder");
+        desktop.repair().unwrap();
+        std::fs::remove_dir_all(&desktop.data).unwrap();
     }
 
     #[test]

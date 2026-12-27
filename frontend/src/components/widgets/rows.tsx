@@ -35,7 +35,19 @@ export function SwitchRow({ options, name, title, hint, icon }: { options: Widge
   );
 }
 
-export function ChoiceRow<K extends 'theme' | 'glass' | 'motion' | 'size' | 'edge' | 'barGlass' | 'startAt' | 'hide'>({
+/** The same switch wherever it is shown: it belongs to Windows, not to the settings file of the widgets. */
+export function AutostartSwitch() {
+  const status = useWidgetsStore((s) => s.status);
+  const busy = useWidgetsStore((s) => s.busy);
+  const setAutostart = useWidgetsStore((s) => s.setAutostart);
+  if (!status) return null;
+  return (
+    <Switch label="Start with Windows" checked={status.startWithWindows} disabled={!status.available || busy !== null} onChange={() => void setAutostart(!status.startWithWindows)} />
+  );
+}
+export const AUTOSTART_HINT = 'If the widgets are on when you shut down or restart, they come back after you sign in.';
+
+export function ChoiceRow<K extends 'theme' | 'glass' | 'glassText' | 'motion' | 'size' | 'edge' | 'barGlass' | 'startAt' | 'hide'>({
   options, name, title, hint, choices,
 }: {
   options: WidgetOptions;

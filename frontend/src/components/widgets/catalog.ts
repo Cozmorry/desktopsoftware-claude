@@ -71,7 +71,7 @@ export type PanelKey = 'music' | 'timer' | 'stash' | 'todo' | 'notifications' | 
 /** Parts of the home panel, which opens from the pill. */
 export const PANELS: { key: PanelKey; label: string; hint: string; icon: LucideIcon }[] = [
   { key: 'music', label: 'Music', hint: 'What is playing, with controls', icon: Music },
-  { key: 'timer', label: 'Timer and focus', hint: 'Quick timers and a 25-minute focus session', icon: Timer },
+  { key: 'timer', label: 'Timer and focus', hint: 'Quick timers and focus sessions', icon: Timer },
   { key: 'stash', label: 'Stash', hint: 'Things you copied or dropped on the pill', icon: Inbox },
   { key: 'todo', label: 'To-do', hint: 'A short list of your own', icon: ListTodo },
   { key: 'notifications', label: 'Notifications', hint: 'What your apps told you', icon: Bell },
@@ -113,7 +113,8 @@ export function moveIsland(order: string[], index: number, step: -1 | 1): string
   const next = [...order];
   const [item] = next.splice(index, 1);
   if (item !== undefined) next.splice(target, 0, item);
-  return next;
+  // Nothing goes past the button in the corner; only the button itself leaves it.
+  return order.at(-1) === 'show-desktop' && index !== order.length - 1 && next.at(-1) !== 'show-desktop' ? order : next;
 }
 
 /** What to say about this version of Windows, or null when all is well. */
@@ -131,6 +132,15 @@ export function supportWarning(status: Pick<WidgetStatus, 'support'>): string | 
 }
 
 /** Open programs and those switched off before, by name. */
+/** An address of a calendar as the widgets need it: Apple gives out webcal:// ones. */
+export const cleanCalendar = (text: string) => text.trim().replace(/^webcal:\/\//i, 'https://');
+
+/** A path as Explorer copies it, without its quotes. */
+export const cleanPath = (text: string) => text.trim().replace(/^"(.*)"$/, '$1');
+
+/** The name of a GitHub user, also from the address of the profile. */
+export const cleanGithub = (text: string) => text.trim().replace(/\/+$/, '').split(/[/@]/).at(-1) ?? '';
+
 export function mergePrograms(open: WidgetProgram[], without: string[]): WidgetProgram[] {
   const known = new Set(open.map(({ file }) => file));
   const closed = without.filter((file) => !known.has(file)).map((file) => ({ file, name: file.replace(/\.exe$/, '') }));

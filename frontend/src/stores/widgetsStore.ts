@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { invoke } from '../lib/bridge';
 import type { WidgetOptions, WidgetStatus } from '../types/widgets';
 
-export type WidgetTask = 'try' | 'start' | 'stop' | 'autostart';
+export type WidgetTask = 'try' | 'start' | 'stop' | 'autostart' | 'repair';
 
 /** Changes made in quick succession (a slider, a few switches) go together. */
 const GATHER_MS = 200;
@@ -21,6 +21,8 @@ interface WidgetsState {
   stop: () => Promise<void>;
   setAutostart: (enabled: boolean) => Promise<void>;
   openSettings: () => Promise<void>;
+  /** Keeps a settings file that can't be read and starts with a new one. */
+  repair: () => Promise<void>;
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -29,6 +31,8 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 export const useWidgetsStore = create<WidgetsState>((set, get) => {
   let timer: number | undefined;
   let sending: Promise<void> | null = null;
+  /** The message on screen is about reading the state, so a good answer clears it. */
+  let unread = false;
 
   const send = async () => {
     const patch = get().pending;
@@ -39,8 +43,10 @@ export const useWidgetsStore = create<WidgetsState>((set, get) => {
       const left = Object.entries(get().pending).filter(([key, value]) => patch[key as keyof WidgetOptions] !== value);
       set({ status, pending: Object.fromEntries(left) });
     } catch (error) {
-      // Back to what is really in effect.
-      set({ pending: {}, error: messageOf(error) });
+      // Back to what is really in effect, but not for what was chosen since.
+      const left = Object.entries(get().pending).filter(([key, value]) => patch[key as keyof WidgetOptions] !== value);
+      unread = false;
+      set({ pending: Object.fromEntries(left), error: messageOf(error) });
     }
   };
   /** Sends what is pending, after what is being sent. */
@@ -78,8 +84,10 @@ export const useWidgetsStore = create<WidgetsState>((set, get) => {
       try {
         const status = await invoke<WidgetStatus>('widgets_status');
         // An answer from before a change that has started since is out of date.
-        if (!get().busy && !sending) set({ status });
+        if (!get().busy && !sending) set(unread ? { status, error: null } : { status });
+        unread = false;
       } catch (error) {
+        unread = true;
         set({ error: messageOf(error) });
       }
     },
@@ -91,6 +99,7 @@ export const useWidgetsStore = create<WidgetsState>((set, get) => {
     start: (trial) => run(trial ? 'try' : 'start', () => invoke<WidgetStatus>('widgets_start', { trial })),
     stop: () => run('stop', () => invoke<WidgetStatus>('widgets_stop')),
     setAutostart: (enabled) => run('autostart', () => invoke<WidgetStatus>('widgets_autostart', { enabled })),
+    repair: () => run('repair', () => invoke<WidgetStatus>('widgets_repair')),
     openSettings: async () => {
       try {
         await invoke('widgets_open_settings');

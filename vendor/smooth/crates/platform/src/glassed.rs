@@ -4,7 +4,7 @@
 //! whoever comes later knows which ones to put back: this program, its guard, or its next start.
 use crate::util::{hwnd, id};
 use crate::wins;
-use smooth_core::config::GlassApp;
+use smooth_core::config::{GlassApp, GlassText};
 use std::collections::BTreeSet;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -121,13 +121,66 @@ impl Which {
 }
 
 /// How much of a window stays, 0–255, for the strength of the glass tint, 0.3–0.95. Its text fades by the rest, so
-/// that is little; the glass behind it shines brighter instead.
-pub fn cover(tint: f32) -> u8 {
-    ((0.80 + 0.18 * tint.clamp(0.3, 0.95)) * 255.0).round() as u8
+/// that is little, and less still for the window in use, which is the one that is read.
+pub fn cover(tint: f32, text: GlassText, in_use: bool) -> u8 {
+    let tint = tint.clamp(0.3, 0.95);
+    let (stays, front) = match text {
+        GlassText::Glass => (0.80 + 0.18 * tint, 0.0),
+        GlassText::Balanced => (0.86 + 0.12 * tint, 0.02),
+        GlassText::Clear => (0.92 + 0.06 * tint, 0.02),
+    };
+    ((stays + if in_use { front } else { 0.0 }).min(0.985) * 255.0).round() as u8
+}
+
+/// Whether a window is dark, from what can be seen of it now. `None` if something else is in front of it. Takes a
+/// moment, so not for the thread of the interface.
+pub fn is_dark(h: isize) -> Option<bool> {
+    const N: i32 = 16;
+    let p = place(h)?;
+    // Its middle, without the title bar and the edges.
+    let (x, y, w, t) = (p.x + p.w / 6, p.y + p.h / 5, p.w * 2 / 3, p.h * 2 / 3);
+    unsafe {
+        let mine = |fx: i32, fy: i32| id(GetAncestor(WindowFromPoint(POINT { x: x + w * fx / 4, y: y + t * fy / 4 }), GA_ROOT)) == h;
+        if w < N || t < N || ![(1, 1), (3, 1), (2, 2), (1, 3), (3, 3)].into_iter().all(|(a, b)| mine(a, b)) {
+            return None;
+        }
+        let screen = GetDC(None);
+        let dc = CreateCompatibleDC(Some(screen));
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: N, biHeight: -N, biPlanes: 1, biBitCount: 32, ..Default::default() },
+            ..Default::default()
+        };
+        let mut bits = std::ptr::null_mut();
+        let picture = CreateDIBSection(Some(screen), &info, DIB_RGB_COLORS, &mut bits, None, 0);
+        let mut seen = None;
+        if let Ok(b) = &picture {
+            let old = SelectObject(dc, (*b).into());
+            SetStretchBltMode(dc, HALFTONE);
+            if StretchBlt(dc, 0, 0, N, N, Some(screen), x, y, w, t, SRCCOPY).as_bool() {
+                let _ = GdiFlush();
+                seen = Some(std::slice::from_raw_parts(bits as *const [u8; 4], (N * N) as usize).to_vec());
+            }
+            SelectObject(dc, old);
+            let _ = DeleteObject((*b).into());
+        }
+        let _ = DeleteDC(dc);
+        ReleaseDC(None, screen);
+        seen.map(|s| dark_on_the_whole(&s))
+    }
+}
+/// By most of its area, so that a bright picture on a dark page does not count for more than it is. Pixels are BGRA.
+fn dark_on_the_whole(pixels: &[[u8; 4]]) -> bool {
+    let mut light: Vec<u32> = pixels.iter().map(|p| (p[0] as u32 * 11 + p[1] as u32 * 59 + p[2] as u32 * 30) / 100).collect();
+    light.sort_unstable();
+    light.get(light.len() / 2).is_some_and(|l| *l < 118)
 }
 
 pub fn is_menu(h: isize) -> bool {
     wins::class(hwnd(h)) == MENU
+}
+/// Is it the frame of a store app? Those are hidden while the app starts, and come into view without being opened.
+pub fn is_frame(h: isize) -> bool {
+    wins::class(hwnd(h)) == FRAME
 }
 pub fn exists(h: isize) -> bool {
     unsafe { IsWindow(Some(hwnd(h))) }.as_bool()
@@ -179,6 +232,17 @@ pub fn thin(h: isize, cover: u8, patience: Duration) -> bool {
         SetLayeredWindowAttributes(h, COLORREF(0), cover, LWA_ALPHA).is_ok()
     }
 }
+/// Another cover for a window that lets something through already, but is not just coming up. Needs no answer from it.
+pub fn fade(h: isize, cover: u8) {
+    let h = hwnd(h);
+    unsafe {
+        let mut now = 0;
+        let up = marked(h) && layered(h) && GetLayeredWindowAttributes(h, None, Some(&mut now), None).is_ok() && now >= 200;
+        if up && now != cover {
+            let _ = SetLayeredWindowAttributes(h, COLORREF(0), cover, LWA_ALPHA);
+        }
+    }
+}
 /// A menu is there at once, and Windows may still be fading it in, which ends with the style it had before. So a thread
 /// of its own stays with it until that is over.
 pub fn thin_menu(h: isize, cover: u8) {
@@ -197,6 +261,10 @@ pub fn thin_menu(h: isize, cover: u8) {
 }
 /// As it was before `thin`. `false`: it did not answer in time and is only solid again so far.
 pub fn give_back(h: isize, patience: Duration) -> bool {
+    give_back_unless(h, patience, || false)
+}
+/// `again`: asked once the window has answered, which can take a while. If it is to have glass again by then, it keeps it.
+fn give_back_unless(h: isize, patience: Duration, again: impl Fn() -> bool) -> bool {
     let h = hwnd(h);
     unsafe {
         if !marked(h) {
@@ -207,6 +275,9 @@ pub fn give_back(h: isize, patience: Duration) -> bool {
             let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
             if !answers(h, patience) {
                 return false;
+            }
+            if again() {
+                return true;
             }
             SetWindowLongPtrW(h, GWL_EXSTYLE, GetWindowLongPtrW(h, GWL_EXSTYLE) & !(WS_EX_LAYERED.0 as isize));
             let _ = RedrawWindow(Some(h), None, None, RDW_ERASE | RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
@@ -227,7 +298,7 @@ const TRIES: u32 = 10;
 fn put_back(windows: Vec<isize>) {
     let mut left = windows;
     for _ in 0..TRIES {
-        left.retain(|h| !wanted().contains(h) && exists(*h) && !give_back(*h, LONG));
+        left.retain(|h| !wanted().contains(h) && exists(*h) && !give_back_unless(*h, LONG, || wanted().contains(h)));
         if left.is_empty() {
             return;
         }
@@ -373,6 +444,10 @@ impl Ear {
             Ear(vec![hear(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE), hear(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE)])
         }
     }
+    /// Hears which window of another program is used now.
+    pub fn uses(f: WINEVENTPROC) -> Ear {
+        Ear(vec![unsafe { SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, f, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) }])
+    }
     /// Hears of every window that comes into view.
     pub fn opens(f: WINEVENTPROC) -> Ear {
         let hear = |e| unsafe { SetWinEventHook(e, e, None, f, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS) };
@@ -396,9 +471,43 @@ mod tests {
 
     #[test]
     fn a_clearer_glass_shows_more_but_never_too_much() {
-        assert!(cover(0.3) < cover(0.62) && cover(0.62) < cover(0.95));
-        assert!(cover(-1.0) >= 215, "white text stays white");
-        assert!(cover(9.0) < 255);
+        for text in [GlassText::Glass, GlassText::Balanced, GlassText::Clear] {
+            for used in [false, true] {
+                let cover = |tint| cover(tint, text, used);
+                assert!(cover(0.3) < cover(0.62) && cover(0.62) <= cover(0.95));
+                assert!(cover(-1.0) >= 215, "white text stays white");
+                assert!(cover(9.0) < 255);
+            }
+            assert!(cover(0.62, text, true) >= cover(0.62, text, false), "what is read is clearer");
+        }
+        assert!(cover(0.62, GlassText::Glass, false) < cover(0.62, GlassText::Balanced, false));
+        assert!(cover(0.62, GlassText::Balanced, false) < cover(0.62, GlassText::Clear, false));
+    }
+    #[test]
+    fn a_window_is_dark_by_most_of_its_area() {
+        let of = |dark: usize| {
+            let mut v = vec![[30, 24, 24, 255]; dark];
+            v.resize(256, [250, 250, 250, 255]);
+            dark_on_the_whole(&v)
+        };
+        assert!(of(256) && of(150));
+        assert!(!of(0) && !of(100));
+    }
+    /// The grey of side text in a dark chat program, over the brightest and the darkest there can be behind it.
+    #[test]
+    fn text_keeps_nearly_all_of_its_contrast() {
+        let light = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        let ratio = |a: f32, b: f32| (light(a.max(b)) + 0.05) / (light(a.min(b)) + 0.05);
+        for (text, page) in [(0.51, 0.05), (0.40, 1.0)] {
+            for (choice, least) in [(GlassText::Balanced, 0.88), (GlassText::Clear, 0.92)] {
+                let stays = cover(0.62, choice, true) as f32 / 255.0;
+                for behind in [0.0, 1.0] {
+                    let through = |v: f32| stays * v + (1.0 - stays) * behind;
+                    let kept = ratio(through(text), through(page)) / ratio(text, page);
+                    assert!(kept > least, "{choice:?} on {page}, {behind} behind: {kept}");
+                }
+            }
+        }
     }
     #[test]
     fn knows_the_programs_by_their_windows() {

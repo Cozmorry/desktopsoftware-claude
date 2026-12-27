@@ -97,6 +97,12 @@ const FIELDS: &[Field] = &[
     ),
     field("glassMotion", "look", "glass_motion", Kind::Switch(true)),
     field(
+        "glassText",
+        "look",
+        "glass_text",
+        Kind::Choice(&["balanced", "clear", "glass"]),
+    ),
+    field(
         "motion",
         "look",
         "style",
@@ -300,7 +306,16 @@ const GLASS_APPS: &[&str] = &[
     "terminal",
     "others",
 ];
-const DEFAULT_ISLANDS: &[&str] = &["disk", "memory", "cpu", "status", "pill", "apps", "ai"];
+const DEFAULT_ISLANDS: &[&str] = &[
+    "disk",
+    "memory",
+    "pill",
+    "apps",
+    "cpu",
+    "status",
+    "ai",
+    "show-desktop",
+];
 /// Smooth puts these back by itself when they are missing.
 const FIXED_ISLANDS: &[&str] = &["status", "pill", "apps"];
 
@@ -489,6 +504,12 @@ pub fn same(now: Option<&Json>, given: &Json) -> bool {
     }
 }
 
+/// Moves a file that can't be read out of the way: `config.broken.toml`.
+pub fn set_aside(path: &Path) -> Result<(), WidgetError> {
+    std::fs::rename(path, path.with_extension("broken.toml"))
+        .map_err(|error| WidgetError::Settings(error.to_string()))
+}
+
 /// Marks the first-run window as seen.
 pub fn skip_welcome(path: &Path) -> Result<(), WidgetError> {
     let mut file = load(path)?;
@@ -512,8 +533,18 @@ pub fn skip_welcome(path: &Path) -> Result<(), WidgetError> {
 }
 
 fn load(path: &Path) -> Result<DocumentMut, WidgetError> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
+    let text = match std::fs::read(path) {
+        // What Notepad calls Unicode; the widgets read that, too.
+        Ok(bytes) if bytes.starts_with(&[0xff, 0xfe]) => {
+            let units: Vec<u16> = bytes[2..]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| u16::from_le_bytes(*pair))
+                .collect();
+            String::from_utf16_lossy(&units)
+        }
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(WidgetError::Settings(error.to_string())),
     };

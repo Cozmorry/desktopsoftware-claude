@@ -48,7 +48,10 @@ fn offered(path: &str) -> Option<String> {
         .next()
         .filter(|file| file.ends_with(".exe"))?;
     let named = NAMED.contains(&file);
-    let game = GAME_FOLDERS.iter().any(|folder| path.contains(folder));
+    // The shop itself is not a game.
+    let shop =
+        path.contains(r"\epic games\launcher\") || path.contains(r"\riot games\riot client\");
+    let game = !shop && GAME_FOLDERS.iter().any(|folder| path.contains(folder));
     (!named && !game).then(|| file.to_owned())
 }
 
@@ -73,8 +76,9 @@ mod imp {
     use windows_sys::Win32::Foundation::{HWND, LPARAM};
     use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetWindow, GetWindowLongPtrW,
-        GetWindowThreadProcessId, IsWindowVisible, WS_CAPTION, WS_EX_TOOLWINDOW, WS_THICKFRAME,
+        EnumWindows, FindWindowExW, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetWindow,
+        GetWindowLongPtrW, GetWindowThreadProcessId, IsWindowVisible, WS_CAPTION, WS_EX_TOOLWINDOW,
+        WS_THICKFRAME,
     };
 
     /// A window people know: on the taskbar, with a frame.
@@ -95,9 +99,27 @@ mod imp {
     unsafe extern "system" fn add(window: HWND, list: LPARAM) -> i32 {
         unsafe {
             if is_main(window) {
+                let mut name = [0u16; 64];
+                let length = GetClassNameW(window, name.as_mut_ptr(), 64).max(0) as usize;
+                let class = String::from_utf16_lossy(&name[..length]);
                 let mut pid = 0;
                 GetWindowThreadProcessId(window, &mut pid);
-                (*(list as *mut Vec<u32>)).push(pid);
+                if class == "ApplicationFrameWindow" {
+                    // The frame of a store app belongs to Windows; the app is inside.
+                    let inner = FindWindowExW(
+                        window,
+                        std::ptr::null_mut(),
+                        windows_sys::w!("Windows.UI.Core.CoreWindow"),
+                        std::ptr::null(),
+                    );
+                    if !inner.is_null() {
+                        GetWindowThreadProcessId(inner, &mut pid);
+                    }
+                }
+                // Consoles have a switch of their own.
+                if class != "ConsoleWindowClass" {
+                    (*(list as *mut Vec<u32>)).push(pid);
+                }
             }
         }
         1
@@ -139,6 +161,12 @@ mod tests {
         assert_eq!(
             offered(r"C:\Program Files\Epic Games\Fortnite\Game.exe"),
             None
+        );
+        assert_eq!(
+            offered(r"C:\Program Files (x86)\Epic Games\Launcher\Portal\EpicGamesLauncher.exe")
+                .as_deref(),
+            Some("epicgameslauncher.exe"),
+            "the shop is a program like others"
         );
         assert_eq!(offered(""), None);
         let open = open();

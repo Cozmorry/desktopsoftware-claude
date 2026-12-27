@@ -340,10 +340,8 @@ impl App {
             a.after(Tick::Save, 1000);
         }
         a.look();
-        if !run.trial {
-            // What a copy that ended badly left behind. The glass comes back below if it is wanted.
-            os::glassed::put_back_soon(os::glassed::marked_windows());
-        }
+        // What a copy that ended badly left behind. The glass comes back below if it is wanted.
+        os::glassed::put_back_soon(os::glassed::marked_windows());
         a.windows();
         a.build()?;
         // take_over reserves space after asking Explorer to hide its bar. Reserving it
@@ -821,8 +819,14 @@ impl App {
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
             // Utility: the app has written the file; take over what is new in it, without a restart.
             Ev::Call(Call::Reload) => {
-                let now = Config::load(&file("config.toml"));
-                self.set(|c| *c = now);
+                match Config::reload(&file("config.toml")) {
+                    Some(now) => self.set(|c| *c = now),
+                    // Or the next start would begin with nothing.
+                    None => {
+                        self.unsaved.config = true;
+                        self.save();
+                    }
+                }
             }
             Ev::Drop(h, files, text) => self.dropped(h, files, text),
             Ev::Drag(h, at) => self.dragged(h, at),
@@ -1235,7 +1239,7 @@ impl App {
         let which = os::glassed::Which { apps: look.glass_apps.clone(), except: look.glass_except.clone(), games: self.st.cfg.games.exes.clone() };
         let (dark, from_below) = (self.st.pal.dark, self.st.cfg.bar.edge == Edge::Bottom);
         let spring = self.motion.panel().filter(|_| look.glass_motion);
-        let look = crate::sheets::Look { which, cover: os::glassed::cover(look.tint), dark, spring, from_below };
+        let look = crate::sheets::Look { which, tint: look.tint, text: look.glass_text, dark, spring, from_below };
         // Most changes are heard of. This is for the others, and costs nothing while no such window is open.
         if crate::sheets::sync(&self.gfx, on.then_some(look), restyle) {
             self.later(Tick::Sheets, 1500);

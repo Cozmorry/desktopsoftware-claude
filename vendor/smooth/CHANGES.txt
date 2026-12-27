@@ -35,6 +35,14 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
 - Shutting down and restarting follow the fast startup setting, have a second way
   to ask Windows, and say why when it refuses (util.rs, jobs.rs, acts.rs, app.rs,
   input.rs, render.rs).
+- Behind each window the glass fits that window, dark or light; the one in use is
+  clearer, and how much text gives way to the glass is a choice (glassed.rs,
+  pane.rs, sheets.rs, config.rs, views/settings.rs, lang).
+- The islands start in another order, with the button for the desktop in the corner,
+  where it stays when more are added (config.rs, views/settings.rs).
+- A trial has a guard as well, for the windows with glass (guard.rs, main.rs).
+- --reload keeps the settings in use when the file can't be read (config.rs, app.rs).
+- At the end of a session the taskbar is given back once, not by every window (win.rs).
 - It comes back at sign-in if it was on when the computer was turned off: --signin,
   and a note when the user turns it off. Switching "Start with Windows" off marks the
   entry instead of removing it (install.rs, main.rs, acts.rs, util.rs).

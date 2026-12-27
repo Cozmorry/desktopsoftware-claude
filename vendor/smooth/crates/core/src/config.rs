@@ -27,6 +27,10 @@ choice!(
     GlassApp { Explorer, Settings, Menus, Notepad, Calculator, Terminal, Others }
 );
 choice!(
+    /// Utility: what matters more where a window has glass behind it: its text, or the glass.
+    GlassText { Balanced, Clear, Glass }
+);
+choice!(
     /// Utility: where Start opens: above its button, out of the pill, or at a place of the screen.
     StartAt { Apps, Pill, Left, Middle, Right }
 );
@@ -197,6 +201,8 @@ pub struct Look {
     pub glass_except: Vec<String>,
     /// Utility: and new ones come up with a spring.
     pub glass_motion: bool,
+    /// Utility: how much their text gives way to the glass.
+    pub glass_text: GlassText,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -264,6 +270,11 @@ impl Bar {
 }
 
 impl Bar {
+    /// Utility: put an island on the bar. The button for the desktop keeps its corner, which is behind all others.
+    pub fn put(&mut self, i: Island) {
+        let at = self.order.len() - (i != Island::ShowDesktop && self.order.last() == Some(&Island::ShowDesktop)) as usize;
+        self.order.insert(at, i);
+    }
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
 }
@@ -376,6 +387,7 @@ impl Default for Look {
             glass_apps: vec![GlassApp::Explorer, GlassApp::Settings, GlassApp::Menus],
             glass_except: vec![],
             glass_motion: true,
+            glass_text: GlassText::Balanced,
         }
     }
 }
@@ -384,7 +396,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Disk, Memory, Pill, Apps, Cpu, Status, Ai, ShowDesktop],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -518,6 +530,16 @@ impl Config {
         }
         Config::parse(&t)
     }
+    /// Utility: the file once more, for a copy that runs already. `None` if it is gone or makes no sense: then that copy
+    /// keeps what it has, rather than starting over and writing that down.
+    pub fn reload(path: &Path) -> Option<Config> {
+        let text = crate::store::read(path)?;
+        let good = text.parse::<toml::Table>().is_ok_and(|t| !t.is_empty());
+        if !good {
+            let _ = std::fs::copy(path, path.with_extension("broken.toml"));
+        }
+        good.then(|| Config::parse(&text))
+    }
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         let text = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
         crate::store::write_atomic(path, text.as_bytes())
@@ -538,6 +560,34 @@ mod tests {
     }
 
     #[test]
+    fn a_new_island_leaves_the_desktop_button_in_its_corner() {
+        let mut bar = Bar::default();
+        bar.put(Island::Network);
+        assert_eq!(bar.order[bar.order.len() - 2..], [Island::Network, Island::ShowDesktop]);
+        bar.order.pop();
+        bar.put(Island::Github);
+        bar.put(Island::ShowDesktop);
+        assert_eq!(bar.order[bar.order.len() - 2..], [Island::Github, Island::ShowDesktop]);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_does_not_reset_a_running_copy() {
+        let dir = std::env::temp_dir().join(format!("smooth-reload-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("config.toml");
+        assert_eq!(Config::reload(&file), None, "gone");
+        for broken in ["", "[bar\norder = "] {
+            std::fs::write(&file, broken).unwrap();
+            assert_eq!(Config::reload(&file), None, "{broken}");
+        }
+        let mut c = Config::default();
+        c.bar.order.rotate_left(2);
+        c.save(&file).unwrap();
+        assert_eq!(Config::reload(&file), Some(c));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn round_trip() {
         let mut c = Config::default();
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
@@ -545,8 +595,8 @@ mod tests {
         c.bar.pins = Some(vec!["a".into()]);
         assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
         c.bar.floating_panels = true;
-        assert!(!c.bar.order.contains(&Island::ShowDesktop));
-        c.bar.order.push(Island::ShowDesktop);
+        assert_eq!(c.bar.order.last(), Some(&Island::ShowDesktop));
+        c.bar.order.retain(|i| *i != Island::ShowDesktop);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
 
