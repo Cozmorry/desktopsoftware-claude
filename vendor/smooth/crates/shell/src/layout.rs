@@ -4,7 +4,7 @@ use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{Edge, Island};
-use smooth_core::layout::{fit_apps, grow, hold_middle, row, Item, Placed};
+use smooth_core::layout::{balanced, fit_apps, grow, hold_middle, row, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
@@ -16,7 +16,8 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
-    let order = &st.cfg.bar.order;
+    let centred = st.cfg.bar.apps_in_middle;
+    let order = &if centred { balanced(&st.cfg.bar.order, st.cfg.bar.tray_pins.len(), ctx.w) } else { st.cfg.bar.order.clone() };
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
@@ -25,6 +26,9 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let n = st.tasks_on(ctx.monitor).len();
     loop {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
+        // Utility: in the middle, they have as much room on either side as the longer one leaves.
+        let before: f32 = items.iter().take_while(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
+        let others = if centred { before.max(others - before) * 2.0 } else { others };
         let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
         ctx.apps = fit_apps(n, bar::SLOT, least, room);
         if ctx.apps >= n.min(4) && room >= least {
@@ -49,7 +53,6 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         }
         room
     });
-    let centred = st.cfg.bar.apps_in_middle;
     if centred {
         let end = corner.map_or(ctx.w - MARGIN, |c| c.x - GAP);
         hold_middle(&mut placed, Island::Apps, ctx.w, MARGIN, end);
@@ -251,7 +254,7 @@ mod tests {
                 st.tray.push(icon);
             }
             st.cfg.bar.order = Island::ALL.to_vec();
-            let fit = smooth_core::layout::bar_fit(&st.cfg.bar.order, 6, w);
+            let fit = smooth_core::layout::bar_fit(&st.cfg.bar.order, 6, true, w);
             assert!(fit < 1.0);
             let wide = w / fit;
             let placed = islands(&st, &sh, &mut screen(wide, 864.0).0, None);
@@ -260,6 +263,31 @@ mod tests {
                 assert!(pair[0].1.right() < pair[1].1.x, "{:?} over {:?}", pair[0].0, pair[1].0);
             }
             assert!(placed[0].1.x >= 0.0 && placed[placed.len() - 1].1.right() <= wide);
+        }
+    }
+    #[test]
+    fn the_apps_are_in_the_middle_however_full_the_bar_is() {
+        use Island::*;
+        let sh = shared();
+        let orders = [
+            vec![Memory, Cpu, Disk, Network, Github, ScreenTime, Wallpaper, Pill, Apps, Status, Ai],
+            vec![Apps, Memory, Cpu, Disk, Network, Github, ScreenTime, Pill, Status, ShowDesktop],
+            vec![Memory, Cpu, Disk, Network, Github, ScreenTime, Pill, Status, Apps],
+            Island::ALL.to_vec(),
+            smooth_core::config::Bar::default().order,
+        ];
+        for order in orders {
+            for w in [1366.0, 1536.0, 1920.0, 2182.0, 2560.0] {
+                let (mut ctx, mut st) = screen(w, 864.0);
+                st.cfg.bar.order = order.clone();
+                let placed = islands(&st, &sh, &mut ctx, None);
+                let apps = placed.iter().find(|p| p.0 == Apps).unwrap().1;
+                assert!((apps.cx() - w / 2.0).abs() <= 1.0, "{order:?} on {w}: {}", apps.cx());
+                for pair in placed.windows(2) {
+                    assert!(pair[0].1.right() < pair[1].1.x, "{:?} over {:?} on {w}", pair[0].0, pair[1].0);
+                }
+                assert!(placed[0].1.x >= 0.0 && placed[placed.len() - 1].1.right() <= w);
+            }
         }
     }
     #[test]

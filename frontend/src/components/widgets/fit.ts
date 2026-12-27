@@ -5,15 +5,51 @@ export const LEAST_FIT = 0.7;
 
 export const SIZE = { small: 0.88, normal: 1, large: 1.14, larger: 1.3 } as const;
 
-/** Usual widths of the islands; the same as in the widgets (smooth_core::layout::bar_needs). */
+/** Usual widths of the islands; the same as in the widgets (smooth_core::layout). */
 const WIDTHS: Record<string, number> = {
   status: 230, pill: 190, apps: 388, memory: 134, cpu: 135, disk: 134, network: 168, github: 192, 'screen-time': 144, ai: 40, wallpaper: 40, 'show-desktop': 40,
 };
 
-/** How much room a full bar takes. `tray` is the number of pinned tray icons. */
-export function barNeeds(islands: string[], tray: number): number {
+/** What islands take next to each other, with the gap after each. `tray` is the number of pinned tray icons. */
+function side(islands: string[], tray: number): number {
   const widths = islands.filter((id) => id !== 'tray' || tray > 0).map((id) => (id === 'tray' ? 12 + 32 * tray : (WIDTHS[id] ?? 140)));
-  return widths.reduce((sum, width) => sum + width + 8, 8);
+  return widths.reduce((sum, width) => sum + width + 8, 0);
+}
+
+function sides(islands: string[], tray: number): [number, number] {
+  const apps = islands.indexOf('apps');
+  return [side(islands.slice(0, apps), tray), side(islands.slice(apps + 1), tray)];
+}
+
+/** With the apps in the middle of the screen, both sides get as much as the longer one needs. */
+const centredNeeds = (islands: string[], tray: number) => 388 + 2 * (Math.max(...sides(islands, tray)) + 8);
+
+/**
+ * The order in which the islands are shown on a screen of this width, with the
+ * apps in the middle: what has no room on its side goes over to the end of the
+ * other one, the outermost first.
+ */
+export function balanced(islands: string[], tray: number, width: number): string[] {
+  let order = islands;
+  while (order.includes('apps') && centredNeeds(order, tray) > width) {
+    const apps = order.indexOf('apps');
+    const [before, after] = sides(order, tray);
+    const left = before >= after;
+    // The button for the desktop keeps its corner.
+    const end = order.length - (order.at(-1) === 'show-desktop' ? 1 : 0);
+    const from = left ? Array.from({ length: apps }, (_, k) => k) : Array.from({ length: end - apps - 1 }, (_, k) => end - 1 - k);
+    const now = centredNeeds(order, tray);
+    const next = from
+      .map((k) => {
+        const rest = order.filter((_, index) => index !== k);
+        rest.splice(left ? end - 1 : 0, 0, order[k]!);
+        return rest;
+      })
+      .find((candidate) => centredNeeds(candidate, tray) < now);
+    if (!next) break;
+    order = next;
+  }
+  return order;
 }
 
 export interface Fit {
@@ -24,9 +60,11 @@ export interface Fit {
 }
 
 /** `width`: of the screen, in the pixels a page has. */
-export function barFit(islands: string[], tray: number, options: Pick<WidgetOptions, 'size'>, width: number): Fit {
-  const wanted = Math.floor((width / SIZE[options.size] / barNeeds(islands, tray)) * 100) / 100;
-  return { size: Math.min(1, Math.max(LEAST_FIT, wanted)), full: wanted < LEAST_FIT };
+export function barFit(islands: string[], tray: number, options: Pick<WidgetOptions, 'size' | 'appsInMiddle'>, width: number): Fit {
+  const room = width / SIZE[options.size];
+  const needs = options.appsInMiddle ? centredNeeds(balanced(islands, tray, room), tray) : side(islands, tray) + 8;
+  const wanted = needs <= room ? 1 : Math.floor((room / needs) * 100) / 100;
+  return { size: Math.max(LEAST_FIT, wanted), full: wanted < LEAST_FIT };
 }
 
 /** "11%" for a size of 0.89. */

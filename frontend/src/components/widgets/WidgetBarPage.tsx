@@ -137,7 +137,7 @@ function Controls({ options }: { options: WidgetOptions }) {
             options={options} name="hide" title="Hide by itself" hint="Touch the edge of the screen to bring it back."
             choices={[{ value: 'never', label: 'Never' }, { value: 'covered', label: 'When covered' }, { value: 'always', label: 'Always' }]}
           />
-          <SwitchRow options={options} name="appsInMiddle" title="Keep the apps in the middle" hint="The rest of the bar grows to the left and right of them." />
+          <SwitchRow options={options} name="appsInMiddle" title="Keep the apps in the middle" hint="Always in the middle of the screen. When one side is full, the widgets at its end move to the other side." />
           <SwitchRow options={options} name="shrink" title="Make room for all widgets" hint="Everything gets a little smaller when the bar is full. Otherwise some of it is left out." />
           <IconSize value={options.iconSize} />
           <SwitchRow options={options} name="magnify" title="Icons grow under the pointer" />

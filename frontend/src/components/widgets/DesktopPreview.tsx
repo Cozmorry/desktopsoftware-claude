@@ -3,10 +3,11 @@ import { AnimatePresence, motion } from 'motion/react';
 import type { CSSProperties } from 'react';
 import { cn } from '../../lib/cn';
 import { springSoft } from '../../lib/motion';
+import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions } from '../../types/widgets';
 import { IslandPicture, RealGlass, RealPanel } from './RealWidgets';
 import { islandInfo } from './catalog';
-import { SIZE } from './fit';
+import { balanced, SIZE } from './fit';
 import { css, islandLayer, realBarWidth, u, useRendering } from './rendering';
 import type { Rendering } from './rendering';
 import { useWallpaper } from './useWallpaper';
@@ -16,10 +17,19 @@ const PANELS = ['quick', 'home', 'start'];
 const PANELS_WIDTH = 1640;
 
 /** Size of a painted pixel, in % of the preview's width; 0.052 is life size. */
-function pixelSize(rendering: Rendering, options: WidgetOptions, panels: boolean): number {
+function pixelSize(rendering: Rendering, options: WidgetOptions, order: string[], panels: boolean): number {
   const wanted = (panels ? 0.97 : 1.25) * SIZE[options.size];
-  const room = 1860 / Math.max(realBarWidth(rendering, options.islands), panels ? PANELS_WIDTH : 0);
+  const apps = order.indexOf('apps');
+  const width = (islands: string[]) => realBarWidth(rendering, islands);
+  const bar = options.appsInMiddle && apps >= 0 ? width(['apps']) + 2 * Math.max(width(order.slice(0, apps)), width(order.slice(apps + 1))) : width(order);
+  const room = 1860 / Math.max(bar, panels ? PANELS_WIDTH : 0);
   return (Math.min(wanted, room) * 100) / 1920;
+}
+
+/** The islands as they are shown on this screen. */
+function useOrder(options: WidgetOptions): string[] {
+  const tray = useWidgetsStore((s) => s.status?.trayIcons ?? 0);
+  return options.appsInMiddle ? balanced(options.islands, tray, window.screen.width / SIZE[options.size]) : options.islands;
 }
 
 function Island({ id, options, rendering }: { id: string; options: WidgetOptions; rendering: Rendering }) {
@@ -40,10 +50,10 @@ function Island({ id, options, rendering }: { id: string; options: WidgetOptions
 }
 
 /** The islands in a row, or with the apps in the middle and the others growing away from them. */
-function Islands({ options, rendering }: { options: WidgetOptions; rendering: Rendering }) {
+function Islands({ options, order, rendering }: { options: WidgetOptions; order: string[]; rendering: Rendering }) {
   // The last place of the button for the desktop is the corner of the screen.
-  const corner = options.islands.at(-1) === 'show-desktop';
-  const islands = corner ? options.islands.slice(0, -1) : options.islands;
+  const corner = order.at(-1) === 'show-desktop';
+  const islands = corner ? order.slice(0, -1) : order;
   const apps = islands.indexOf('apps');
   const show = (ids: string[]) => (
     <AnimatePresence initial={false} mode="popLayout">
@@ -67,11 +77,12 @@ function Islands({ options, rendering }: { options: WidgetOptions; rendering: Re
 
 function Desktop({ rendering, options, panels }: { rendering: Rendering; options: WidgetOptions; panels: boolean }) {
   const top = options.edge === 'top';
+  const order = useOrder(options);
   const hidden = options.hide === 'always';
   return (
     <div
       className="absolute inset-0 flex"
-      style={{ '--u': `${pixelSize(rendering, options, panels)}cqw`, flexDirection: top ? 'column-reverse' : 'column' } as CSSProperties}
+      style={{ '--u': `${pixelSize(rendering, options, order, panels)}cqw`, flexDirection: top ? 'column-reverse' : 'column' } as CSSProperties}
     >
       <div className="flex min-h-0 flex-1 justify-center" style={{ alignItems: top ? 'flex-start' : 'flex-end', gap: u(48), padding: u(10) }}>
         {panels &&
@@ -82,7 +93,7 @@ function Desktop({ rendering, options, panels }: { rendering: Rendering; options
         // A bar that hides peeks over the edge.
         style={{ gap: u(8), padding: `${u(10)} 0`, opacity: hidden ? 0.45 : 1, transform: hidden ? `translateY(${top ? '-55%' : '55%'})` : undefined }}
       >
-        <Islands options={options} rendering={rendering} />
+        <Islands options={options} order={order} rendering={rendering} />
       </div>
       {!options.replaceTaskbar && !top && <WindowsTaskbar />}
     </div>

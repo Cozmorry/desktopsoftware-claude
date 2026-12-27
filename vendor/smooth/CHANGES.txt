@@ -25,7 +25,7 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
 - Start opens above its button, or at a chosen place; growing out of the pill is
   a choice now (config.rs, overlay.rs, app.rs, acts.rs, views/settings.rs).
 - The apps can stay in the middle of the screen while the rest of the bar grows
-  outwards (core/layout.rs, shell/layout.rs, config.rs, views/settings.rs).
+  outwards; what has no room on one side goes to the other (core/layout.rs, shell/layout.rs, config.rs, views/settings.rs).
 - Glass behind the whole bar while a window is maximised (glass.rs, overlay.rs,
   app.rs, wins.rs, config.rs, views/settings.rs).
 - A search in the settings that shows the rows of all pages (views/settings.rs,

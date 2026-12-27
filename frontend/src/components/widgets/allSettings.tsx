@@ -113,7 +113,7 @@ export const SETTING_PAGES: SettingPage[] = [
         title: 'Position',
         settings: [
           choose('edge', 'Place on the screen', [['bottom', 'Bottom'], ['top', 'Top']]),
-          toggle('appsInMiddle', 'Keep the apps in the middle', { hint: 'The rest of the bar grows to the left and right of them.', words: 'centre align' }),
+          toggle('appsInMiddle', 'Keep the apps in the middle', { hint: 'Always in the middle of the screen. When one side is full, the widgets at its end move to the other side.', words: 'centre center align balance' }),
           choose('barGlass', 'Glass behind the whole bar', [['maximised', 'Maximised'], ['always', 'Always'], ['never', 'Never']], { hint: 'Like the taskbar of Windows.', words: 'background blur' }),
           choose('startAt', 'Start opens', [['apps', 'Apps'], ['pill', 'Pill'], ['left', 'Left'], ['middle', 'Middle'], ['right', 'Right']], { words: 'start menu position' }),
           toggle('floatingPanels', 'Floating panels', { hint: 'Panels open above the bar, so nothing on it moves.' }),

@@ -20,6 +20,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The apps stay exactly in the middle of the screen, however full the bar is.
+  When one side has no room left, the widgets at its end move to the other side.
 - **Start with Windows** for the widgets is at the top of Widgets > Look, in All
   settings and at the top of the widgets' own settings. It was far down on the
   overview.

@@ -5,9 +5,9 @@ import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions, WidgetStatus } from '../../types/widgets';
 import { Islands } from './WidgetBarPage';
 import { ISLANDS } from './catalog';
-import { barFit, LEAST_FIT, smaller } from './fit';
+import { balanced, barFit, LEAST_FIT, smaller } from './fit';
 
-const NORMAL = { size: 'normal' } as const;
+const NORMAL = { size: 'normal', appsInMiddle: true } as const;
 const all = ISLANDS.map(({ id }) => id);
 
 describe('room on the bar', () => {
@@ -18,8 +18,17 @@ describe('room on the bar', () => {
     expect(full.size).toBeLessThan(0.95);
     expect(barFit(all, 6, NORMAL, 2560).size).toBe(1);
     expect(barFit(all, 6, NORMAL, 1000)).toEqual({ size: LEAST_FIT, full: true });
-    expect(barFit(all, 6, { size: 'larger' }, 1920).size).toBeLessThan(full.size);
+    expect(barFit(all, 6, { ...NORMAL, size: 'larger' }, 1920).size).toBeLessThan(full.size);
     expect(smaller(0.89)).toBe('11%');
+  });
+});
+
+describe('the apps in the middle', () => {
+  it('sends what has no room on its side to the other one, like the widgets do', () => {
+    const order = ['memory', 'cpu', 'disk', 'network', 'github', 'screen-time', 'wallpaper', 'pill', 'apps', 'tray', 'status', 'ai'];
+    expect(balanced(order, 6, 1920 / 0.87)).toEqual(['disk', 'network', 'github', 'screen-time', 'pill', 'apps', 'tray', 'status', 'ai', 'memory', 'cpu', 'wallpaper']);
+    expect(balanced(order, 6, 4000)).toEqual(order);
+    expect(balanced(['apps', 'memory', 'cpu', 'disk', 'network', 'show-desktop'], 0, 1000).at(-1)).toBe('show-desktop');
   });
 });
 
