@@ -693,6 +693,7 @@ Voice chat = 음성 채팅
 Search button = 검색 버튼
 Search the web = 웹 검색
 Microphone muted = 마이크 음소거됨
+Sound and microphone muted = 소리와 마이크 음소거됨
 No voice chat = 음성 채팅 없음
 Mute microphone = 마이크 음소거
 Unmute microphone = 마이크 음소거 해제

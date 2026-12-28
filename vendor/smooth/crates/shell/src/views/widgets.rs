@@ -624,9 +624,9 @@ fn voice(ui: &mut Ui, mut a: Rect) {
     ui.text(call.name, head, 15.0, 600, c.text);
     let mic = st.voice_state();
     let row = a.cut_top(22.0);
-    if mic == Mic::Muted {
-        ui.p.icon(g::MIC_OFF, rect(row.x, row.y, 18.0, row.h), 13.0, c.dim);
-        ui.text(tr("Microphone muted"), rect(row.x + 24.0, row.y, row.w - 24.0, row.h), 12.5, 400, c.dim);
+    if let Some(off) = mic.off() {
+        voice_dot(ui, rect(row.x, row.y, 18.0, row.h), mic);
+        ui.text(off, rect(row.x + 24.0, row.y, row.w - 24.0, row.h), 12.5, 400, c.dim);
     } else {
         let meter = row.center(row.w, 7.0);
         ui.p.fill(meter, 3.5, c.track);

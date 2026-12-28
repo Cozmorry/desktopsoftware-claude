@@ -692,6 +692,7 @@ Voice chat = Hlasový hovor
 Search button = Tlačítko hledání
 Search the web = Hledat na webu
 Microphone muted = Mikrofon ztlumen
+Sound and microphone muted = Zvuk i mikrofon ztlumeny
 No voice chat = Žádný hlasový hovor
 Mute microphone = Ztlumit mikrofon
 Unmute microphone = Zapnout mikrofon

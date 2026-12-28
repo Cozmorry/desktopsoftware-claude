@@ -694,6 +694,7 @@ Voice chat = 語音聊天
 Search button = 搜尋按鈕
 Search the web = 搜尋網路
 Microphone muted = 麥克風已靜音
+Sound and microphone muted = 聲音和麥克風已靜音
 No voice chat = 沒有語音聊天
 Mute microphone = 麥克風靜音
 Unmute microphone = 取消麥克風靜音

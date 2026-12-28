@@ -691,6 +691,7 @@ Voice chat = Голосовой чат
 Search button = Кнопка поиска
 Search the web = Искать в интернете
 Microphone muted = Микрофон выключен
+Sound and microphone muted = Звук и микрофон выключены
 No voice chat = Нет голосового чата
 Mute microphone = Выключить микрофон
 Unmute microphone = Включить микрофон

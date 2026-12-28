@@ -695,6 +695,7 @@ Voice chat = Trò chuyện thoại
 Search button = Nút tìm kiếm
 Search the web = Tìm trên web
 Microphone muted = Micrô đã tắt
+Sound and microphone muted = Âm thanh và micrô đã tắt
 No voice chat = Không có cuộc trò chuyện thoại
 Mute microphone = Tắt micrô
 Unmute microphone = Bật micrô

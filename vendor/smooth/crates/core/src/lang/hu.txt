@@ -692,6 +692,7 @@ Voice chat = Hangcsevegés
 Search button = Keresés gomb
 Search the web = Keresés a weben
 Microphone muted = Mikrofon némítva
+Sound and microphone muted = Hang és mikrofon némítva
 No voice chat = Nincs hangcsevegés
 Mute microphone = Mikrofon némítása
 Unmute microphone = Mikrofon bekapcsolása

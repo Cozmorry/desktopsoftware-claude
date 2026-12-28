@@ -92,10 +92,11 @@ island or its panel can be seen.
 What this can and cannot know:
 
 - **Muted or deafened inside Discord** is told only by Discord's own icon in the
-  notification area, which the bar has anyway: struck through in red while muted, a full
+  notification area, which the bar has anyway: a microphone struck through in red
+  while muted, headphones while deafened (`Mark::Deaf`, told apart by their width), a full
   bright green disc while you speak, a pale one with a dark rim while the microphone is
   open and silent, white without a call (`voice::mark`, by its colours; a red dot in the
-  corner only means messages). The island draws the same three signs. From the first such sign in a call on, the island goes by
+  corner only means messages). The island draws the same four signs. From the first such sign in a call on, the island goes by
   the icon and not by the level of the microphone. Discord keeps recording while you are
   muted, so the island stays. If Discord has no icon there, or for other programs, the
   level of the microphone decides who speaks, and *muted* means muted in Windows.
@@ -172,7 +173,7 @@ browsers follow their parent and have not each been tried.
 1. Bar settings: switch on *Voice chat* and *Search button*. The button appears left of
    the pill; the voice island does not appear yet.
 2. Join a Discord voice channel: the round island appears within a second. A pale green disc.
-   Speak: it turns bright green. Mute in Discord and then deafen: a crossed microphone.
+   Speak: it turns bright green. Mute in Discord: a crossed microphone. Deafen: crossed headphones.
    Leave the channel: it goes.
 3. Click the island: check name, running time, meter, volume slider (Discord's volume in
    the Windows mixer follows), *Mute microphone* (Sound settings show the microphone

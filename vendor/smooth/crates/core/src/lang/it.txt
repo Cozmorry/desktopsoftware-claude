@@ -691,6 +691,7 @@ Voice chat = Chat vocale
 Search button = Pulsante di ricerca
 Search the web = Cerca sul web
 Microphone muted = Microfono disattivato
+Sound and microphone muted = Audio e microfono disattivati
 No voice chat = Nessuna chat vocale
 Mute microphone = Disattiva microfono
 Unmute microphone = Riattiva microfono

@@ -694,6 +694,7 @@ Voice chat = ボイスチャット
 Search button = 検索ボタン
 Search the web = ウェブを検索
 Microphone muted = マイクはミュート中
+Sound and microphone muted = 音声とマイクはミュート中
 No voice chat = ボイスチャットはありません
 Mute microphone = マイクをミュート
 Unmute microphone = マイクのミュートを解除

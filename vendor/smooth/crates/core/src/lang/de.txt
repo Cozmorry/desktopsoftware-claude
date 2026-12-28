@@ -692,6 +692,7 @@ Voice chat = Sprachchat
 Search button = Suchknopf
 Search the web = Im Web suchen
 Microphone muted = Mikrofon stumm
+Sound and microphone muted = Ton und Mikrofon stumm
 No voice chat = Kein Sprachchat
 Mute microphone = Mikrofon stummschalten
 Unmute microphone = Mikrofon einschalten

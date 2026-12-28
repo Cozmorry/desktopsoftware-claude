@@ -519,12 +519,34 @@ pub struct State {
     pub autostart: bool,
 }
 
-/// Utility: the microphone in a call: off, in Windows or in the program; on, but silent; or somebody speaks into it.
+/// Utility: the microphone in a call: off together with the sound, off, in Windows or in the program; on, but silent; or
+/// somebody speaks into it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mic {
+    Deaf,
     Muted,
     Open,
     Talking,
+}
+
+impl Mic {
+    /// The number the app knows it by; 0 is no call.
+    pub fn number(self) -> u8 {
+        match self {
+            Mic::Open => 1,
+            Mic::Talking => 2,
+            Mic::Muted => 3,
+            Mic::Deaf => 4,
+        }
+    }
+    /// What to say of it when nobody can speak.
+    pub fn off(self) -> Option<&'static str> {
+        match self {
+            Mic::Deaf => Some(smooth_core::i18n::tr("Sound and microphone muted")),
+            Mic::Muted => Some(smooth_core::i18n::tr("Microphone muted")),
+            _ => None,
+        }
+    }
 }
 
 impl State {
@@ -533,6 +555,7 @@ impl State {
         use os::voice::Mark;
         let Some(c) = &self.voice else { return Mic::Open };
         match self.voice_mark {
+            Some(Mark::Deaf) => Mic::Deaf,
             _ if c.muted => Mic::Muted,
             Some(Mark::Muted) => Mic::Muted,
             // The program knows better than the meter whether it sends anything: it leaves out the noise of a room.

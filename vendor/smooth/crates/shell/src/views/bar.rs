@@ -110,7 +110,7 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
-        Island::Voice => st.voice.as_ref().map_or(String::new(), |c| if st.voice_state() == Mic::Muted { format!("{}, {}", c.name, tr("Microphone muted")) } else { c.name.into() }),
+        Island::Voice => st.voice.as_ref().map_or(String::new(), |c| st.voice_state().off().map_or(c.name.into(), |off| format!("{}, {off}", c.name))),
         Island::Downloads => super::downloads::words(st),
         Island::Batteries => st.devices.iter().map(|d| format!("{} {}", st.device_name(d), device_level(d))).collect::<Vec<_>>().join(", "),
         _ => String::new(),
@@ -579,14 +579,15 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
 }
 
 /// Utility: in a call, with the signs Discord uses: a pale disc with a rim while the microphone is open and silent, a full one
-/// while somebody speaks, or a crossed microphone.
+/// while somebody speaks, a microphone or headphones crossed out in red.
 pub fn voice_dot(ui: &mut Ui, r: Rect, mic: Mic) {
     let c = ui.c;
     let (x, y) = (r.cx(), r.cy());
     match mic {
-        Mic::Muted => {
-            ui.p.circle(x, y, 11.0, c.track);
-            ui.p.icon(g::MIC_OFF, r, 13.0, c.dim);
+        Mic::Muted | Mic::Deaf => {
+            ui.p.icon(if mic == Mic::Deaf { g::HEADPHONES } else { g::MIC }, r, 15.0, c.text);
+            let (n, w) = (7.5, 0.9);
+            ui.p.shape(&[(x - n - w, y - n + w), (x - n + w, y - n - w), (x + n + w, y + n - w), (x + n - w, y + n + w)], c.bad);
         }
         Mic::Open => {
             ui.p.circle(x, y, 7.5, c.good.alpha(0.35));

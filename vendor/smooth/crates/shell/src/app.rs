@@ -283,6 +283,8 @@ pub struct App {
     pins_were: Vec<String>,
     /// Utility: what the voice worker was told last, and the small browser window.
     voice_told: (Vec<String>, (bool, bool)),
+    /// Utility: the window of the app that shows the microphone, too, and the number it was told last.
+    voice_view: Option<(isize, Option<u8>)>,
     pub web_pending: Option<crate::web::Pending>,
     pub web_window: Option<(isize, &'static str)>,
     /// Utility: the windows that were there a moment ago, and what ordinary browser windows looked like.
@@ -392,6 +394,7 @@ impl App {
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
             voice_told: Default::default(),
+            voice_view: os::voiceview::viewer().filter(|_| !run.trial).map(|h| (h, None)),
             web_pending: None,
             web_window: None,
             web_known: None,
@@ -644,10 +647,13 @@ impl App {
     /// Utility: who records matters only while the island is wanted, and levels only while somebody sees them.
     fn demand_voice(&mut self, bar: bool, widget: Option<Island>) {
         let on_bar = self.st.cfg.bar.order.contains(&Island::Voice);
-        let wanted = on_bar || widget == Some(Island::Voice);
+        let viewed = self.voice_view.is_some();
+        let wanted = on_bar || viewed || widget == Some(Island::Voice);
         let mics = if wanted { self.st.in_use.microphone.clone() } else { vec![] };
         let panel = widget == Some(Island::Voice);
-        let look = (panel || bar && on_bar && self.st.voice.is_some(), panel);
+        // The app shows no level, so it needs one only where no icon tells who speaks.
+        let listen = bar && on_bar || viewed && self.st.voice_mark.is_none();
+        let look = (panel || listen && self.st.voice.is_some(), panel);
         // Only on a change: every word to it makes it read at once.
         if mics != self.voice_told.0 {
             let _ = self.to.voice.send(os::voice::Cmd::Mics(mics.clone()));
@@ -656,6 +662,11 @@ impl App {
             let _ = self.to.voice.send(os::voice::Cmd::Look { seen: look.0, panel: look.1 });
         }
         self.voice_told = (mics, look);
+        let state = self.st.voice.as_ref().map_or(0, |_| self.st.voice_state().number());
+        if let Some((h, _)) = self.voice_view.filter(|v| v.1 != Some(state)) {
+            // Gone without a word: the app has ended.
+            self.voice_view = os::voiceview::say(h, state).then_some((h, Some(state)));
+        }
     }
 
     fn tick(&mut self, t: Tick) {
@@ -936,6 +947,11 @@ impl App {
                 }
             }
             Ev::Locked(on) => self.locked(on),
+            Ev::VoiceView if !self.run.trial => {
+                self.voice_view = os::voiceview::viewer().map(|h| (h, None));
+                self.dirty |= topic::VOICE;
+            }
+            Ev::VoiceView => {}
             Ev::Power => {
                 if self.power() {
                     self.refresh_power();
@@ -2676,6 +2692,9 @@ impl App {
         self.screen_time();
         self.save();
         audio::stop_listening();
+        if let Some((h, _)) = self.voice_view.take() {
+            os::voiceview::say(h, 0);
+        }
         keys::stop();
         tray::stop();
         self.screens.clear();

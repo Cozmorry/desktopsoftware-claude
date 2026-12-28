@@ -694,6 +694,7 @@ Voice chat = Sesli sohbet
 Search button = Arama düğmesi
 Search the web = Web'de ara
 Microphone muted = Mikrofon kapalı
+Sound and microphone muted = Ses ve mikrofon kapalı
 No voice chat = Sesli sohbet yok
 Mute microphone = Mikrofonu kapat
 Unmute microphone = Mikrofonu aç

@@ -444,7 +444,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.field = Some(Field::Search);
             What::Widget(Island::Find)
         }
-        "bar-chat" | "bar-muted" | "bar-quiet" => {
+        "bar-chat" | "bar-muted" | "bar-quiet" | "bar-deaf" => {
+            st.voice_mark = (name == "bar-deaf").then_some(os::voice::Mark::Deaf);
             call(st, name == "bar-muted");
             if let Some(c) = st.voice.as_mut().filter(|_| name == "bar-quiet") {
                 c.talking = false;

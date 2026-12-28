@@ -22,7 +22,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
   ready.
 - **Voice chat on the bar.** A small round button that is only there while you are in a
   call on Discord, TeamSpeak, Teams, Zoom, Skype or Slack. It is pale green while the
-  microphone is on, bright green while you talk and crossed out while you are muted, on Discord also when you mute yourself there.
+  microphone is on, bright green while you talk and crossed out while you are muted. On
+  Discord it shows the same as Discord's own icon, also when you mute or deafen yourself there.
   Its panel has the time, a level meter, the volume of the program and *Mute microphone*.
 - **A search button on the bar.** A click opens a small panel that finds the same as
   Start: apps, settings, commands, sums, files, open windows and the web. From there, or
