@@ -126,6 +126,9 @@ impl App {
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
                     self.close(false);
                 }
+                if m == Menu::Search {
+                    self.load_browsers();
+                }
                 self.open_menu(What::Menu(m), at.monitor, at.x, at.y)
             }
             // It must not take the keyboard from whatever the screenshot is for.
@@ -149,6 +152,24 @@ impl App {
             Act::Launch(id) => self.launch(id, false),
             Act::Admin(id) => self.launch(id, true),
             Act::NewWindow(id) => self.launch(id, false),
+            Act::Private(exe) => self.private_window(exe),
+            Act::Web => self.web_click(at.monitor),
+            Act::Browser(id) => {
+                let words = self.st.draft(Field::Web).trim().to_string();
+                self.set(|c| c.search.browser = id.into());
+                if let Some(b) = self.st.browsers.iter().find(|b| b.kind.id == id).cloned() {
+                    let url = (!words.is_empty()).then(|| self.st.cfg.search.engine.url(&words));
+                    self.web_open(&b, url, at.monitor);
+                }
+            }
+            Act::VoiceMute(m) => {
+                if let Some(c) = &mut self.st.voice {
+                    c.muted = m;
+                }
+                let _ = self.to.voice.send(smooth_platform::voice::Cmd::Mute(m));
+                self.dirty |= topic::VOICE;
+            }
+            Act::VoiceOpen => self.voice_open(),
             Act::Pin(id) => {
                 let mut v = self.st.pins().to_vec();
                 if !v.contains(&id) {
@@ -700,6 +721,14 @@ impl App {
                     });
                 } else if !from.is_empty() {
                     self.say(tr("There is no such file"), &from);
+                }
+            }
+            Field::Web => {
+                if let Some(b) = crate::web::chosen(&self.st).cloned() {
+                    let url = (!text.is_empty()).then(|| self.st.cfg.search.engine.url(&text));
+                    let monitor = self.shown.panel.as_ref().map_or(self.st.monitor, |p| p.monitor);
+                    clear(self);
+                    self.web_open(&b, url, monitor);
                 }
             }
             Field::Name | Field::Font | Field::Github | Field::Device => self.set_field(None),

@@ -142,6 +142,11 @@ pub enum Island {
     TaskManager,
     /// Utility: how full the batteries of wireless devices are.
     Batteries,
+    /// Utility: a voice chat that is running; without one it takes no room.
+    Voice,
+    /// Utility: a round button that searches the web in a small window.
+    #[serde(rename = "search")]
+    Find,
 }
 
 impl Island {
@@ -161,6 +166,8 @@ impl Island {
         Island::ShowDesktop,
         Island::TaskManager,
         Island::Batteries,
+        Island::Voice,
+        Island::Find,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
@@ -389,6 +396,8 @@ impl Bar {
     /// Utility: put an island on the bar. The button for the desktop keeps its corner, which is behind all others.
     pub fn put(&mut self, i: Island) {
         let at = self.order.len() - (i != Island::ShowDesktop && self.order.last() == Some(&Island::ShowDesktop)) as usize;
+        // The search button stands left of the pill, where the hand goes for it.
+        let at = self.order.iter().position(|o| *o == Island::Pill).filter(|_| i == Island::Find).unwrap_or(at);
         self.order.insert(at, i);
     }
     pub const ICON_SIZE_MIN: f32 = 16.0;
@@ -422,6 +431,21 @@ pub struct SearchCfg {
     pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
     pub all_apps: bool,
+    /// Utility: the browser of the search button, by `browsers::Kind::id`. Empty: it asks.
+    pub browser: String,
+    /// Utility: how large the window it opens is.
+    pub window: WebSize,
+}
+
+/// Utility: the small browser window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WebSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+    Full,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -563,7 +587,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true }
+        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, browser: String::new(), window: WebSize::Medium }
     }
 }
 impl Default for Alerts {
@@ -656,6 +680,9 @@ impl Config {
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
+        if self.search.browser.len() > 20 || !self.search.browser.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
+            self.search.browser.clear();
+        }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
     }
@@ -730,6 +757,18 @@ mod tests {
         assert_eq!(bar.tray_pins.len(), 4);
         bar.tray_auto = false;
         assert!(!bar.tray_seen(&keys(&["app:new:1"])));
+    }
+
+    #[test]
+    fn the_search_button_and_its_browser() {
+        let c = Config::parse("[bar]\norder = [\"search\", \"voice\", \"pill\"]\n[search]\nbrowser = \"opera-gx\"\nwindow = \"large\"");
+        assert!(c.bar.order.contains(&Island::Find) && c.bar.order.contains(&Island::Voice));
+        assert_eq!((c.search.browser.as_str(), c.search.window), ("opera-gx", WebSize::Large));
+        assert!(Config::parse("[search]\nbrowser = \"x\\\" --y\"").search.browser.is_empty());
+        let mut bar = Bar::default();
+        bar.put(Island::Find);
+        let pill = bar.order.iter().position(|i| *i == Island::Pill).unwrap();
+        assert_eq!(bar.order[pill - 1], Island::Find);
     }
 
     #[test]

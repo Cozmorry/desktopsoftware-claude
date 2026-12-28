@@ -34,6 +34,8 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
             Island::Batteries => (340.0, PAD * 2.0 + 34.0 + if st.devices.is_empty() { 96.0 } else { (st.devices.len() as f32 * 54.0).min(max - 90.0) }),
+            Island::Voice => (300.0, PAD * 2.0 + 44.0 + 22.0 + if st.voice.as_ref().is_some_and(|c| c.volume.is_some()) { 44.0 } else { 0.0 } + 34.0 * 2.0 + 8.0 + 24.0),
+            Island::Find => (360.0, (PAD * 2.0 + 30.0 + 40.0 + 12.0 + 24.0 + st.browsers.len().max(1) as f32 * 44.0).min(max)),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
@@ -137,6 +139,8 @@ pub fn draw(ui: &mut Ui, w: &What) {
         Island::Github => github(ui, a),
         Island::ScreenTime => screen(ui, a),
         Island::Batteries => batteries(ui, a),
+        Island::Voice => voice(ui, a),
+        Island::Find => find(ui, a),
         Island::Wallpaper => {
             title(ui, &mut a, tr("Wallpaper"), "");
             a.cut_top(4.0);
@@ -591,6 +595,70 @@ pub fn body(ui: &mut Ui, w: &What) {
             let name = smooth_platform::util::file_stem(p);
             ui.spot(r, &name, 12.0, Act::Wallpaper(p.clone()));
         }
+    }
+}
+
+/// Utility: the voice chat that runs.
+fn voice(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let Some(call) = &st.voice else {
+        ui.empty(a, g::MIC, tr("No voice chat"), "");
+        return;
+    };
+    let mut head = a.cut_top(36.0);
+    a.cut_top(8.0);
+    ui.picture(&IconRef::App(call.exe.clone()), head.cut_left(36.0).center(32.0, 32.0));
+    head.cut_left(10.0);
+    let secs = call.since.elapsed().as_secs();
+    let time = if secs >= 3600 { format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60) } else { format!("{}:{:02}", secs / 60, secs % 60) };
+    ui.right(&time, head.cut_right(70.0), 13.0, 400, c.dim);
+    ui.text(call.name, head, 15.0, 600, c.text);
+    let meter = a.cut_top(22.0).center(a.w, 7.0);
+    ui.p.fill(meter, 3.5, c.track);
+    if call.level > 0 {
+        ui.p.fill(rect(meter.x, meter.y, (meter.w * call.level as f32 / 20.0).max(7.0), meter.h), 3.5, c.good);
+    }
+    if let Some(v) = call.volume {
+        a.cut_top(8.0);
+        ui.slider(a.cut_top(36.0), v, Some(g::SPEAKER), tr("Volume"), Slide::Voice);
+    }
+    a.cut_top(10.0);
+    let (glyph, label) = if call.muted { (g::MIC, tr("Unmute microphone")) } else { (g::MIC_OFF, tr("Mute microphone")) };
+    ui.button(a.cut_top(34.0), Some(glyph), label, if call.muted { Kind::Primary } else { Kind::Normal }, Act::VoiceMute(!call.muted));
+    ui.center(tr("In Windows, for every program"), a.cut_top(20.0), 11.5, 400, c.faint);
+    a.cut_top(4.0);
+    ui.button(a.cut_top(34.0), None, &tr("Open {}").replace("{}", call.name), Kind::Normal, Act::VoiceOpen);
+}
+
+/// Utility: what to search for, and which browser the search button opens.
+fn find(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    title(ui, &mut a, tr("Search the web"), st.cfg.search.engine.name());
+    ui.field(a.cut_top(36.0), Field::Web, tr("Type and press Enter"), Some(g::SEARCH), 14.0);
+    a.cut_top(14.0);
+    ui.text(tr("Which browser do you want to search with?"), a.cut_top(20.0), 12.5, 400, c.dim);
+    a.cut_top(4.0);
+    if st.browsers.is_empty() {
+        ui.text(tr("No browser was found"), a.cut_top(36.0), 13.0, 400, c.faint);
+    }
+    for b in &st.browsers {
+        let r = a.cut_top(44.0).inset(0.0, 2.0);
+        let on = st.cfg.search.browser == b.kind.id;
+        if on {
+            ui.card(r);
+        }
+        let s = ui.spot(r, b.kind.name, 12.0, Act::Browser(b.kind.id));
+        s.role = Role::Radio(on);
+        let mut q = r.inset(10.0, 0.0);
+        ui.picture(&IconRef::App(b.exe.clone()), q.cut_left(26.0).center(24.0, 24.0));
+        q.cut_left(10.0);
+        if on {
+            ui.p.icon(g::CHECK, q.cut_right(20.0), 14.0, c.accent);
+        }
+        if b.default {
+            ui.right(tr("Default"), q.cut_right(70.0), 12.0, 400, c.dim);
+        }
+        ui.text(b.kind.name, q, 13.5, if on { 600 } else { 400 }, c.text);
     }
 }
 

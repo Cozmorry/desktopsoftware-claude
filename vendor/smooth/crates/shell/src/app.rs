@@ -42,6 +42,8 @@ pub enum Tick {
     Stats,
     /// Utility: is the glass behind other windows still in its place?
     Sheets,
+    /// Utility: the browser of the search button has not shown a window.
+    Web,
     /// Something the pill shows has run out.
     Pill,
     Windows,
@@ -158,6 +160,7 @@ pub struct Services {
     pub media: Sender<media::Cmd>,
     pub net: Sender<net::Cmd>,
     pub batteries: Sender<os::batteries::Cmd>,
+    pub voice: Sender<os::voice::Cmd>,
     /// While something needs them.
     pub notes: Option<Sender<notify::Cmd>>,
     pub light: Sender<power::Cmd>,
@@ -267,6 +270,10 @@ pub struct App {
     memory: Memory,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
+    /// Utility: what the voice worker was told last, and the small browser window.
+    voice_told: (Vec<String>, (bool, bool)),
+    pub web_pending: Option<crate::web::Pending>,
+    pub web_window: Option<(isize, &'static str)>,
     quit: bool,
 }
 
@@ -302,6 +309,7 @@ impl App {
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
             net: net::start(link.post(Msg::Net)),
             batteries: os::batteries::start(link.post(Msg::Batteries)),
+            voice: os::voice::start(link.post(Msg::Voice)),
             notes: st.cfg.reads_notifications().then(|| notify::start(link.post(Msg::Notes))),
             light: power::brightness(link.post(Msg::Screens)),
             power: power::schemes(link.post(Msg::Schemes)),
@@ -365,6 +373,9 @@ impl App {
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
+            voice_told: Default::default(),
+            web_pending: None,
+            web_window: None,
             quit: false,
         };
         a.tidy();
@@ -531,6 +542,7 @@ impl App {
         };
         let batteries = widget == Some(Island::Batteries) || bar && self.st.cfg.bar.order.contains(&Island::Batteries);
         let _ = self.to.batteries.send(os::batteries::Cmd::On(batteries));
+        self.demand_voice(bar, widget);
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network | Island::TaskManager);
         let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
         if stats && !self.waiting(Tick::Stats) {
@@ -555,7 +567,7 @@ impl App {
         if let Some(left) = running {
             let ms = left.subsec_millis() as u64 + 2;
             self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
-        } else if home && playing {
+        } else if home && playing || widget == Some(Island::Voice) {
             self.after(Tick::Second, 1000);
         }
         // When does what the pill shows run out?
@@ -582,8 +594,26 @@ impl App {
         }
     }
 
+    /// Utility: who records matters only while the island is wanted, and levels only while somebody sees them.
+    fn demand_voice(&mut self, bar: bool, widget: Option<Island>) {
+        let on_bar = self.st.cfg.bar.order.contains(&Island::Voice);
+        let wanted = on_bar || widget == Some(Island::Voice);
+        let mics = if wanted { self.st.in_use.microphone.clone() } else { vec![] };
+        let panel = widget == Some(Island::Voice);
+        let look = (panel || bar && on_bar && self.st.voice.is_some(), panel);
+        // Only on a change: every word to it makes it read at once.
+        if mics != self.voice_told.0 {
+            let _ = self.to.voice.send(os::voice::Cmd::Mics(mics.clone()));
+        }
+        if look != self.voice_told.1 {
+            let _ = self.to.voice.send(os::voice::Cmd::Look { seen: look.0, panel: look.1 });
+        }
+        self.voice_told = (mics, look);
+    }
+
     fn tick(&mut self, t: Tick) {
         match t {
+            Tick::Web => self.web_pending = None,
             Tick::Minute => {
                 self.st.now = util::local_now();
                 self.dirty |= topic::CLOCK | topic::AGENDA;
@@ -594,6 +624,9 @@ impl App {
             Tick::Second => {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
+                }
+                if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Widget(Island::Voice)) {
+                    self.dirty |= topic::VOICE;
                 }
                 self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
             }
@@ -1036,6 +1069,20 @@ impl App {
                 if (st.mode, &st.plans) != (mode, &plans) {
                     (st.mode, st.plans) = (mode, plans);
                     self.dirty |= topic::POWER;
+                }
+            }
+            Msg::Voice(mut v) => {
+                // While its slider is being dragged it knows better.
+                if let (crate::input::Grab::Slide(Slide::Voice, ..), Some(new), Some(old)) = (&self.grab, &mut v, &st.voice) {
+                    new.volume = old.volume;
+                }
+                let gone = v.is_none();
+                if st.voice != v {
+                    st.voice = v;
+                    self.dirty |= topic::VOICE;
+                }
+                if gone && self.panel() == Some(&What::Widget(Island::Voice)) {
+                    self.close(true);
                 }
             }
             Msg::InUse(v) => {
@@ -1613,6 +1660,7 @@ impl App {
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
         self.sheets(false);
         self.activated();
+        self.web_arrived();
         // The last window of the app that is being looked at is gone, so there is nothing to look at.
         if matches!(self.panel(), Some(What::Windows(id)) if !self.st.owner.values().any(|o| o == id)) {
             self.close(!self.soft);
@@ -1933,6 +1981,11 @@ impl App {
         let watch = matches!(w, What::Quick(Quick::Sound));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
+            What::Widget(Island::Find) => {
+                self.load_browsers();
+                self.st.drafts.insert(Field::Web, TextBox::default());
+                self.set_field(Some(Field::Web));
+            }
             What::Start => {
                 self.st.drafts.insert(Field::Search, TextBox::default());
                 (self.st.results, self.st.selected) = (vec![], 0);

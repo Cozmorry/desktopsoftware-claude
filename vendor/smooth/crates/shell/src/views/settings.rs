@@ -255,6 +255,8 @@ pub fn island_name(i: Island) -> &'static str {
         Island::ShowDesktop => tr("Show desktop"),
         Island::TaskManager => tr("Task Manager"),
         Island::Batteries => tr("Device batteries"),
+        Island::Voice => tr("Voice chat"),
+        Island::Find => tr("Search button"),
     }
 }
 
@@ -444,6 +446,18 @@ fn rows(l: &mut List, p: Page) {
                 picks!(cfg.search.engine, search.engine; "Google" => Engine::Google, "DuckDuckGo" => Engine::DuckDuckGo, "Bing" => Engine::Bing, "Brave" => Engine::Brave),
             );
             l.toggle(tr("Find files"), tr("Uses the index Windows already keeps"), cfg.search.files, |c| c.search.files ^= true);
+            l.section(tr("Search button"));
+            // The browsers are looked up when the panel or the menu of the button is opened.
+            let asks = cfg.search.browser.is_empty();
+            l.button(tr("Browser"), "", smooth_platform::browsers::KINDS.iter().find(|k| k.id == cfg.search.browser).map_or(tr("Ask"), |k| k.name), Act::Open(What::Widget(Island::Find)));
+            if !asks {
+                l.button(tr("Ask again which browser"), "", tr("Ask"), Act::Set(Rc::new(|c| c.search.browser.clear())));
+            }
+            l.pick(
+                tr("Size of its window"),
+                "",
+                picks!(cfg.search.window, search.window; tr("Small") => WebSize::Small, tr("Medium") => WebSize::Medium, tr("Large") => WebSize::Large, tr("Full") => WebSize::Full),
+            );
             l.section(tr("Start"));
             l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
             l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);

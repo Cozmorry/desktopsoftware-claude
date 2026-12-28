@@ -81,6 +81,8 @@ pub enum Menu {
     Affinity(crate::views::taskman::Which),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
+    /// Utility: of the search button.
+    Search,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,6 +133,8 @@ pub enum Field {
     Tasks,
     /// Utility: the name of the device in `State::naming`.
     Device,
+    /// Utility: what to search the web for.
+    Web,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -145,6 +149,8 @@ pub enum Slide {
     Shelf,
     Shadow,
     IconSize,
+    /// Utility: how loud the program of the call is.
+    Voice,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,6 +185,14 @@ pub enum Act {
     Launch(String),
     Admin(String),
     NewWindow(String),
+    /// Utility: a private window of the browser at this path.
+    Private(String),
+    /// Utility: the search button, and a browser chosen for it by id.
+    Web,
+    Browser(&'static str),
+    /// Utility: the two buttons of a voice chat.
+    VoiceMute(bool),
+    VoiceOpen,
     Pin(String),
     Unpin(String),
     StartPin(String, bool),
@@ -406,6 +420,9 @@ pub struct State {
     /// Utility: wireless devices and their batteries, and the one that is being named.
     pub devices: Vec<os::batteries::Device>,
     pub naming: Option<String>,
+    /// Utility: the voice chat that runs, and the browsers, known once somebody has asked.
+    pub voice: Option<os::voice::Call>,
+    pub browsers: Vec<os::browsers::Browser>,
     pub battery: Option<os::power::Battery>,
     pub screens: Vec<os::power::Screen>,
     pub mode: Option<os::power::Mode>,
@@ -513,6 +530,8 @@ impl State {
             net: Default::default(),
             devices: vec![],
             naming: None,
+            voice: None,
+            browsers: vec![],
             battery: None,
             screens: vec![],
             mode: None,

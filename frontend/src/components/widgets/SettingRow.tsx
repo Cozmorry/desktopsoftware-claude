@@ -9,7 +9,7 @@ import { Switch } from '../ui/Switch';
 import { AccentPicker } from './AccentPicker';
 import { BarColourPicker } from './BarColourPicker';
 import { cleanCalendar, cleanGithub, cleanPath } from './catalog';
-import { Language, ListControl, TextControl, TownControl } from './controls';
+import { Language, ListControl, SearchBrowser, TextControl, TownControl } from './controls';
 import { GlassNamed, GlassOfWindowsApps, GlassPrograms } from './GlassWindows';
 import { Islands } from './Islands';
 import { ScreenPicker } from './ScreenPicker';
@@ -29,6 +29,7 @@ export function AutostartSwitch() {
 
 function Own({ id, options, disabled }: { id: OwnControl; options: WidgetOptions; disabled: boolean }): ReactNode {
   switch (id) {
+    case 'searchBrowser': return <SearchBrowser value={options.searchBrowser} />;
     case 'accent': return <AccentPicker value={options.accent} />;
     case 'barColour': return <BarColourPicker value={options.barColour} />;
     case 'language': return <Language value={options.language} />;

@@ -43,6 +43,7 @@ pub mod topic {
     pub const VIEW: u32 = 1 << 22;
     pub const UPDATE: u32 = 1 << 23;
     pub const PLAYERS: u32 = 1 << 24;
+    pub const VOICE: u32 = 1 << 25;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -82,6 +83,10 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Batteries) | What::Widget(I::Batteries) => POWER | EDIT | VIEW,
         What::Note => NOTES | ICONS | VIEW,
+        What::Island(I::Voice) => VOICE,
+        What::Widget(I::Voice) => VOICE | ICONS | VIEW,
+        What::Island(I::Find) => 0,
+        What::Widget(I::Find) => VIEW | EDIT | ICONS,
         What::Island(I::Memory | I::Cpu | I::Disk | I::Network | I::TaskManager) => STATS,
         What::Widget(I::TaskManager) => STATS | ICONS | NET | VIEW | EDIT | SCREEN,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,

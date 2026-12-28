@@ -581,6 +581,13 @@ impl App {
             Slide::Shadow => self.set(|c| c.look.shadow_strength = 1.5 * v),
             Slide::ShelfTint => self.set(|c| c.bar.shelf_tint = v),
             Slide::Shelf => self.set(|c| c.bar.shelf_strength = 0.15 + 0.85 * v),
+            Slide::Voice => {
+                if let Some(c) = &mut self.st.voice {
+                    c.volume = Some(v);
+                }
+                let _ = self.to.voice.send(smooth_platform::voice::Cmd::Volume(v));
+                self.dirty |= topic::VOICE;
+            }
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }
     }
@@ -677,6 +684,7 @@ impl App {
     fn home_field(&self) -> Option<Field> {
         match self.panel()? {
             What::Start => Some(Field::Search),
+            What::Widget(Island::Find) => Some(Field::Web),
             What::Clips => Some(Field::Clips),
             What::Settings(_) => Some(Field::Setting),
             What::Widget(Island::TaskManager) if self.st.tm.sheet != crate::views::taskman::Sheet::Performance => Some(Field::Tasks),
@@ -835,7 +843,7 @@ impl App {
             VK_ESCAPE if menu => return self.close_menu(),
             VK_ESCAPE => {
                 match self.st.field {
-                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Setting | Field::Tasks) => {
+                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Setting | Field::Tasks | Field::Web) => {
                         self.st.drafts.insert(f, TextBox::default());
                         self.dirty |= topic::EDIT;
                         self.edited(f);

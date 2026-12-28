@@ -88,6 +88,9 @@ export interface WidgetOptions {
   hiddenApps: string[];
   focusMinutes: number;
   searchEngine: 'google' | 'duck-duck-go' | 'bing' | 'brave';
+  /** The browser of the search button; empty asks. */
+  searchBrowser: string;
+  searchWindow: 'small' | 'medium' | 'large' | 'full';
   findFiles: boolean;
   recentFiles: boolean;
   allApps: boolean;

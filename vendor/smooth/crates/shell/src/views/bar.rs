@@ -72,14 +72,15 @@ pub fn draw(ui: &mut Ui, i: Island) {
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
-        s.alt = Act::Open(What::Menu(Menu::Bar));
+        s.alt = Act::Open(What::Menu(if i == Island::Find { Menu::Search } else { Menu::Bar }));
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
         // Without words on it, it says them when pointed at.
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
-            Island::TaskManager | Island::Batteries => Some(s.detail.clone()).filter(|t| !t.is_empty()),
+            Island::TaskManager | Island::Batteries | Island::Voice => Some(s.detail.clone()).filter(|t| !t.is_empty()),
+            Island::Find => Some(s.label.clone()),
             _ => None,
         };
     }
@@ -108,6 +109,7 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Voice => st.voice.as_ref().map_or(String::new(), |c| if c.muted { format!("{}, {}", c.name, tr("Microphone muted")) } else { c.name.into() }),
         Island::Batteries => st.devices.iter().map(|d| format!("{} {}", st.device_name(d), device_level(d))).collect::<Vec<_>>().join(", "),
         _ => String::new(),
     }
@@ -213,6 +215,8 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Network => w("Network"),
         Island::TaskManager => w("Task Manager"),
         Island::Batteries => w("Device batteries"),
+        Island::Voice => st.voice.as_ref().and_then(|_| w("Voice chat")),
+        Island::Find => Some((tr("Search the web").into(), Act::Web)),
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
@@ -401,6 +405,17 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(6.0);
             return;
         }
+        // Round, and as wide as it is high. Without a call there is nothing of the first.
+        Island::Voice => {
+            let Some(call) = &st.voice else { return };
+            let (muted, talking) = (call.muted, call.talking);
+            f.add(f.h, |ui, r| voice_dot(ui, r, muted, talking));
+            return;
+        }
+        Island::Find => {
+            f.add(f.h, |ui, r| ui.p.icon(g::SEARCH, r, 16.0, c.text));
+            return;
+        }
         _ => {}
     }
     f.gap(10.0);
@@ -554,6 +569,22 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         _ => {}
     }
     f.gap(14.0);
+}
+
+/// Utility: in a call: a dot, with a ring around it while the microphone hears something, or a crossed microphone.
+fn voice_dot(ui: &mut Ui, r: Rect, muted: bool, talking: bool) {
+    let c = ui.c;
+    let (x, y) = (r.cx(), r.cy());
+    if muted {
+        ui.p.circle(x, y, 11.0, c.track);
+        ui.p.icon(g::MIC_OFF, r, 13.0, c.dim);
+        return;
+    }
+    if talking {
+        ui.p.circle(x, y, 13.0, c.good.alpha(0.18));
+        ui.p.ring(x, y, 11.5, 2.0, 1.0, c.good, c.good);
+    }
+    ui.p.circle(x, y, 6.5, c.good);
 }
 
 /// Seconds since 1970 in UTC; the state keeps local time.

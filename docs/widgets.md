@@ -75,6 +75,81 @@ saving. On a desktop PC all of that is left out, including the Power tile.
 | On from the start | The first start of a new installation (Windows 11 on x64, by the setup, no sign of earlier widgets) turns them on and shows a window with *Turn off* (`turn_on_first`, `WidgetsAreOn.tsx`). Never after an update, in the portable copy or once somebody has turned them off |
 | Start with Windows | A Run entry named Smooth, set up when the widgets are turned on. It runs `--signin`, which starts them only if they were on when the PC was turned off: turning them off leaves `turned-off.txt` in their folder. Switching it off only marks the entry disabled, as Task Manager does, and turning the widgets on again leaves it off. An entry somebody has deleted is not made again (`starts-with-windows.txt` says it was there once) |
 
+## Voice chat, search button and private windows
+
+### Voice chat
+
+Switch on *Voice chat* under The bar. The island takes no room until a voice program
+(Discord, Discord Canary and PTB, TeamSpeak, Microsoft Teams, Zoom, Skype, Slack)
+records from a microphone, which Windows reports by itself (`platform/src/voice.rs`,
+the capture sessions that `privacy.rs` already watches). Discord's own local RPC only
+talks to apps that Discord has approved, so it is not used. Nothing is polled while
+there is no call; levels are read at most eight times a second and only while the
+island or its panel can be seen.
+
+What this can and cannot know:
+
+- **Muted or deafened inside Discord cannot be seen.** Windows only knows that the
+  program holds the microphone and what comes out of the microphone. Discord is
+  expected to keep its capture session open while you are muted or deafened (it only
+  stops sending), so the island stays, and the ring still glows when you speak. This
+  has not been measured on a real call; see the test list below.
+- The crossed microphone means the microphone is **muted in Windows**, for every
+  program. *Mute microphone* does the same as the switch in the Sound settings.
+- The time counts from when the call was first noticed, so from the start of the
+  widgets if a call already ran.
+- A program that records outside a call, such as Discord's microphone test, looks
+  like a call.
+
+### Search button
+
+The browsers are the ones Windows lists (`Clients\StartMenuInternet`, `App Paths`).
+The choice is `search.browser` in `config.toml` (empty: ask), the size of the window
+`search.window` (`small`, `medium`, `large`, `full`). The window is an ordinary
+window of the browser, started with `--new-window` (Firefox: `-new-window`) and then
+placed, because a browser that already runs ignores a size on its command line. It
+comes up with a short rise and fade unless animations are off in Windows; closing is
+left to Windows. A click while it is open brings it forward, or minimises it if it is
+in front. Text typed in the panel opens as a search of the engine chosen under Start
+and search; if the window is open, as a new tab in it. Only an `https` address made
+by the widgets is put on a command line.
+
+### Private windows
+
+| Browser | Command line | Menu says |
+| --- | --- | --- |
+| Edge | `--inprivate` | New InPrivate window |
+| Chrome, Chromium, Brave, Vivaldi, Yandex, Thorium, Iridium, Cent, Comet | `--incognito` | New Incognito window |
+| Opera, Opera GX | `--private` | New private window |
+| Firefox, LibreWolf, Waterfox, Zen, Floorp, Mullvad, Pale Moon | `-private-window` | New private window |
+| SeaMonkey | `-private` | New private window |
+
+Arc has no documented switch on Windows, so it has no entry. Firefox's switch is in
+its documentation; Pale Moon, the other Firefox forks and the smaller Chromium
+browsers follow their parent and have not each been tried.
+
+### Testing on a real desktop
+
+1. Bar settings: switch on *Voice chat* and *Search button*. The button appears left of
+   the pill; the voice island does not appear yet.
+2. Join a Discord voice channel: the round island appears within a second. Speak: a
+   ring glows. Mute in Discord and then deafen: note whether the island stays (expected:
+   yes, ring still glows). Leave the channel: it goes.
+3. Click the island: check name, running time, meter, volume slider (Discord's volume in
+   the Windows mixer follows), *Mute microphone* (Sound settings show the microphone
+   muted; the island shows a crossed microphone), *Unmute*, *Open Discord* (also with
+   Discord closed to the tray).
+4. Try Teams: it records through a web view, and should show as Microsoft Teams.
+5. Search button, first click: the panel lists your browsers with icons, the default
+   marked. Choose one: a small window comes up above the button.
+6. With the browser already running and maximised elsewhere, click again: the new window
+   (not the old one) is placed. Click once more: it minimises; again: it comes back.
+7. Repeat with Firefox, with the bar at the top, on a second screen with another scale,
+   and with animation effects off.
+8. Type words in the panel and press Enter; with the window open they open as a tab.
+9. Right-click the button: browsers, private window, Search the web, Settings.
+10. Right-click a browser on the bar and in Start: the private entry opens a private window.
+
 ## Safety
 
 - **The taskbar stays as you set it.** A hidden taskbar keeps its place on the

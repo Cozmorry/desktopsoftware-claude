@@ -22,6 +22,25 @@ export function Language({ value }: { value: string }) {
   );
 }
 
+/** The browsers the widgets know, as `browsers::Kind::id`; they list those that are installed. */
+const BROWSERS: [id: string, name: string][] = [
+  ['', 'Ask on the first click'], ['msedge', 'Microsoft Edge'], ['chrome', 'Google Chrome'], ['firefox', 'Firefox'], ['brave', 'Brave'],
+  ['opera', 'Opera'], ['opera-gx', 'Opera GX'], ['vivaldi', 'Vivaldi'], ['chromium', 'Chromium'], ['yandex', 'Yandex Browser'], ['librewolf', 'LibreWolf'],
+  ['waterfox', 'Waterfox'], ['zen', 'Zen'], ['floorp', 'Floorp'], ['mullvad', 'Mullvad Browser'], ['palemoon', 'Pale Moon'], ['seamonkey', 'SeaMonkey'],
+  ['thorium', 'Thorium'], ['iridium', 'Iridium'], ['cent', 'Cent Browser'], ['comet', 'Comet'],
+];
+
+export function SearchBrowser({ value }: { value: string }) {
+  const set = useWidgetsStore((s) => s.set);
+  return (
+    <select className="field w-52" aria-label="Browser of the search button" value={value} onChange={(event) => set('searchBrowser', event.target.value)}>
+      {BROWSERS.map(([id, name]) => (
+        <option key={id} value={id}>{name}</option>
+      ))}
+    </select>
+  );
+}
+
 /** A line of text that takes effect when it is left, or with Enter. */
 export function TextControl({ options, name, label, placeholder, clean = (text) => text.trim() }: { options: WidgetOptions; name: 'name' | 'font' | 'github'; label: string; placeholder: string; clean?: (text: string) => string }) {
   const set = useWidgetsStore((s) => s.set);

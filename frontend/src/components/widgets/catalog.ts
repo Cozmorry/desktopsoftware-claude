@@ -27,6 +27,8 @@ import {
   SquareMenu,
   SquareTerminal,
   Timer,
+  Headphones,
+  Search,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { WidgetOptions, WidgetProgram, WidgetStatus } from '../../types/widgets';
@@ -56,6 +58,8 @@ export const ISLANDS: IslandInfo[] = [
   { id: 'tray', label: 'Tray icons', hint: 'Apps in the background. Switch single ones off in quick settings', icon: Pin },
   { id: 'task-manager', label: 'Task Manager', hint: 'Processes, hardware, startup apps and services', icon: SquareActivity },
   { id: 'batteries', label: 'Device batteries', hint: 'Wireless mice, headsets, keyboards and controllers', icon: BatteryMedium },
+  { id: 'voice', label: 'Voice chat', hint: 'Only there while you are in a call, such as on Discord', icon: Headphones },
+  { id: 'search', label: 'Search button', hint: 'Searches the web in a small browser window', icon: Search },
   { id: 'show-desktop', label: 'Show desktop', hint: 'Hides all windows and brings them back', icon: Monitor },
 ];
 
@@ -115,6 +119,8 @@ export function partsFor(battery: boolean): { view: string; name: string; what: 
     { view: 'widget-disk', name: 'Disks', what: 'Free space on every drive.' },
     { view: 'widget-taskmanager', name: 'Task Manager', what: 'Processes, hardware with a graph for each part, app history, startup apps, users, details and services.' },
     { view: 'widget-batteries', name: 'Device batteries', what: 'Your wireless mouse, headset, keyboard and controller, once it is on the bar.' },
+    { view: 'widget-voice', name: 'Voice chat', what: 'While you talk on Discord or another program: how long, a level meter, its volume and a button that mutes your microphone.' },
+    { view: 'widget-search', name: 'Search button', what: 'Choose a browser once; a click then opens it in a small window above the bar.' },
     { view: 'note', name: 'Notification island', what: 'Notifications at the top of the screen, if you like.' },
   ];
 }
@@ -126,7 +132,10 @@ export function islandInfo(id: string): IslandInfo {
 /** Puts an island on the bar next to the others, or takes it off. The desktop button has its place in the corner. */
 export function toggleIsland(order: string[], id: string): string[] {
   if (order.includes(id)) return order.filter((item) => item !== id);
-  return id === 'show-desktop' ? [...order, id] : [id, ...order];
+  if (id === 'show-desktop') return [...order, id];
+  // The search button stands left of the pill, where the hand goes for it.
+  const pill = order.indexOf('pill');
+  return id === 'search' && pill >= 0 ? [...order.slice(0, pill), id, ...order.slice(pill)] : [id, ...order];
 }
 
 /** Moves the item at `index` by `step` places, staying inside the list. */

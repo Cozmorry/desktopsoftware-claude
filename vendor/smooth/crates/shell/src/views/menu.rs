@@ -45,6 +45,9 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             } else if !open {
                 v.push(i(g::WINDOW, tr("Open"), Act::Launch(id.clone())));
             }
+            if let Some(item) = private(st, id) {
+                v.push(Some(item));
+            }
             if !game {
                 v.push(i(g::SHIELD, tr("Run as administrator"), Act::Admin(id.clone())));
             }
@@ -89,6 +92,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         Menu::StartApp(id) => {
             let [run, pins, gone] = search::with_app(st, id);
             let mut v = vec![i(g::WINDOW, tr("Open"), Act::Launch(id.clone()))];
+            v.extend(private(st, id).map(Some));
             v.extend(run.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
             v.push(None);
             v.extend(pins.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
@@ -148,6 +152,26 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
         ],
         Menu::Task(key) => task(st, key),
+        Menu::Search => {
+            let mut v: Vec<_> = st
+                .browsers
+                .iter()
+                .map(|b| {
+                    let id = b.kind.id;
+                    let act = Act::Set(std::rc::Rc::new(move |c| c.search.browser = id.into()));
+                    i(if st.cfg.search.browser == id { g::CHECK } else { NONE }, b.kind.name, act)
+                })
+                .collect();
+            if !v.is_empty() {
+                v.push(None);
+            }
+            if let Some(b) = crate::web::chosen(st) {
+                v.extend(private(st, &b.exe).map(Some));
+            }
+            v.push(i(g::SEARCH, tr("Search the web"), Act::Open(What::Widget(smooth_core::config::Island::Find))));
+            v.push(i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Search))));
+            v
+        }
         Menu::Priority(w) => {
             let now = smooth_platform::procs::priority(*w);
             let names = [tr("Realtime"), tr("High"), tr("Above normal"), tr("Normal"), tr("Below normal"), tr("Low")];
@@ -198,6 +222,13 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v
         }
     }
+}
+
+/// Utility: a private window, for apps that are browsers.
+fn private(st: &State, id: &str) -> Option<Item> {
+    let (kind, exe) = crate::web::browser_of(st, id)?;
+    smooth_platform::browsers::private_switch(kind.family)?;
+    Some(Item { glyph: g::PRIVATE, label: crate::web::private_label(kind.family).into(), act: Act::Private(exe), bad: false })
 }
 
 /// Utility: what Windows' own Task Manager offers for a row, as far as programs may do it.

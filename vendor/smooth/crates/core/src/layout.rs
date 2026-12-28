@@ -51,6 +51,8 @@ fn usual(i: Island, tray: usize) -> f32 {
         Island::Ai | Island::Wallpaper | Island::ShowDesktop => 40.0,
         Island::TaskManager => 72.0,
         Island::Batteries => 150.0,
+        // Only there during a call.
+        Island::Voice | Island::Find => 40.0,
     }
 }
 /// With the gap to the next one.

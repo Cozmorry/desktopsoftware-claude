@@ -15,7 +15,7 @@ type KeysOf<V> = { [K in OptionKey]: WidgetOptions[K] extends V ? K : never }[Op
 /** Controls that are more than a switch, a choice or a slider (SettingControl.tsx). */
 export type OwnControl =
   | 'accent' | 'barColour' | 'language' | 'name' | 'font' | 'github' | 'town' | 'calendars' | 'aiSources' | 'hiddenApps' | 'muted'
-  | 'screens' | 'islands' | 'glassNamed' | 'glassWindows' | 'glassPrograms' | 'autostart';
+  | 'searchBrowser' | 'screens' | 'islands' | 'glassNamed' | 'glassWindows' | 'glassPrograms' | 'autostart';
 
 export type Control =
   | { kind: 'toggle'; key: KeysOf<boolean> }
@@ -82,7 +82,7 @@ export const SETTING_PAGES: SettingPage[] = [
     groups: [
       {
         title: 'Widgets on the bar', hint: 'From left to right. You can also drag them on the bar itself.', wide: true,
-        settings: [own('islands', ['islands', 'shrink'], 'Widgets on the bar', { wide: true, words: 'islands order add remove disks memory processor network github screen time wallpaper tray show desktop task manager batteries make room fit shrink' })],
+        settings: [own('islands', ['islands', 'shrink'], 'Widgets on the bar', { wide: true, words: 'islands order add remove disks memory processor network github screen time wallpaper tray show desktop task manager batteries voice chat discord call search button browser make room fit shrink' })],
       },
       {
         title: 'Place',
@@ -237,6 +237,8 @@ export const SETTING_PAGES: SettingPage[] = [
           toggle('recentFiles', 'Show recent files', { words: 'start documents' }),
           toggle('findFiles', 'Find files', { hint: 'Uses the index Windows already keeps.', words: 'search index documents' }),
           choose('searchEngine', 'Search the web with', [['google', 'Google'], ['duck-duck-go', 'DuckDuckGo'], ['bing', 'Bing'], ['brave', 'Brave']], { words: 'engine browser internet' }),
+          own('searchBrowser', ['searchBrowser'], 'Browser of the search button', { hint: 'The search button on the bar opens it in a small window. Switch the button on under The bar.', words: 'search round button edge chrome firefox opera brave vivaldi small window' }),
+          choose('searchWindow', 'Size of that window', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['full', 'Full']], { words: 'search browser window' }),
         ],
       },
     ],

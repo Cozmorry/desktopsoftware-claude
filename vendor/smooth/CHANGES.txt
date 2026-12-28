@@ -107,3 +107,12 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
   (state.rs, views/home.rs, views/menu.rs).
 - The task manager names the guard as a helper (views/taskman.rs, lang).
 - The name of the program in Windows (build.rs).
+- A voice chat island: there only while Discord, TeamSpeak, Teams, Zoom, Skype or
+  Slack records from a microphone, with a ring while something is heard, and a panel
+  with time, level, volume and mute (platform/voice.rs, audio.rs, app.rs, bar.rs,
+  views/widgets.rs, config.rs, lang).
+- A search button: asks once which browser, then opens it in a small window above the
+  bar; a right-click menu with the browsers (platform/browsers.rs, smallwin.rs,
+  shell/web.rs, app.rs, acts.rs, input.rs, state.rs, views, config.rs, lang).
+- "New private window" (InPrivate, Incognito) in the menu of a browser on the bar and
+  in Start (views/menu.rs, platform/browsers.rs).

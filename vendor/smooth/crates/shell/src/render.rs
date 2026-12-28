@@ -70,6 +70,7 @@ pub fn run(args: &[String]) -> Result<()> {
                     st.battery = None;
                 }
                 st.cfg.bar.order.splice(0..0, [Island::Network, Island::ScreenTime, Island::TaskManager, Island::Batteries]);
+                call(&mut st, false);
                 st.notes[0].face = val("face").map(|f| smooth_core::toast::Face { path: f.into(), round: true });
                 if let Some(p) = val("cover").and_then(|p| os::image::load(p, 640).ok()) {
                     let tint = smooth_core::color::accent(&p.rgba());
@@ -258,6 +259,29 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Note
         }
         "widget-batteries" => What::Widget(Island::Batteries),
+        "widget-voice" | "voice-muted" => {
+            call(st, name == "voice-muted");
+            What::Widget(Island::Voice)
+        }
+        "widget-search" => {
+            browsers(st);
+            What::Widget(Island::Find)
+        }
+        "bar-chat" | "bar-muted" => {
+            call(st, name == "bar-muted");
+            st.cfg.bar.order = vec![Island::Memory, Island::Find, Island::Pill, Island::Apps, Island::Voice, Island::Status];
+            return Some(vec![]);
+        }
+        "menu-private" => {
+            if let Some(a) = st.apps.iter_mut().find(|a| a.id == "MSEdge") {
+                a.target = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe".into();
+            }
+            What::Menu(Menu::App("MSEdge".into()))
+        }
+        "menu-search" => {
+            browsers(st);
+            What::Menu(Menu::Search)
+        }
         "menu-shelf" => What::Menu(Menu::Shelf),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
@@ -681,6 +705,26 @@ fn many(st: &mut State) {
 }
 
 /// A made-up day, so that every view has something to show.
+/// Utility: a voice chat on the bar, in which somebody speaks or is muted.
+fn call(st: &mut State, muted: bool) {
+    let exe = r"C:\Windows\System32\notepad.exe".to_string();
+    let since = Instant::now().checked_sub(Duration::from_secs(754)).unwrap_or_else(Instant::now);
+    st.voice = Some(os::voice::Call { name: "Discord", exe, muted, talking: !muted, level: if muted { 0 } else { 13 }, volume: Some(0.7), since });
+    for i in [Island::Find, Island::Voice] {
+        if !st.cfg.bar.order.contains(&i) {
+            st.cfg.bar.put(i);
+        }
+    }
+}
+/// Utility: a computer with three browsers. Their icons are only there where they are installed.
+fn browsers(st: &mut State) {
+    let one = |id: &str, exe: &str, default| os::browsers::KINDS.iter().find(|k| k.id == id).map(|kind| os::browsers::Browser { kind, exe: exe.into(), default });
+    let edge = one("msedge", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", true);
+    st.browsers = [edge, one("firefox", r"C:\Program Files\Mozilla Firefox\firefox.exe", false), one("chrome", r"C:\Program Files\Google\Chrome\Application\chrome.exe", false)].into_iter().flatten().collect();
+    st.cfg.search.browser = "msedge".into();
+    st.drafts.insert(Field::Web, TextBox::default());
+}
+
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();

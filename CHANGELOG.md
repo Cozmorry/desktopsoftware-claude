@@ -11,6 +11,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **Colour of the bar**: behind a maximised app the whole bar takes the colour the app
   has right beside it, so both look like one. Or keep the wallpaper, or pick your own
   colour, and choose how much colour there is. Under Widgets > Bar.
+- **Voice chat on the bar.** A small round button that is only there while you are in a
+  call on Discord, TeamSpeak, Teams, Zoom, Skype or Slack. It glows while your
+  microphone hears you, and opens a panel with the time, a level meter, the volume of
+  the program and *Mute microphone*.
+- **A search button on the bar.** Choose a browser once; a click then opens it in a
+  small window above the bar. Right-click it for the other browsers and a private window.
+- **New private window** in the right-click menu of a browser on the bar and in Start.
 
 ## [1.5.5] - 2026-12-28
 

@@ -21,6 +21,7 @@ mod ui;
 mod uia;
 mod update;
 mod views;
+mod web;
 mod win;
 
 use smooth_platform::{taskbar, util};
