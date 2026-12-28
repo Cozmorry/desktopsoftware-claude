@@ -14,7 +14,8 @@ vi.mock('../../lib/bridge', () => ({
     calls.push([command, args]);
     if (command === 'keyboard_set') saved = (args as { settings: KeyboardSettings }).settings;
     if (command === 'keyboard_labels') return { 17: 'Z' };
-    if (command === 'keyboard_watch') return null;
+    if (command === 'keyboard_watch' || command === 'keyboard_preview' || command === 'keyboard_state') return null;
+    if (command === 'keyboard_monitors') return mockKeyboard(command);
     return saved;
   }),
 }));
@@ -89,5 +90,44 @@ describe('Keyboard page', () => {
     render(<KeyboardPage />);
     fireEvent.keyDown(await screen.findByRole('group', { name: /Keys on the screen/ }), { key: 'ArrowRight' });
     expect(saved).toMatchObject({ x: 3, y: 96 });
+  });
+
+  it('shows a slider at once and saves it on release', async () => {
+    render(<KeyboardPage />);
+    const size = await screen.findByRole('slider', { name: 'Size' });
+    calls.length = 0;
+    fireEvent.change(size, { target: { value: '150' } });
+    fireEvent.change(size, { target: { value: '180' } });
+    await waitFor(() => expect(calls.some(([command]) => command === 'keyboard_preview')).toBe(true));
+    expect(calls.some(([command]) => command === 'keyboard_set')).toBe(false);
+    fireEvent.pointerUp(size);
+    expect(saved.size).toBe(180);
+    fireEvent.change(screen.getByRole('slider', { name: 'Y' }), { target: { value: '10' } });
+    fireEvent.keyUp(screen.getByRole('slider', { name: 'Y' }));
+    expect(saved.y).toBe(10);
+  });
+
+  it('sizes and places the mouse on its own, and picks monitors', async () => {
+    render(<KeyboardPage />);
+    fireEvent.click(await screen.findByRole('switch', { name: 'Same size for both' }));
+    expect(saved).toMatchObject({ sameSize: false, mouseSize: 100 });
+    expect(screen.getByRole('slider', { name: 'Mouse size' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('switch', { name: 'Move them separately' }));
+    expect(saved.separate).toBe(true);
+    expect(screen.getByRole('slider', { name: 'Mouse X' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Display 2: VG27AQ' }));
+    expect(saved.monitors).toEqual(['DISPLAY#MAIN', 'DISPLAY#SIDE']);
+  });
+
+  it('keeps a lock key lit while it is on', async () => {
+    render(<KeyboardPage />);
+    await screen.findByRole('switch', { name: 'Show the mouse' });
+    await waitFor(() => {
+      act(() => mockEmit(KEYBOARD_INPUT_EVENT, { down: [], tapped: [], on: [0x3a] }));
+      expect(key(0x3a)).toHaveAttribute('data-on', 'true');
+    });
+    expect(key(0x3a)).toHaveAttribute('data-down', 'false');
+    act(() => mockEmit(KEYBOARD_INPUT_EVENT, { down: [], tapped: [], on: [] }));
+    expect(key(0x3a)).toHaveAttribute('data-on', 'false');
   });
 });

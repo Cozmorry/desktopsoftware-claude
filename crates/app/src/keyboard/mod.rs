@@ -14,6 +14,9 @@
 #[cfg(windows)]
 mod input;
 mod parse;
+pub mod screens;
+#[cfg(windows)]
+mod watch;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -21,15 +24,20 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager};
+use core_system::displays;
+use serde::{Deserialize, Deserializer, Serialize};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
-use crate::overlay::{self, HUD_LABEL};
+use crate::overlay;
 
 pub const SETTINGS_EVENT: &str = "keyboard://settings";
 pub const INPUT_EVENT: &str = "keyboard://input";
+/// Monitors came, went or changed: ask again where to draw.
+pub const SCREENS_EVENT: &str = "keyboard://screens";
 
-const SIZES: &[&str] = &["small", "standard", "large"];
+/// Sizes in percent; 100 is what was called "standard".
+const SIZE_RANGE: std::ops::RangeInclusive<u16> = 50..=250;
+const SIDES: &[&str] = &["left", "right"];
 const STYLES: &[&str] = &["glass", "outline"];
 const COLORS: &[&str] = &["accent", "white", "green", "cyan", "yellow"];
 const LEGENDS: &[&str] = &["symbols", "names"];
@@ -48,7 +56,21 @@ pub struct KeyboardSettings {
     /// Position as a percentage of the screen (0 = left/top).
     pub x: u8,
     pub y: u8,
-    pub size: String,
+    /// Size of the keys in percent, and of the mouse too while `same_size`.
+    #[serde(deserialize_with = "size")]
+    pub size: u16,
+    pub same_size: bool,
+    #[serde(deserialize_with = "size")]
+    pub mouse_size: u16,
+    /// Which side of the keys the mouse stands on: "left" or "right".
+    pub mouse_side: String,
+    /// The mouse has a place of its own, `mouse_x` and `mouse_y`.
+    pub separate: bool,
+    pub mouse_x: u8,
+    pub mouse_y: u8,
+    /// Keys of the monitors to draw on (see `screens`): none is the main one,
+    /// "all" is every one. A monitor that is unplugged stays listed.
+    pub monitors: Vec<String>,
     /// Opacity of the glass, 0-100.
     pub opacity: u8,
     pub style: String,
@@ -56,6 +78,25 @@ pub struct KeyboardSettings {
     pub pressed_color: String,
     /// Symbols or names on keys such as Shift and Tab.
     pub legends: String,
+}
+
+/// A size in percent. Older files say "small", "standard" or "large".
+fn size<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u16, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Saved {
+        Percent(u16),
+        Name(String),
+    }
+    Ok(match Saved::deserialize(deserializer)? {
+        Saved::Percent(percent) => percent,
+        Saved::Name(name) => match name.as_str() {
+            // Keys of 30, 38 and 48 pixels, 38 being 100 %.
+            "small" => 79,
+            "large" => 126,
+            _ => 100,
+        },
+    })
 }
 
 impl Default for KeyboardSettings {
@@ -72,7 +113,14 @@ impl Default for KeyboardSettings {
             wheel: true,
             x: 2,
             y: 96,
-            size: "standard".to_owned(),
+            size: 100,
+            same_size: true,
+            mouse_size: 100,
+            mouse_side: "right".to_owned(),
+            separate: false,
+            mouse_x: 98,
+            mouse_y: 96,
+            monitors: Vec::new(),
             opacity: 55,
             style: "glass".to_owned(),
             pressed_color: "accent".to_owned(),
@@ -91,7 +139,18 @@ impl KeyboardSettings {
                 Err(format!("invalid {field}: {value}"))
             }
         };
-        check("size", &self.size, SIZES)?;
+        check("mouse side", &self.mouse_side, SIDES)?;
+        if !SIZE_RANGE.contains(&self.size) || !SIZE_RANGE.contains(&self.mouse_size) {
+            return Err("sizes go from 50 to 250 percent".to_owned());
+        }
+        if self.monitors.len() > 32
+            || self
+                .monitors
+                .iter()
+                .any(|key| key != screens::ALL && !displays::is_key(key))
+        {
+            return Err("unknown monitor".to_owned());
+        }
         check("style", &self.style, STYLES)?;
         check("pressed colour", &self.pressed_color, COLORS)?;
         check("key legends", &self.legends, LEGENDS)?;
@@ -103,7 +162,8 @@ impl KeyboardSettings {
                 return Err(format!("key listed twice: {code}"));
             }
         }
-        if self.x > 100 || self.y > 100 || self.opacity > 100 {
+        let percents = [self.x, self.y, self.mouse_x, self.mouse_y, self.opacity];
+        if percents.iter().any(|value| *value > 100) {
             return Err("position and opacity are percentages".to_owned());
         }
         Ok(())
@@ -128,19 +188,34 @@ impl KeyboardSettings {
 /// Who is told about key presses.
 #[derive(Default)]
 struct Sinks {
-    /// The overlay window: the keys are switched on.
+    /// The overlay windows that are open (see `overlay::sync_hud`).
+    huds: Mutex<Vec<String>>,
+    /// The keys are switched on.
     hud: AtomicBool,
     /// The app's window: the Keyboard page is open and can be seen.
     page: AtomicBool,
+    /// What was last said, for a window that opens later: a lock key may
+    /// have been on for hours.
+    last: Mutex<parse::Input>,
 }
 
 impl Sinks {
     fn send(&self, app: &AppHandle, input: &parse::Input) {
+        *self.last.lock().unwrap() = parse::Input {
+            tapped: Vec::new(),
+            ..input.clone()
+        };
         if self.hud.load(Ordering::Relaxed) {
-            let _ = app.emit_to(HUD_LABEL, INPUT_EVENT, input);
+            self.to_huds(app, INPUT_EVENT, input);
         }
         if self.page.load(Ordering::Relaxed) {
             let _ = app.emit_to("main", INPUT_EVENT, input);
+        }
+    }
+
+    fn to_huds<S: Serialize + Clone>(&self, app: &AppHandle, event: &str, payload: S) {
+        for label in self.huds.lock().unwrap().iter() {
+            let _ = app.emit_to(label.as_str(), event, payload.clone());
         }
     }
 }
@@ -150,6 +225,9 @@ struct Running {
     shown: Vec<u16>,
     #[cfg(windows)]
     listener: Option<input::Listener>,
+    /// For the monitors, while the keys are on or their page is open.
+    #[cfg(windows)]
+    watcher: Option<watch::Watcher>,
 }
 
 /// Keyboard overlay settings (`keyboard-overlay.json` in the data folder) and
@@ -188,12 +266,27 @@ impl KeyboardStore {
         Ok(())
     }
 
+    /// The overlay windows that are open, to send the keys to.
+    pub fn set_huds(&self, labels: Vec<String>) {
+        *self.sinks.huds.lock().unwrap() = labels;
+    }
+
     /// Starts, restarts or stops the thread to match what is wanted.
     pub fn sync(&self, app: &AppHandle) {
         let mut running = self.running.lock().unwrap();
         let settings = self.get();
         let page = self.sinks.page.load(Ordering::Relaxed);
         self.sinks.hud.store(settings.enabled, Ordering::Relaxed);
+        #[cfg(windows)]
+        if !(settings.enabled || page) {
+            running.watcher = None;
+        } else if running.watcher.is_none() {
+            let handle = app.clone();
+            running.watcher = watch::Watcher::start(move || {
+                overlay::sync_hud(&handle);
+                let _ = handle.emit(SCREENS_EVENT, ());
+            });
+        }
         let shown = if settings.enabled || page {
             settings.shown()
         } else {
@@ -239,7 +332,84 @@ pub async fn keyboard_set(
     overlay::sync_hud(&app);
     store.sync(&app);
     let _ = app.emit(SETTINGS_EVENT, &settings);
+    // The windows stay, but which of them draws the keys may have changed.
+    let _ = app.emit(SCREENS_EVENT, ());
     Ok(settings)
+}
+
+/// Shows settings on the screen without saving them, while a slider or the
+/// keys themselves are being dragged.
+#[tauri::command]
+pub fn keyboard_preview(
+    app: AppHandle,
+    store: tauri::State<'_, KeyboardStore>,
+    settings: KeyboardSettings,
+) -> Result<(), String> {
+    settings.validate()?;
+    store.sinks.to_huds(&app, SETTINGS_EVENT, settings);
+    Ok(())
+}
+
+/// What is held and which lock keys are on, for a window that just opened.
+#[tauri::command]
+pub fn keyboard_state(store: tauri::State<'_, KeyboardStore>) -> parse::Input {
+    store.sinks.last.lock().unwrap().clone()
+}
+
+/// Where the overlay window that asks may draw the keys.
+#[tauri::command]
+pub async fn keyboard_screen(
+    window: WebviewWindow,
+    store: tauri::State<'_, KeyboardStore>,
+) -> Result<screens::HudScreen, String> {
+    Ok(screens::screen_of(
+        window.label(),
+        &store.get().monitors,
+        &displays::list(),
+    ))
+}
+
+/// One monitor, for the picker and the preview.
+#[derive(Serialize)]
+pub struct KeyboardMonitor {
+    key: String,
+    number: u32,
+    name: String,
+    primary: bool,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    work: [i32; 4],
+    dpi: u32,
+}
+
+/// The connected monitors, in the order Windows numbers them.
+#[tauri::command]
+pub async fn keyboard_monitors() -> Vec<KeyboardMonitor> {
+    let mut found: Vec<KeyboardMonitor> = displays::list()
+        .into_iter()
+        .map(|d| KeyboardMonitor {
+            key: d.key,
+            number: d.number,
+            name: d.name,
+            primary: d.primary,
+            x: d.x,
+            y: d.y,
+            width: d.width,
+            height: d.height,
+            work: d.work,
+            dpi: d.dpi,
+        })
+        .collect();
+    found.sort_by_key(|monitor| monitor.number);
+    found
+}
+
+/// The chosen monitors while the keys are on, for the overlay windows.
+pub fn chosen_monitors(app: &AppHandle) -> Option<Vec<String>> {
+    let settings = app.try_state::<KeyboardStore>()?.get();
+    settings.enabled.then_some(settings.monitors)
 }
 
 /// The Keyboard page says whether it can be seen, so its preview lights up.
@@ -254,21 +424,20 @@ pub fn keyboard_watch(app: AppHandle, store: tauri::State<'_, KeyboardStore>, ac
 pub fn keyboard_labels() -> HashMap<u16, String> {
     #[cfg(windows)]
     {
-        parse::KEYS
+        let mut labels: HashMap<u16, String> = parse::KEYS
             .iter()
             .filter_map(|code| input::key_letter(*code).map(|letter| (*code, letter)))
-            .collect()
+            .collect();
+        // The right Alt key is AltGr on layouts that type characters with it.
+        if input::has_alt_gr() {
+            labels.insert(0xE038, "AltGr".to_owned());
+        }
+        labels
     }
     #[cfg(not(windows))]
     {
         HashMap::new()
     }
-}
-
-/// Whether the keys are switched on, for the overlay window to stay open.
-pub fn is_on(app: &AppHandle) -> bool {
-    app.try_state::<KeyboardStore>()
-        .is_some_and(|store| store.get().enabled)
 }
 
 #[cfg(test)]
@@ -297,7 +466,23 @@ mod tests {
                 ..Default::default()
             },
             KeyboardSettings {
-                size: "huge".to_owned(),
+                size: 49,
+                ..Default::default()
+            },
+            KeyboardSettings {
+                mouse_size: 251,
+                ..Default::default()
+            },
+            KeyboardSettings {
+                mouse_side: "top".to_owned(),
+                ..Default::default()
+            },
+            KeyboardSettings {
+                mouse_y: 101,
+                ..Default::default()
+            },
+            KeyboardSettings {
+                monitors: vec!["the big one".to_owned()],
                 ..Default::default()
             },
             KeyboardSettings {
@@ -327,6 +512,21 @@ mod tests {
             settings.shown(),
             [0x11, parse::MOUSE_LEFT, parse::MOUSE_RIGHT]
         );
+    }
+
+    #[test]
+    fn the_old_sizes_become_percentages() {
+        for (saved, percent) in [("small", 79), ("standard", 100), ("large", 126)] {
+            let text = format!(r#"{{"size":"{saved}","x":50}}"#);
+            let settings: KeyboardSettings = serde_json::from_str(&text).unwrap();
+            assert_eq!((settings.size, settings.x), (percent, 50));
+            assert!(settings.same_size && !settings.separate && settings.monitors.is_empty());
+            assert!(settings.validate().is_ok());
+        }
+        let settings: KeyboardSettings = serde_json::from_str(r#"{"size":180}"#).unwrap();
+        assert_eq!(settings.size, 180);
+        let saved = serde_json::to_value(settings).unwrap();
+        assert_eq!(saved["size"], 180);
     }
 
     #[test]

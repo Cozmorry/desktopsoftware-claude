@@ -4,15 +4,20 @@ import { KeyPicker } from '../../keyboard/KeyPicker';
 import { KeyboardLive } from '../../keyboard/KeyboardLive';
 import { KeyboardPreview } from '../../keyboard/KeyboardPreview';
 import { PRESSED } from '../../keyboard/looks';
-import type { KeyboardSettings, PressedColor } from '../../keyboard/types';
+import { areaOf, pixelsOf, targets, WHOLE } from '../../keyboard/monitors';
+import { ScreensPicker } from '../../keyboard/ScreensPicker';
+import { SIZE_MAX, SIZE_MIN } from '../../keyboard/size';
+import type { KeyboardMonitor, KeyboardSettings, PressedColor } from '../../keyboard/types';
 import { useKeyboardSettings } from '../../keyboard/useKeyboardSettings';
 import { usePresses } from '../../keyboard/usePresses';
+import { useScreenAnswer } from '../../keyboard/useScreens';
 import { invoke } from '../../lib/bridge';
 import { cn } from '../../lib/cn';
 import { WATCHED_EVENT, onBackendEvent } from '../../lib/events';
 import { Skeleton } from '../ui/Display';
 import { GlassCard } from '../ui/GlassCard';
 import { SegmentedControl } from '../ui/SegmentedControl';
+import { Slider } from '../ui/Slider';
 import { Switch } from '../ui/Switch';
 
 const COLOURS: { value: PressedColor; label: string }[] = [
@@ -44,6 +49,31 @@ function Row({ label, hint, children }: { label: string; hint?: string | undefin
   );
 }
 
+/** The corner or edge buttons of one piece. */
+function Spots({ x, y, onPick }: { x: number; y: number; onPick: (x: number, y: number) => void }) {
+  return (
+    <div className="grid grid-cols-3 gap-1.5">
+      {POSITIONS.map((spot) => {
+        const active = x === spot.x && y === spot.y;
+        return (
+          <button
+            key={spot.label}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onPick(spot.x, spot.y)}
+            className={cn(
+              'rounded-full border px-2 py-1 text-[11.5px] font-medium transition-colors',
+              active ? 'border-transparent bg-accent text-[var(--on-accent)]' : 'border-[var(--border)] text-muted hover:text-text',
+            )}
+          >
+            {spot.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** Tells the shell while this page can be seen, so the preview lights up. */
 function useWatching() {
   useEffect(() => {
@@ -66,9 +96,11 @@ function useWatching() {
 
 /** The keyboard overlay: which keys, where, and how they look. */
 export function KeyboardPage() {
-  const { settings, letters, update, error } = useKeyboardSettings();
+  const { settings, letters, update, preview, commit, error } = useKeyboardSettings();
   const store = usePresses('main');
   useWatching();
+  // Asked again when the keys are switched, which starts the watching.
+  const monitors = useScreenAnswer<KeyboardMonitor[]>('keyboard_monitors', settings?.enabled) ?? [];
   const setKeys = useCallback((keys: number[]) => void update({ keys }), [update]);
 
   if (!settings) {
@@ -79,6 +111,25 @@ export function KeyboardPage() {
     );
   }
   const set = (patch: Partial<KeyboardSettings>) => void update(patch);
+  // The preview takes the shape of the first monitor that shows the keys.
+  const on = targets(settings.monitors, monitors);
+  const shownOn = monitors.find((monitor) => on.includes(monitor.key));
+  const screen = shownOn ? pixelsOf(shownOn) : { width: window.screen.width || 1920, height: window.screen.height || 1080 };
+  const apart = settings.separate && settings.mouse;
+  const slider = (label: string, key: 'size' | 'mouseSize' | 'x' | 'y' | 'mouseX' | 'mouseY' | 'opacity') => {
+    const size = key === 'size' || key === 'mouseSize';
+    return (
+      <Slider
+        label={label}
+        value={settings[key]}
+        min={size ? SIZE_MIN : 0}
+        max={size ? SIZE_MAX : 100}
+        suffix={size ? '%' : ''}
+        onSlide={(value) => preview({ [key]: value })}
+        onCommit={commit}
+      />
+    );
+  };
   const switchRow = (label: string, key: 'mouse' | 'sideButtons' | 'wheel', hint?: string) => (
     <Row label={label} hint={hint}>
       <Switch label={label} checked={settings[key]} disabled={key !== 'mouse' && !settings.mouse} onChange={() => set({ [key]: !settings[key] })} />
@@ -113,19 +164,6 @@ export function KeyboardPage() {
       </GlassCard>
       <GlassCard title="Style" className="xl:col-span-5">
         <div className="flex flex-col gap-3">
-          <Row label="Size">
-            <SegmentedControl
-              label="Size"
-              size="sm"
-              value={settings.size}
-              onChange={(size) => set({ size })}
-              options={[
-                { value: 'small', label: 'Small' },
-                { value: 'standard', label: 'Standard' },
-                { value: 'large', label: 'Large' },
-              ]}
-            />
-          </Row>
           <Row label="Look">
             <SegmentedControl
               label="Look"
@@ -138,19 +176,7 @@ export function KeyboardPage() {
               ]}
             />
           </Row>
-          <label className="flex items-center gap-3 text-[12.5px] text-muted">
-            <span className="w-[56px] shrink-0">Glass</span>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={settings.opacity}
-              onChange={(event) => set({ opacity: Number(event.target.value) })}
-              className="h-1.5 min-w-0 flex-1 cursor-pointer accent-[var(--accent)]"
-              aria-label="Opacity of the glass"
-            />
-            <span className="tabular w-9 text-right font-semibold text-text">{settings.opacity}</span>
-          </label>
+          {slider('Glass', 'opacity')}
           <Row label="Pressed key">
             <div className="flex gap-1.5">
               {COLOURS.map((colour) => (
@@ -187,42 +213,78 @@ export function KeyboardPage() {
         <KeyPicker keys={settings.keys} letters={letters} symbols={settings.legends === 'symbols'} onChange={setKeys} />
       </GlassCard>
 
-      <GlassCard title="Where they are" subtitle="Your screen. Drag the keys, or use the arrow keys." className="xl:col-span-7">
+      <GlassCard title="Where they are" subtitle={`${shownOn ? `Display ${shownOn.number}` : 'Your screen'}. Drag them, or use the arrow keys.`} className="xl:col-span-7">
         <div className="mx-auto w-full max-w-[720px]">
-          <KeyboardPreview settings={settings} letters={letters} store={store} onMove={(x, y) => set({ x, y })} />
+          <KeyboardPreview
+            settings={settings}
+            letters={letters}
+            store={store}
+            screen={screen}
+            area={shownOn ? areaOf(shownOn) : WHOLE}
+            onSlide={preview}
+            onCommit={commit}
+            onMove={set}
+          />
         </div>
       </GlassCard>
-      <div className="flex flex-col gap-4 xl:col-span-5">
-        <GlassCard title="Position" subtitle="A corner, an edge or the middle.">
-          <div className="grid grid-cols-2 gap-1.5">
-            {POSITIONS.map((spot) => {
-              const active = settings.x === spot.x && settings.y === spot.y;
-              return (
-                <button
-                  key={spot.label}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => set({ x: spot.x, y: spot.y })}
-                  className={cn(
-                    'rounded-full border px-2 py-1 text-[11.5px] font-medium transition-colors',
-                    active ? 'border-transparent bg-accent text-[var(--on-accent)]' : 'border-[var(--border)] text-muted hover:text-text',
-                  )}
-                >
-                  {spot.label}
-                </button>
-              );
-            })}
-          </div>
-        </GlassCard>
+      <GlassCard title="Size and position" subtitle="X goes from left to right, Y from top to bottom." className="xl:col-span-5">
+        <div className="flex flex-col gap-3">
+          {settings.mouse && (
+            <Row label="Same size for both" hint="Keys and mouse">
+              <Switch
+                label="Same size for both"
+                checked={settings.sameSize}
+                // The mouse starts from the size it has.
+                onChange={() => set(settings.sameSize ? { sameSize: false, mouseSize: settings.size } : { sameSize: true })}
+              />
+            </Row>
+          )}
+          {slider(settings.sameSize || !settings.mouse ? 'Size' : 'Key size', 'size')}
+          {settings.mouse && !settings.sameSize && slider('Mouse size', 'mouseSize')}
+          <hr className="border-[var(--border)]" />
+          {apart && <span className="text-[12px] font-semibold text-text">Keys</span>}
+          <Spots x={settings.x} y={settings.y} onPick={(x, y) => set({ x, y })} />
+          {slider(apart ? 'Keys X' : 'X', 'x')}
+          {slider(apart ? 'Keys Y' : 'Y', 'y')}
+          {apart && (
+            <>
+              <hr className="border-[var(--border)]" />
+              <span className="text-[12px] font-semibold text-text">Mouse</span>
+              <Spots x={settings.mouseX} y={settings.mouseY} onPick={(mouseX, mouseY) => set({ mouseX, mouseY })} />
+              {slider('Mouse X', 'mouseX')}
+              {slider('Mouse Y', 'mouseY')}
+            </>
+          )}
+        </div>
+      </GlassCard>
 
-        <GlassCard title="Mouse">
-          <div className="flex flex-col gap-3">
-            {switchRow('Show the mouse', 'mouse')}
-            {switchRow('Side buttons', 'sideButtons', 'Mouse buttons 4 and 5')}
-            {switchRow('Wheel', 'wheel', 'Press, scroll up and down')}
-          </div>
-        </GlassCard>
-      </div>
+      <GlassCard title="Monitors" subtitle="Click the ones that show the keys." className="xl:col-span-7">
+        <ScreensPicker monitors={monitors} chosen={settings.monitors} onChange={(chosen) => set({ monitors: chosen })} />
+      </GlassCard>
+      <GlassCard title="Mouse" className="xl:col-span-5">
+        <div className="flex flex-col gap-3">
+          {switchRow('Show the mouse', 'mouse')}
+          {switchRow('Side buttons', 'sideButtons', 'Mouse buttons 4 and 5')}
+          {switchRow('Wheel', 'wheel', 'Press, scroll up and down')}
+          <Row label="Move them separately" hint="The mouse gets its own place">
+            <Switch label="Move them separately" checked={settings.separate} disabled={!settings.mouse} onChange={() => set({ separate: !settings.separate })} />
+          </Row>
+          {settings.mouse && !settings.separate && (
+            <Row label="Mouse stands">
+              <SegmentedControl
+                label="Mouse stands"
+                size="sm"
+                value={settings.mouseSide}
+                onChange={(mouseSide) => set({ mouseSide })}
+                options={[
+                  { value: 'left', label: 'Left' },
+                  { value: 'right', label: 'Right' },
+                ]}
+              />
+            </Row>
+          )}
+        </div>
+      </GlassCard>
 
       <p className="px-1 text-[11.5px] text-muted xl:col-span-12">
         Exclusive fullscreen games draw over everything, including this. Windows shows no keys on the lock screen or on administrator (UAC) prompts. Keys typed into programs run as administrator are only seen if this app

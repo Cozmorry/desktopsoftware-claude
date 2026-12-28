@@ -1,7 +1,4 @@
-import type { KeyboardSettings, PressedColor } from './types';
-
-/** Pixels of one key unit, the space between keys included. */
-export const UNIT: Record<KeyboardSettings['size'], number> = { small: 30, standard: 38, large: 48 };
+import type { PressedColor } from './types';
 
 /** Fill and text of a pressed key. */
 export const PRESSED: Record<PressedColor, { fill: string; ink: string }> = {

@@ -13,9 +13,25 @@ on, and it can also be switched from the overlay controls (Alt+W).
   those of your keyboard layout.
 - **Mouse**: left and right button, the wheel (press, and a short mark when you
   scroll) and the side buttons, mouse buttons 4 and 5.
-- **Style**: size, glass or outline, opacity, the colour of a pressed key,
-  symbols or names on keys such as Shift and Tab, and the position (drag it in
-  the preview, or use the arrow keys there).
+- **Style**: glass or outline, opacity, the colour of a pressed key, and symbols
+  or names on keys such as Shift and Tab. Ctrl and Alt are always words, and the
+  right Alt says AltGr on layouts that type characters with it. With symbols the
+  Windows and menu keys show their drawn signs.
+- **Lock keys**: Caps, Num and Scroll lock stay lit, with a small light, while
+  they are on.
+- **Size**: 50 to 250 percent. *Same size for both* is on to begin with; off,
+  the keys and the mouse have a slider each. What would not fit on a screen is
+  drawn smaller there.
+- **Position**: the corner buttons, the X (left to right) and Y (top to bottom)
+  sliders, or drag in the preview (or arrow keys there). Positions are measured
+  in the screen without the taskbar. The mouse stands left or right of the keys,
+  or, with *Move them separately*, anywhere of its own.
+- **Monitors**: one, several or all of them; the main one to begin with. A chosen
+  monitor that is unplugged is remembered, and meanwhile the keys show on the
+  main one.
+
+Sliders and dragging show on the screen at once; the file is written when you let
+go.
 
 ## Privacy
 
@@ -26,7 +42,9 @@ Only the state of the keys that are shown leaves the input thread. It goes to
 the overlay window, and to the app window while the Keyboard page is open.
 Other keys are dropped the moment they are read. Nothing is logged, stored,
 counted, sent anywhere, put into telemetry or written to the audit log. The one
-thing saved is your choice of keys and style (`keyboard-overlay.json`).
+thing saved is your choice of keys and style (`keyboard-overlay.json`; sizes
+saved as small, standard or large by older builds become 79, 100 and 126 %).
+The state of a lock key is told only for a lock key that is shown.
 
 ## Limits
 
@@ -36,12 +54,29 @@ thing saved is your choice of keys and style (`keyboard-overlay.json`).
   runs as administrator, too.
 - Side buttons that the mouse maker's software turns into keys or shortcuts
   show as those keys, not as buttons 4 and 5.
-- It is drawn on the primary monitor.
+- A full-screen program covers the taskbar, but the keys still keep clear of
+  where it would be.
+- Windows promises a background program no up-to-date state of the lock keys
+  (see below). If one is ever shown the wrong way round, press it twice.
+- Each monitor besides the main one costs one more web view page: roughly 35 to
+  65 MB (measured with headless Edge, not with the app itself).
 
 ## How it works
 
-- The keys are drawn by the performance overlay's click-through window
-  (`index.html#overlay`), which shows either or both. No second web view.
+- The keys are drawn by click-through windows (`index.html#overlay`). On the
+  main monitor it is the performance overlay's window, which shows either or
+  both; every other chosen monitor has a window of its own (`overlay-kb-2`),
+  in the same WebView2 browser processes. One window across all monitors was
+  not used: a web view has one scale, which is wrong with mixed scaling, and
+  the surface would cover the gaps and monitors that were not chosen.
+- Monitors plugged in or out and a moved taskbar arrive as `WM_DISPLAYCHANGE`
+  and `WM_SETTINGCHANGE` on a hidden window of its own thread, which exists only
+  while the keys are on or the page is open. Nothing is polled.
+- Lock keys are read with `GetKeyState` on the input thread: at the start, 80 ms
+  after such a key is pressed, and once a second while one is shown (another
+  program can switch them). A background thread's reading can lag, so a press
+  that Raw Input saw flips the light at once; readings replace that as soon as
+  they have been seen to change, and until then only a changed reading counts.
 - Input is read with **Raw Input** (`RIDEV_INPUTSINK`) on a message-only window,
   on a thread of its own (`crates/app/src/keyboard`). There is no keyboard or
   mouse hook and nothing is injected. The thread exists only while the overlay

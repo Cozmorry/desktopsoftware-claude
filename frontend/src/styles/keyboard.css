@@ -13,6 +13,9 @@
     font-family: var(--font-sans);
     user-select: none;
   }
+  .kb-overlay[data-mouse='left'] {
+    flex-direction: row-reverse;
+  }
   .kb-cell {
     position: absolute;
     padding: calc(var(--u) * 0.05);
@@ -54,6 +57,30 @@
     opacity: 0;
     transition: opacity 120ms linear;
   }
+  /* A lock key that is on: lit a little quieter than a press, with the small
+     light real keyboards have. */
+  .kb-key[data-on='true'] {
+    color: var(--kb-press-ink);
+    text-shadow: none;
+  }
+  .kb-key[data-on='true']::after {
+    opacity: 0.82;
+  }
+  .kb-key[data-on='true']::before {
+    content: '';
+    position: absolute;
+    z-index: 1;
+    top: calc(var(--u) * 0.1);
+    right: calc(var(--u) * 0.1);
+    width: calc(var(--u) * 0.14);
+    height: calc(var(--u) * 0.14);
+    border-radius: 50%;
+    background: var(--kb-press-ink);
+  }
+  .kb-icon {
+    display: block;
+  }
+
   /* Instant on the way down; only the release fades. */
   .kb-key[data-down='true'] {
     color: var(--kb-press-ink);

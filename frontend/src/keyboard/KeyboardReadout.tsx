@@ -1,14 +1,18 @@
 import { memo, useMemo, type CSSProperties } from 'react';
+import { KeyFace } from './KeyFace';
 import { legend } from './keys';
-import { PRESSED, UNIT } from './looks';
+import { PRESSED } from './looks';
 import { layoutKeys, type PlacedKey } from './layout';
 import { MouseDrawing } from './MouseDrawing';
 import type { PressStore } from './press';
-import { useLit } from './usePresses';
+import { mouseUnits, sizes } from './size';
+import { useLit, useOn } from './usePresses';
 import type { KeyboardSettings } from './types';
 
-const Key = memo(function Key({ placed, text, store }: { placed: PlacedKey; text: string; store: PressStore }) {
+const Key = memo(function Key({ placed, letters, symbols, store }: { placed: PlacedKey; letters: Record<number, string>; symbols: boolean; store: PressStore }) {
   const lit = useLit(store, placed.key.scan);
+  const on = useOn(store, placed.key.scan);
+  const long = !(symbols && placed.key.icon) && legend(placed.key, letters, symbols).length > 2;
   return (
     <div
       className="kb-cell"
@@ -19,8 +23,8 @@ const Key = memo(function Key({ placed, text, store }: { placed: PlacedKey; text
         height: `calc(var(--u) * ${placed.h})`,
       }}
     >
-      <div className="kb-key" data-key={placed.key.scan} data-down={lit} data-long={text.length > 2}>
-        <span>{text}</span>
+      <div className="kb-key" data-key={placed.key.scan} data-down={lit} data-on={on} data-long={long}>
+        <KeyFace def={placed.key} letters={letters} symbols={symbols} />
       </div>
     </div>
   );
@@ -28,32 +32,45 @@ const Key = memo(function Key({ placed, text, store }: { placed: PlacedKey; text
 
 /**
  * The keys and the mouse as they are drawn over the screen. Used by the real
- * overlay and by the preview, so the preview is exact.
+ * overlay and by the preview, so the preview is exact. `part` draws one of the
+ * two, where the mouse has a place of its own; `room` is what there is of the
+ * screen, which nothing outgrows.
  */
-export function KeyboardReadout({ settings, letters, store }: { settings: KeyboardSettings; letters: Record<number, string>; store: PressStore }) {
+export function KeyboardReadout({
+  settings,
+  letters,
+  store,
+  part = 'both',
+  room,
+}: {
+  settings: KeyboardSettings;
+  letters: Record<number, string>;
+  store: PressStore;
+  part?: 'both' | 'keys' | 'mouse';
+  room?: { width: number; height: number } | undefined;
+}) {
   const layout = useMemo(() => layoutKeys(settings.keys), [settings.keys]);
-  const unit = UNIT[settings.size];
-  const keys = layout.keys.length > 0;
-  if (!keys && !settings.mouse) return null;
-  // The mouse keeps its shape beside one row of keys and beside six.
-  const mouseUnits = keys ? Math.min(4.5, Math.max(3.4, layout.height)) : 4;
+  const units = sizes(settings, layout, room);
+  const keys = part !== 'mouse' && layout.keys.length > 0;
+  const mouse = part !== 'keys' && settings.mouse;
+  if (!keys && !mouse) return null;
   const pressed = PRESSED[settings.pressedColor];
   const style = {
-    '--u': `${unit}px`,
+    '--u': `${keys ? units.key : units.mouse}px`,
     '--kb-a': settings.opacity / 100,
     '--kb-press': pressed.fill,
     '--kb-press-ink': pressed.ink,
   } as CSSProperties;
   return (
-    <div className="kb-overlay" data-style={settings.style} style={style}>
+    <div className="kb-overlay" data-style={settings.style} data-mouse={settings.mouseSide} style={style}>
       {keys && (
-        <div className="relative" style={{ width: unit * layout.width, height: unit * layout.height }}>
+        <div className="relative" style={{ width: units.key * layout.width, height: units.key * layout.height }}>
           {layout.keys.map((placed) => (
-            <Key key={placed.key.scan} placed={placed} text={legend(placed.key, letters, settings.legends === 'symbols')} store={store} />
+            <Key key={placed.key.scan} placed={placed} letters={letters} symbols={settings.legends === 'symbols'} store={store} />
           ))}
         </div>
       )}
-      {settings.mouse && <MouseDrawing height={unit * mouseUnits} wheel={settings.wheel} sideButtons={settings.sideButtons} store={store} />}
+      {mouse && <MouseDrawing height={units.mouse * mouseUnits(layout)} wheel={settings.wheel} sideButtons={settings.sideButtons} store={store} />}
     </div>
   );
 }

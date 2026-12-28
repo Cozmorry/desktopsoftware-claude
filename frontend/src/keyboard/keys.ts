@@ -13,6 +13,8 @@ export interface KeyDef {
   label: string;
   /** Printed instead when symbols are wanted. */
   symbol?: string;
+  /** Drawn instead when symbols are wanted, as on Windows keyboards. */
+  icon?: 'windows' | 'menu';
   x: number;
   y: number;
   w: number;
@@ -51,7 +53,7 @@ const ROWS: Row[] = [
   [0x0b, 'Digit0', '0', '0', 10, 1.25],
   [0x0c, 'Minus', 'Minus', '-', 11, 1.25],
   [0x0d, 'Equal', 'Equals', '=', 12, 1.25],
-  [0x0e, 'Backspace', 'Backspace', 'Backspace', 13, 1.25, 2, 1, '⌫'],
+  [0x0e, 'Backspace', 'Backspace', 'Backspace', 13, 1.25, 2, 1, '⟵'],
   [0x0f, 'Tab', 'Tab', 'Tab', 0, 2.25, 1.5, 1, '⇥'],
   [0x10, 'KeyQ', 'Q', 'Q', 1.5, 2.25],
   [0x11, 'KeyW', 'W', 'W', 2.5, 2.25],
@@ -78,7 +80,7 @@ const ROWS: Row[] = [
   [0x26, 'KeyL', 'L', 'L', 9.75, 3.25],
   [0x27, 'Semicolon', 'Semicolon', ';', 10.75, 3.25],
   [0x28, 'Quote', 'Apostrophe', '\'', 11.75, 3.25],
-  [0x1c, 'Enter', 'Enter', 'Enter', 12.75, 3.25, 2.25, 1, '⏎'],
+  [0x1c, 'Enter', 'Enter', 'Enter', 12.75, 3.25, 2.25, 1, '↵'],
   [0x2a, 'ShiftLeft', 'Left Shift', 'Shift', 0, 4.25, 2.25, 1, '⇧'],
   [0x2c, 'KeyZ', 'Z', 'Z', 2.25, 4.25],
   [0x2d, 'KeyX', 'X', 'X', 3.25, 4.25],
@@ -91,14 +93,14 @@ const ROWS: Row[] = [
   [0x34, 'Period', 'Full stop', '.', 10.25, 4.25],
   [0x35, 'Slash', 'Slash', '/', 11.25, 4.25],
   [0x36, 'ShiftRight', 'Right Shift', 'Shift', 12.25, 4.25, 2.75, 1, '⇧'],
-  [0x1d, 'ControlLeft', 'Left Ctrl', 'Ctrl', 0, 5.25, 1.25, 1, '⌃'],
-  [0xe05b, 'MetaLeft', 'Left Windows key', 'Win', 1.25, 5.25, 1.25, 1, '⊞'],
-  [0x38, 'AltLeft', 'Left Alt', 'Alt', 2.5, 5.25, 1.25, 1, '⌥'],
+  [0x1d, 'ControlLeft', 'Left Ctrl', 'Ctrl', 0, 5.25, 1.25],
+  [0xe05b, 'MetaLeft', 'Left Windows key', 'Win', 1.25, 5.25, 1.25],
+  [0x38, 'AltLeft', 'Left Alt', 'Alt', 2.5, 5.25, 1.25],
   [0x39, 'Space', 'Space', 'Space', 3.75, 5.25, 6.25, 1, ''],
-  [0xe038, 'AltRight', 'Right Alt', 'AltGr', 10, 5.25, 1.25],
-  [0xe05c, 'MetaRight', 'Right Windows key', 'Win', 11.25, 5.25, 1.25, 1, '⊞'],
-  [0xe05d, 'ContextMenu', 'Menu', 'Menu', 12.5, 5.25, 1.25, 1, '≣'],
-  [0xe01d, 'ControlRight', 'Right Ctrl', 'Ctrl', 13.75, 5.25, 1.25, 1, '⌃'],
+  [0xe038, 'AltRight', 'Right Alt', 'Alt', 10, 5.25, 1.25],
+  [0xe05c, 'MetaRight', 'Right Windows key', 'Win', 11.25, 5.25, 1.25],
+  [0xe05d, 'ContextMenu', 'Menu', 'Menu', 12.5, 5.25, 1.25],
+  [0xe01d, 'ControlRight', 'Right Ctrl', 'Ctrl', 13.75, 5.25, 1.25],
   [0xe052, 'Insert', 'Insert', 'Ins', 15.25, 1.25],
   [0xe047, 'Home', 'Home', 'Home', 16.25, 1.25],
   [0xe049, 'PageUp', 'Page up', 'PgUp', 17.25, 1.25],
@@ -123,14 +125,17 @@ const ROWS: Row[] = [
   [0x50, 'Numpad2', 'Numpad 2', '2', 19.5, 4.25],
   [0x51, 'Numpad3', 'Numpad 3', '3', 20.5, 4.25],
   [0x4e, 'NumpadAdd', 'Numpad plus', '+', 21.5, 2.25, 1, 2],
-  [0xe01c, 'NumpadEnter', 'Numpad Enter', 'Enter', 21.5, 4.25, 1, 2, '⏎'],
+  [0xe01c, 'NumpadEnter', 'Numpad Enter', 'Enter', 21.5, 4.25, 1, 2, '↵'],
   [0x52, 'Numpad0', 'Numpad 0', '0', 18.5, 5.25, 2],
   [0x53, 'NumpadDecimal', 'Numpad decimal', '.', 20.5, 5.25],
 ];
 
-export const ALL_KEYS: KeyDef[] = ROWS.map(([scan, dom, name, label, x, y, w = 1, h = 1, symbol]) => ({
-  scan, dom, name, label, x, y, w, h, ...(symbol === undefined ? {} : { symbol }),
-}));
+const ICONS: Record<number, 'windows' | 'menu'> = { 0xe05b: 'windows', 0xe05c: 'windows', 0xe05d: 'menu' };
+
+export const ALL_KEYS: KeyDef[] = ROWS.map(([scan, dom, name, label, x, y, w = 1, h = 1, symbol]) => {
+  const icon = ICONS[scan];
+  return { scan, dom, name, label, x, y, w, h, ...(symbol === undefined ? {} : { symbol }), ...(icon ? { icon } : {}) };
+});
 
 export const KEY_BY_SCAN = new Map(ALL_KEYS.map((key) => [key.scan, key]));
 export const KEY_BY_DOM = new Map(ALL_KEYS.map((key) => [key.dom, key]));
@@ -157,9 +162,13 @@ export const PRESETS: { name: string; keys: number[] }[] = [
   { name: 'Whole keyboard', keys: ALL_KEYS.map((key) => key.scan) },
 ];
 
+/** The right Alt key: "AltGr" on layouts that type with it, else "Alt". */
+const RIGHT_ALT = 0xe038;
+
 /** What is printed on a key: the layout's letter, a symbol or the name. */
 export function legend(key: KeyDef, letters: Record<number, string>, symbols: boolean): string {
   // Keys with a fixed name (Esc, the numpad) are not asked for their letter.
-  const typed = key.label.length === 1 && key.x < 15.25 ? letters[key.scan] : undefined;
+  const asked = key.scan === RIGHT_ALT || (key.label.length === 1 && key.x < 15.25);
+  const typed = asked ? letters[key.scan] : undefined;
   return typed ?? (symbols ? (key.symbol ?? key.label) : key.label);
 }

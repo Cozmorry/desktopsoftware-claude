@@ -30,11 +30,12 @@ export function KeyboardLive({ settings, letters, store }: { settings: KeyboardS
   return (
     <div
       ref={box}
-      className="grid min-h-[260px] w-full place-items-center overflow-hidden rounded-[14px] border border-[var(--glass-border)] p-4"
+      className="flex min-h-[260px] w-full flex-col justify-center overflow-hidden rounded-[14px] border border-[var(--glass-border)] p-4"
       style={{ background: 'linear-gradient(135deg, rgb(var(--accent-rgb) / 0.18), rgb(0 0 0 / 0.55) 45%, rgb(0 0 0 / 0.75))' }}
     >
-      <div className="grid place-items-center" style={{ height }}>
-        <div ref={keys} className="w-max" style={{ transform: `scale(${scale})` }}>
+      {/* A row, so what is wider than the room hangs over on both sides alike. */}
+      <div className="flex w-full items-center justify-center" style={{ height }}>
+        <div ref={keys} className="w-max shrink-0" style={{ transform: `scale(${scale})` }}>
           <KeyboardReadout settings={settings} letters={letters} store={store} />
         </div>
       </div>

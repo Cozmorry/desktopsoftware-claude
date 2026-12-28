@@ -28,7 +28,17 @@ At its top you switch between **Utility**, **Booster** (Driver Booster) and **Wi
 
 Under **Monitor > Keyboard**. Choose keys on the drawing of the keyboard or take
 a preset, then switch it on: the keys and the mouse appear over your games and
-apps and light up as you press them. Everyone who sees your screen or stream
+apps and light up as you press them. Caps, Num and Scroll lock stay lit while
+they are on.
+
+- **Size and position**: a size in percent, one for keys and mouse or one each,
+  and sliders for left to right (X) and top to bottom (Y). *Move them separately*
+  gives the mouse its own place.
+- **Monitors**: click the ones that should show the keys. The main one is the
+  default; if a chosen monitor is unplugged, the keys show on the main one until
+  it is back.
+
+Everyone who sees your screen or stream
 sees them, so switch it off before you type a password. Details:
 [keyboard-overlay.md](keyboard-overlay.md).
 

@@ -2,7 +2,8 @@ import { Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '../components/ui/Button';
 import { cn } from '../lib/cn';
-import { ALL_KEYS, BOARD, KEY_BY_DOM, PRESETS, legend } from './keys';
+import { ALL_KEYS, BOARD, KEY_BY_DOM, PRESETS } from './keys';
+import { KeyFace } from './KeyFace';
 import { neighbour, type Direction } from './layout';
 
 const ARROWS: Record<string, Direction> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
@@ -101,7 +102,9 @@ export function KeyPicker({ keys, letters, symbols, onChange }: { keys: number[]
                   height: `${(key.h / BOARD.height) * 100}%`,
                 }}
               >
-                <span>{legend(key, letters, symbols)}</span>
+                <span>
+                  <KeyFace def={key} letters={letters} symbols={symbols} />
+                </span>
               </button>
             );
           })}

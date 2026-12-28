@@ -16,6 +16,8 @@ export function createPressStore() {
   const lit = new Set<number>();
   const timers = new Map<number, number>();
   const listeners = new Map<number, Set<() => void>>();
+  /** Lock keys that are on. */
+  let on = new Set<number>();
 
   const settle = (id: number) => {
     window.clearTimeout(timers.get(id));
@@ -39,8 +41,14 @@ export function createPressStore() {
         until.set(id, now + (id === MOUSE.wheelUp || id === MOUSE.wheelDown ? TICK_MS : MIN_LIT_MS));
       }
       new Set([...before, ...down, ...input.tapped]).forEach(settle);
+      const were = on;
+      on = new Set(input.on ?? []);
+      for (const id of new Set([...were, ...on])) {
+        if (were.has(id) !== on.has(id)) listeners.get(id)?.forEach((listener) => listener());
+      }
     },
     isLit: (id: number) => lit.has(id),
+    isOn: (id: number) => on.has(id),
     subscribe(id: number, listener: () => void) {
       const set = listeners.get(id) ?? new Set<() => void>();
       set.add(listener);

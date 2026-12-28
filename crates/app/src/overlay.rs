@@ -8,7 +8,8 @@
 //! Both are separate windows of the same frontend (`index.html#overlay` and
 //! `index.html#overlay-panel`). They get live numbers from the regular
 //! metrics snapshot event, and settings changes from `overlay://settings`.
-//! The HUD covers the primary monitor and is transparent to the mouse, so it
+//! The HUD covers the primary monitor (the keys of the keyboard overlay can
+//! have one on other monitors too) and is transparent to the mouse, so it
 //! never steals clicks; it shows over windowed and borderless games, not over
 //! exclusive fullscreen.
 
@@ -20,6 +21,8 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
+
+use crate::keyboard::screens;
 
 pub const HUD_LABEL: &str = "overlay";
 pub const PANEL_LABEL: &str = "overlay-panel";
@@ -236,38 +239,78 @@ fn monitor_bounds(app: &AppHandle) -> Option<(PhysicalPosition<i32>, PhysicalSiz
     Some((*monitor.position(), *monitor.size()))
 }
 
-/// Shows or closes the HUD: it is open while the statistics or the keys
-/// (`keyboard`) are on, and draws whichever that is.
+/// Opens, moves and closes the HUD windows: one on the main monitor while the
+/// statistics or the keys are there, and one on each other monitor that has
+/// the keys (see `keyboard::screens`).
 pub fn sync_hud(app: &AppHandle) {
-    let enabled = app
+    // A command and the watcher of the monitors may both ask.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap();
+
+    let statistics = app
         .try_state::<OverlayStore>()
-        .is_some_and(|store| store.get().enabled)
-        || crate::keyboard::is_on(app);
-    let existing = app.get_webview_window(HUD_LABEL);
-    if !enabled {
-        if let Some(window) = existing {
+        .is_some_and(|store| store.get().enabled);
+    let keys = crate::keyboard::chosen_monitors(app);
+    // Not asked while there is nothing to show.
+    let displays = if statistics || keys.is_some() {
+        core_system::displays::list()
+    } else {
+        Vec::new()
+    };
+    let plan = screens::plan(statistics, keys.as_deref(), &displays);
+    if let Some(store) = app.try_state::<crate::keyboard::KeyboardStore>() {
+        store.set_huds(plan.iter().map(|hud| hud.label.clone()).collect());
+    }
+    for (label, window) in app.webview_windows() {
+        let hud = label == HUD_LABEL || label.starts_with(screens::EXTRA_PREFIX);
+        if hud && !plan.iter().any(|wanted| wanted.label == label) {
             let _ = window.close();
         }
-        return;
     }
-    if existing.is_some() {
-        return;
+    for hud in plan {
+        let rect = match hud.rect {
+            Some([x, y, width, height]) => Some((
+                PhysicalPosition::new(x, y),
+                PhysicalSize::new(width.max(0) as u32, height.max(0) as u32),
+            )),
+            None => monitor_bounds(app),
+        };
+        let Some((position, size)) = rect else {
+            continue;
+        };
+        match app.get_webview_window(&hud.label) {
+            // The monitors may have moved since it opened.
+            Some(window) => {
+                let _ = window.set_position(position);
+                let _ = window.set_size(size);
+            }
+            None => open_hud(app, &hud.label, position, size),
+        }
     }
-    let Some((position, size)) = monitor_bounds(app) else {
-        return;
+}
+
+fn open_hud(
+    app: &AppHandle,
+    label: &str,
+    position: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+) {
+    let title = if label == HUD_LABEL {
+        "Performance overlay"
+    } else {
+        "Keys on the screen"
     };
-    let built =
-        WebviewWindowBuilder::new(app, HUD_LABEL, WebviewUrl::App("index.html#overlay".into()))
-            .title("Performance overlay")
-            .transparent(true)
-            .decorations(false)
-            .shadow(false)
-            .always_on_top(true)
-            .skip_taskbar(true)
-            .resizable(false)
-            .focused(false)
-            .visible(false)
-            .build();
+    let built = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html#overlay".into()))
+        .title(title)
+        .transparent(true)
+        .decorations(false)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focused(false)
+        .visible(false)
+        .build();
     match built {
         Ok(window) => {
             let _ = window.set_position(position);

@@ -1,4 +1,4 @@
-export type KeyboardSize = 'small' | 'standard' | 'large';
+export type MouseSide = 'left' | 'right';
 export type KeyboardStyle = 'glass' | 'outline';
 export type PressedColor = 'accent' | 'white' | 'green' | 'cyan' | 'yellow';
 export type KeyLegends = 'symbols' | 'names';
@@ -14,7 +14,17 @@ export interface KeyboardSettings {
   /** Position as a percentage of the screen, 0 = left / top. */
   x: number;
   y: number;
-  size: KeyboardSize;
+  /** Size of the keys in percent (50-250), and of the mouse too while `sameSize`. */
+  size: number;
+  sameSize: boolean;
+  mouseSize: number;
+  mouseSide: MouseSide;
+  /** The mouse has a place of its own, `mouseX` and `mouseY`. */
+  separate: boolean;
+  mouseX: number;
+  mouseY: number;
+  /** Keys of the monitors to draw on: none is the main one, "all" is every one. */
+  monitors: string[];
   /** Opacity of the glass, 0-100. */
   opacity: number;
   style: KeyboardStyle;
@@ -26,10 +36,45 @@ export interface KeyboardSettings {
 export interface KeyboardInput {
   down: number[];
   tapped: number[];
+  /** The shown lock keys (Caps, Num, Scroll lock) that are on. */
+  on?: number[];
+}
+
+/** Mirrors `KeyboardMonitor` in crates/app/src/keyboard/mod.rs: physical pixels. */
+export interface KeyboardMonitor {
+  key: string;
+  number: number;
+  name: string;
+  primary: boolean;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Without the taskbar: left, top, width, height. */
+  work: [number, number, number, number];
+  /** 96 is 100 %. */
+  dpi: number;
+}
+
+/** A part of a monitor, as fractions of it. */
+export interface Area {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** Mirrors `HudScreen` in crates/app/src/keyboard/screens.rs. */
+export interface HudScreen {
+  keys: boolean;
+  area: Area;
 }
 
 export const KEYBOARD_SETTINGS_EVENT = 'keyboard://settings';
 export const KEYBOARD_INPUT_EVENT = 'keyboard://input';
+/** Settings being dragged, for the screen only. */
+export const KEYBOARD_PREVIEW_EVENT = 'keyboard://preview';
+export const KEYBOARD_SCREENS_EVENT = 'keyboard://screens';
 
 /** Mouse buttons and wheel ticks, numbered above every scan code (as in Rust). */
 export const MOUSE = {

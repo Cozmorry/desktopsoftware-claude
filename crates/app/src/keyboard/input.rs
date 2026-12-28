@@ -16,6 +16,11 @@
 //! one `GetRawInputBuffer`. That is at most 125 wake-ups a second, and at
 //! most one event per 8 ms to the windows. It is subscribed to the mouse only
 //! when the mouse is shown, and to the keyboard only when keys are.
+//!
+//! Whether Caps, Num and Scroll lock are on is read with `GetKeyState` on this
+//! thread: when it starts, shortly after such a key is pressed, and once a
+//! second while one is shown (another program can toggle them without a key).
+//! How that is weighed against the presses seen is in `parse::Lock`.
 
 use std::sync::mpsc;
 use std::thread::JoinHandle;
@@ -24,7 +29,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK_EX, MapVirtualKeyW,
+    GetAsyncKeyState, GetKeyState, MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK_EX, MapVirtualKeyW, VkKeyScanW,
 };
 use windows::Win32::UI::Input::{
     GetRawInputBuffer, GetRawInputData, GetRegisteredRawInputDevices, HRAWINPUT, RAWINPUTDEVICE,
@@ -38,8 +43,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::w;
 
 use super::parse::{
-    Input, MOUSE_LEFT, MOUSE_MIDDLE, MOUSE_RIGHT, MOUSE_X1, MOUSE_X2, PAUSE, Tracker,
-    for_each_block, read_block,
+    CAPS_LOCK, Input, MOUSE_LEFT, MOUSE_MIDDLE, MOUSE_RIGHT, MOUSE_X1, MOUSE_X2, NUM_LOCK, PAUSE,
+    SCROLL_LOCK, Tracker, for_each_block, read_block,
 };
 
 const STOP: u32 = WM_APP + 1;
@@ -48,6 +53,8 @@ const BATCH: Duration = Duration::from_millis(8);
 /// While a shown key is held, how often its release is looked for in case it
 /// went somewhere else (locked session, UAC prompt, elevated program).
 const CHECK: Duration = Duration::from_secs(1);
+/// After a lock key is pressed, when its state is read.
+const AFTER_LOCK: Duration = Duration::from_millis(80);
 const MOUSE_USAGE: u16 = 2;
 const KEYBOARD_USAGE: u16 = 6;
 
@@ -177,8 +184,17 @@ fn listen(tracker: &mut Tracker, send: &dyn Fn(Input)) {
     // u64 for the 8-byte alignment GetRawInputBuffer asks for.
     let mut buffer = vec![0u64; 1024];
     let mut checked = Instant::now();
+    // When to read the lock keys again after a press.
+    let mut reread: Option<Instant> = None;
+    let locks = tracker.locks().next().is_some();
+    read_locks(tracker);
+    if let Some(input) = tracker.take() {
+        send(input);
+    }
     loop {
-        let timeout = if tracker.holding() {
+        let timeout = if reread.is_some() {
+            AFTER_LOCK.as_millis() as u32
+        } else if tracker.holding() || locks {
             CHECK.as_millis() as u32
         } else {
             u32::MAX
@@ -201,13 +217,47 @@ fn listen(tracker: &mut Tracker, send: &dyn Fn(Input)) {
             // Safe: the message just retrieved (DefWindowProc cleans up).
             unsafe { DispatchMessageW(&message) };
         }
-        if tracker.holding() && checked.elapsed() >= CHECK {
-            tracker.release_lost(is_down);
+        let due = reread.is_some_and(|at| Instant::now() >= at);
+        if checked.elapsed() >= CHECK {
+            if tracker.holding() {
+                tracker.release_lost(is_down);
+            }
+            read_locks(tracker);
             checked = Instant::now();
         }
+        if due {
+            read_locks(tracker);
+            reread = None;
+        }
         if let Some(input) = tracker.take() {
+            if input.tapped.iter().any(|code| is_lock(*code)) {
+                reread = Some(Instant::now() + AFTER_LOCK);
+            }
             send(input);
         }
+    }
+}
+
+fn is_lock(code: u16) -> bool {
+    matches!(code, CAPS_LOCK | NUM_LOCK | SCROLL_LOCK)
+}
+
+/// Reads which of the shown lock keys are on. Touches nothing when none is.
+fn read_locks(tracker: &mut Tracker) {
+    let codes: Vec<u16> = tracker.locks().collect();
+    for code in codes {
+        let vk = match code {
+            CAPS_LOCK => 0x14,
+            NUM_LOCK => 0x90,
+            _ => 0x91,
+        };
+        // Safe: reads one key's state; the low bit is the toggle. Asking
+        // for another key first nudges Windows to bring the state up to date.
+        let on = unsafe {
+            GetKeyState(0);
+            GetKeyState(vk) & 1 != 0
+        };
+        tracker.read_lock(code, on);
     }
 }
 
@@ -293,6 +343,19 @@ fn is_down(code: u16) -> bool {
         (None, 0x45) => held(0x90),
         (None, _) => held(virtual_key(code)),
     }
+}
+
+/// Whether the layout types characters with AltGr (Ctrl + Alt), so that the
+/// right Alt key says so.
+pub fn has_alt_gr() -> bool {
+    "@\u{20ac}{}[]\\|~\u{b5}\u{b2}\u{a7}\u{df}\u{105}\u{159}\u{142}"
+        .encode_utf16()
+        .any(|unit| {
+            // Safe: plain table lookup. The high byte holds the modifiers,
+            // 2 being Ctrl and 4 Alt; -1 means the layout cannot type it.
+            let found = unsafe { VkKeyScanW(unit) };
+            found != -1 && (found >> 8) & 6 == 6
+        })
 }
 
 /// The character a key types without Shift in the app's keyboard layout, so

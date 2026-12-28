@@ -1,5 +1,5 @@
 import { KEY_BY_DOM, KEY_BY_SCAN } from '../keyboard/keys';
-import { KEYBOARD_INPUT_EVENT, KEYBOARD_SETTINGS_EVENT, MOUSE, type KeyboardSettings } from '../keyboard/types';
+import { KEYBOARD_INPUT_EVENT, KEYBOARD_SETTINGS_EVENT, MOUSE, type KeyboardMonitor, type KeyboardSettings } from '../keyboard/types';
 import { mockEmit } from './events';
 
 /**
@@ -15,12 +15,27 @@ let settings: KeyboardSettings = {
   wheel: true,
   x: 2,
   y: 96,
-  size: 'standard',
+  size: 100,
+  sameSize: true,
+  mouseSize: 100,
+  mouseSide: 'right',
+  separate: false,
+  mouseX: 98,
+  mouseY: 96,
+  monitors: [],
   opacity: 55,
   style: 'glass',
   pressedColor: 'accent',
   legends: 'symbols',
 };
+
+/** Two monitors, the second one larger and scaled. */
+const MONITORS: KeyboardMonitor[] = [
+  { key: 'DISPLAY#MAIN', number: 1, name: 'EK220Q', primary: true, x: 0, y: 0, width: 1920, height: 1080, work: [0, 0, 1920, 1032], dpi: 96 },
+  { key: 'DISPLAY#SIDE', number: 2, name: 'VG27AQ', primary: false, x: 1920, y: -180, width: 2560, height: 1440, work: [1920, -180, 2560, 1380], dpi: 120 },
+];
+const LOCKS = [0x3a, 0x45, 0x46];
+const locked = new Set<number>();
 
 const BUTTONS = [MOUSE.left, MOUSE.middle, MOUSE.right, MOUSE.x1, MOUSE.x2];
 /** Quiet this long, and the preview presses keys on its own. */
@@ -30,7 +45,7 @@ const held = new Set<number>();
 let stop: (() => void) | undefined;
 
 function emit(tapped: number[] = []) {
-  mockEmit(KEYBOARD_INPUT_EVENT, { down: [...held], tapped });
+  mockEmit(KEYBOARD_INPUT_EVENT, { down: [...held], tapped, on: [...locked] });
 }
 
 function follow(): () => void {
@@ -38,6 +53,9 @@ function follow(): () => void {
   const change = (id: number | undefined, down: boolean) => {
     if (id === undefined || held.has(id) === down) return;
     used = Date.now();
+    if (down && LOCKS.includes(id)) {
+      if (!locked.delete(id)) locked.add(id);
+    }
     if (down) held.add(id);
     else held.delete(id);
     emit(down ? [id] : []);
@@ -82,6 +100,14 @@ export function mockKeyboard(command: string, args?: Record<string, unknown>): u
       return null;
     case 'keyboard_labels':
       return {};
+    case 'keyboard_preview':
+      return null;
+    case 'keyboard_state':
+      return { down: [], tapped: [], on: [...locked] };
+    case 'keyboard_monitors':
+      return MONITORS;
+    case 'keyboard_screen':
+      return { keys: true, area: { left: 0, top: 0, width: 1, height: 1 } };
     default:
       return settings;
   }

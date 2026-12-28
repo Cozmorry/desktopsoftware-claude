@@ -23,6 +23,12 @@ pub const WHEEL_DOWN: u16 = 0xF007;
 /// Pause sends an E1 sequence; this stands for it.
 pub const PAUSE: u16 = 0xE11D;
 
+/// Caps lock, Num lock and Scroll lock stay lit while they are on.
+pub const CAPS_LOCK: u16 = 0x3A;
+pub const NUM_LOCK: u16 = 0x45;
+pub const SCROLL_LOCK: u16 = 0x46;
+const LOCKS: [u16; 3] = [CAPS_LOCK, NUM_LOCK, SCROLL_LOCK];
+
 /// Every key of a full ANSI keyboard, by scan code (set 1; `0xE0xx` for the
 /// extended ones). The frontend draws the same list (`keyboard/keys.ts`).
 pub const KEYS: &[u16] = &[
@@ -145,6 +151,22 @@ pub fn key_code(make: u16, flags: u16) -> Option<u16> {
 pub struct Input {
     pub down: Vec<u16>,
     pub tapped: Vec<u16>,
+    /// The shown lock keys that are on.
+    pub on: Vec<u16>,
+}
+
+/// One shown lock key.
+///
+/// What a thread in the background reads of a toggle can lag behind, and
+/// Windows promises nothing about it. So a press seen flips the light at once,
+/// and a reading takes over as soon as readings have shown that they move;
+/// until then only a reading that changes is believed.
+#[derive(Debug, Default)]
+struct Lock {
+    code: u16,
+    on: bool,
+    read: Option<bool>,
+    proven: bool,
 }
 
 /// Which of the shown keys are down.
@@ -157,20 +179,49 @@ pub struct Tracker {
     changed: bool,
     /// The second half of Pause (0x45 with no real key) is on its way.
     pause: bool,
+    locks: Vec<Lock>,
 }
 
 impl Tracker {
     pub fn new(mut shown: Vec<u16>) -> Self {
         shown.sort_unstable();
         shown.dedup();
+        let locks = LOCKS
+            .iter()
+            .filter(|code| shown.binary_search(code).is_ok())
+            .map(|code| Lock {
+                code: *code,
+                ..Lock::default()
+            })
+            .collect();
         Self {
             shown,
+            locks,
             ..Self::default()
         }
     }
 
     pub fn holding(&self) -> bool {
         !self.down.is_empty()
+    }
+
+    /// The shown lock keys, to read their state.
+    pub fn locks(&self) -> impl Iterator<Item = u16> {
+        self.locks.iter().map(|lock| lock.code)
+    }
+
+    /// Takes what Windows says about one lock key.
+    pub fn read_lock(&mut self, code: u16, on: bool) {
+        let Some(lock) = self.locks.iter_mut().find(|lock| lock.code == code) else {
+            return;
+        };
+        let moved = lock.read.is_some_and(|before| before != on);
+        lock.proven |= moved;
+        if lock.proven || lock.read.is_none() {
+            self.changed |= lock.on != on;
+            lock.on = on;
+        }
+        lock.read = Some(on);
     }
 
     fn set(&mut self, code: u16, down: bool) {
@@ -186,6 +237,9 @@ impl Tracker {
                     self.tapped.push(code);
                 }
                 self.changed = true;
+                if let Some(lock) = self.locks.iter_mut().find(|lock| lock.code == code) {
+                    lock.on = !lock.on;
+                }
             }
             (Some(at), false) => {
                 self.down.swap_remove(at);
@@ -259,6 +313,12 @@ impl Tracker {
         Some(Input {
             down: self.down.clone(),
             tapped: std::mem::take(&mut self.tapped),
+            on: self
+                .locks
+                .iter()
+                .filter(|lock| lock.on)
+                .map(|lock| lock.code)
+                .collect(),
         })
     }
 }
@@ -425,6 +485,44 @@ mod tests {
             vkey: 0xFF,
         });
         assert_eq!(tracker.take().unwrap().down, Vec::<u16>::new());
+    }
+
+    #[test]
+    fn a_lock_key_that_is_on_stays_on() {
+        let mut tracker = Tracker::new(vec![CAPS_LOCK, NUM_LOCK, 0x11]);
+        assert_eq!(tracker.locks().collect::<Vec<_>>(), [CAPS_LOCK, NUM_LOCK]);
+        // Already on when the overlay starts.
+        tracker.read_lock(CAPS_LOCK, true);
+        tracker.read_lock(NUM_LOCK, false);
+        assert_eq!(tracker.take().unwrap().on, [CAPS_LOCK]);
+        // Released, still on.
+        tracker.apply(key(CAPS_LOCK, BREAK));
+        assert_eq!(tracker.take(), None);
+        // A reading that is not shown is ignored.
+        tracker.read_lock(SCROLL_LOCK, true);
+        assert_eq!(tracker.take(), None);
+        // Another program switches it off.
+        tracker.read_lock(CAPS_LOCK, false);
+        assert_eq!(tracker.take().unwrap().on, Vec::<u16>::new());
+    }
+
+    #[test]
+    fn a_reading_that_never_moves_does_not_undo_a_press() {
+        let mut tracker = Tracker::new(vec![CAPS_LOCK]);
+        tracker.read_lock(CAPS_LOCK, false);
+        tracker.apply(key(CAPS_LOCK, 0));
+        assert_eq!(tracker.take().unwrap().on, [CAPS_LOCK]);
+        // Holding it repeats; it does not flip again.
+        tracker.apply(key(CAPS_LOCK, 0));
+        tracker.apply(key(CAPS_LOCK, BREAK));
+        tracker.read_lock(CAPS_LOCK, false);
+        assert_eq!(tracker.take().unwrap().on, [CAPS_LOCK]);
+        // Once readings move, they have the last word: here a press that
+        // Windows did not count (Shift may be what turns Caps lock off).
+        tracker.read_lock(CAPS_LOCK, true);
+        tracker.apply(key(CAPS_LOCK, 0));
+        tracker.read_lock(CAPS_LOCK, true);
+        assert_eq!(tracker.take().unwrap().on, [CAPS_LOCK]);
     }
 
     #[test]

@@ -1,32 +1,103 @@
 import { Monitor } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { OverlayPlacement } from '../overlay/OverlayReadout';
-import { KeyboardReadout } from './KeyboardReadout';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { parts, type Part } from './parts';
+import { Placed } from './Placed';
 import type { PressStore } from './press';
-import type { KeyboardSettings } from './types';
+import type { Area, KeyboardSettings } from './types';
 
 const clamp = (value: number) => Math.round(Math.min(100, Math.max(0, value)));
 
+/** The settings that hold the place of a piece. */
+const place = (part: Part, x: number, y: number): Partial<KeyboardSettings> => (part === 'mouse' ? { mouseX: x, mouseY: y } : { x, y });
+
+/** One piece in the preview: drag it, or focus it and use the arrow keys. */
+function Draggable({
+  name,
+  x,
+  y,
+  children,
+  onDrag,
+  onDrop,
+  onStep,
+}: {
+  name: string;
+  x: number;
+  y: number;
+  children: ReactNode;
+  onDrag: (x: number, y: number) => void;
+  onDrop: () => void;
+  onStep: (x: number, y: number) => void;
+}) {
+  /** Where in the piece it was taken hold of. */
+  const hold = useRef<{ dx: number; dy: number } | null>(null);
+  const move = (event: React.PointerEvent<HTMLElement>) => {
+    const room = event.currentTarget.closest('.kb-area')?.getBoundingClientRect();
+    if (!hold.current || !room) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const free = { x: room.width - rect.width, y: room.height - rect.height };
+    onDrag(
+      free.x > 0 ? clamp(((event.clientX - room.left - hold.current.dx) / free.x) * 100) : x,
+      free.y > 0 ? clamp(((event.clientY - room.top - hold.current.dy) / free.y) * 100) : y,
+    );
+  };
+  const drop = () => {
+    if (!hold.current) return;
+    hold.current = null;
+    onDrop();
+  };
+  return (
+    <div
+      tabIndex={0}
+      role="group"
+      aria-label={`${name}, ${x}% across and ${y}% down. Drag, or use the arrow keys to move.`}
+      className="cursor-grab touch-none rounded-[8px] active:cursor-grabbing"
+      onPointerDown={(event) => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        hold.current = { dx: event.clientX - rect.left, dy: event.clientY - rect.top };
+      }}
+      onPointerMove={move}
+      onPointerUp={drop}
+      onPointerCancel={drop}
+      onKeyDown={(event) => {
+        const step = event.shiftKey ? 10 : 1;
+        const by: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+        const delta = by[event.key];
+        if (!delta) return;
+        event.preventDefault();
+        onStep(clamp(x + delta[0]), clamp(y + delta[1]));
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
 /**
- * The screen in small: the keys exactly where and how they are on the real
- * one. Drag them, or focus them and use the arrow keys.
+ * The chosen monitor in small: the keys exactly where and how they are on the
+ * real one, and the room the taskbar takes.
  */
 export function KeyboardPreview({
   settings,
   letters,
   store,
+  screen,
+  area,
+  onSlide,
+  onCommit,
   onMove,
 }: {
   settings: KeyboardSettings;
   letters: Record<number, string>;
   store: PressStore;
-  onMove: (x: number, y: number) => void;
+  screen: { width: number; height: number };
+  area: Area;
+  onSlide: (patch: Partial<KeyboardSettings>) => void;
+  onCommit: () => void;
+  onMove: (patch: Partial<KeyboardSettings>) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(640);
-  /** Where the keys are while being dragged, before it is saved. */
-  const [drag, setDrag] = useState<{ x: number; y: number; dx: number; dy: number } | null>(null);
-  const screen = { width: window.screen.width || 1920, height: window.screen.height || 1080 };
   const scale = width / screen.width;
 
   useEffect(() => {
@@ -37,38 +108,7 @@ export function KeyboardPreview({
     return () => observer.disconnect();
   }, []);
 
-  const shown = drag ? { ...settings, x: drag.x, y: drag.y } : settings;
-
-  const grab = (event: React.PointerEvent<HTMLElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setDrag({ x: settings.x, y: settings.y, dx: event.clientX - rect.left, dy: event.clientY - rect.top });
-  };
-  const move = (event: React.PointerEvent<HTMLElement>) => {
-    const screenBox = box.current?.getBoundingClientRect();
-    if (!drag || !screenBox) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const free = { x: screenBox.width - rect.width, y: screenBox.height - rect.height };
-    setDrag({
-      ...drag,
-      x: free.x > 0 ? clamp(((event.clientX - screenBox.left - drag.dx) / free.x) * 100) : drag.x,
-      y: free.y > 0 ? clamp(((event.clientY - screenBox.top - drag.dy) / free.y) * 100) : drag.y,
-    });
-  };
-  const drop = () => {
-    if (!drag) return;
-    setDrag(null);
-    if (drag.x !== settings.x || drag.y !== settings.y) onMove(drag.x, drag.y);
-  };
-  const nudge = (event: React.KeyboardEvent) => {
-    const step = event.shiftKey ? 10 : 1;
-    const by: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
-    const delta = by[event.key];
-    if (!delta) return;
-    event.preventDefault();
-    onMove(clamp(settings.x + delta[0]), clamp(settings.y + delta[1]));
-  };
-
+  const spots = parts(settings);
   return (
     <div
       ref={box}
@@ -76,22 +116,33 @@ export function KeyboardPreview({
       style={{ aspectRatio: `${screen.width} / ${screen.height}`, background: 'linear-gradient(135deg, rgb(var(--accent-rgb) / 0.18), rgb(0 0 0 / 0.55) 45%, rgb(0 0 0 / 0.75))' }}
     >
       <Monitor size={56} strokeWidth={1} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-[var(--hud-white)] opacity-10" aria-hidden />
+      {/* The taskbar, or whatever else keeps its room. */}
+      {area.height < 1 && (
+        <div className="absolute inset-x-0 bg-[rgb(255_255_255/0.14)]" style={{ height: `${(1 - area.height) * 100}%`, ...(area.top > 0 ? { top: 0 } : { bottom: 0 }) }} aria-hidden />
+      )}
       <div className="absolute left-0 top-0 origin-top-left" style={{ width: screen.width, height: screen.height, transform: `scale(${scale})` }}>
-        <OverlayPlacement settings={shown}>
-          <div
-            tabIndex={0}
-            role="group"
-            aria-label={`Keys on the screen, ${shown.x}% across and ${shown.y}% down. Drag, or use the arrow keys to move.`}
-            className="cursor-grab touch-none rounded-[8px] active:cursor-grabbing"
-            onPointerDown={grab}
-            onPointerMove={move}
-            onPointerUp={drop}
-            onPointerCancel={drop}
-            onKeyDown={nudge}
-          >
-            <KeyboardReadout settings={shown} letters={letters} store={store} />
-          </div>
-        </OverlayPlacement>
+        <Placed
+          settings={settings}
+          letters={letters}
+          store={store}
+          area={area}
+          screen={screen}
+          wrap={(part, piece) => {
+            const spot = spots.find((item) => item.part === part)!;
+            return (
+              <Draggable
+                name={part === 'mouse' ? 'Mouse on the screen' : 'Keys on the screen'}
+                x={spot.x}
+                y={spot.y}
+                onDrag={(x, y) => onSlide(place(part, x, y))}
+                onDrop={onCommit}
+                onStep={(x, y) => onMove(place(part, x, y))}
+              >
+                {piece}
+              </Draggable>
+            );
+          }}
+        />
       </div>
     </div>
   );
