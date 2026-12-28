@@ -205,6 +205,7 @@ pub fn run() {
             app.manage(ipc::widgets::WidgetState::default());
             ipc::widgets::take_over(&handle, first);
             ipc::widgets::watch_programs(&handle);
+            app.manage(ipc::color::ColorState::start(&handle, &data));
             let store = app.state::<settings::SettingsStore>();
 
             let autostarted =
@@ -288,6 +289,16 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             ipc::commands::app_ready,
+            ipc::color::display_color_state,
+            ipc::color::display_color_preview,
+            ipc::color::display_color_commit,
+            ipc::color::display_color_keep,
+            ipc::color::display_color_revert,
+            ipc::color::display_color_enable,
+            ipc::color::display_color_reset,
+            ipc::color::display_color_preset_save,
+            ipc::color::display_color_preset_rename,
+            ipc::color::display_color_preset_delete,
             ipc::window::window_apply_backdrop,
             ipc::window::window_wallpaper,
             overlay::overlay_get,
@@ -409,6 +420,7 @@ pub fn run() {
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 app.state::<AppState>().shutdown();
+                app.state::<ipc::color::ColorState>().shutdown();
                 core_metrics::providers::frames::stop_session();
             }
         });

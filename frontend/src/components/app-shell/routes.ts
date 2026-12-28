@@ -26,6 +26,7 @@ import {
   PanelBottom,
   RefreshCw,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Wrench,
@@ -176,6 +177,12 @@ export const ROUTES: RouteDef[] = [
     lead: 'Visual effects.', sub: "Windows' Performance Options, live.",
     keywords: 'animations appearance performance options transparency',
     page: named(() => import('../effects/VisualEffectsPage'), 'VisualEffectsPage'),
+  },
+  {
+    id: 'displayColor', mode: 'utility', label: 'Display colours', group: 'optimize', icon: SlidersHorizontal,
+    lead: 'Display colours.', sub: 'Grade each monitor on its own.',
+    keywords: 'color colour grading monitor screen brightness contrast gamma vibrance saturation hue temperature warm night nvidia amd calibration preset',
+    page: named(() => import('../displaycolor/DisplayColorPage'), 'DisplayColorPage'),
   },
   {
     id: 'notifications', mode: 'utility', label: 'Notifications', group: 'activity', icon: Bell,

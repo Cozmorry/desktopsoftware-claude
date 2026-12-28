@@ -40,6 +40,9 @@ export const SNAPSHOT_EVENT = 'metrics://snapshot';
 /** The first start has turned the widgets on (matches ipc::widgets::ON_EVENT). */
 export const WIDGETS_ON_EVENT = 'widgets://first-on';
 
+/** The display colours changed without the page (matches ipc::color::CHANGED_EVENT). */
+export const DISPLAY_COLOR_EVENT = 'displayColor://changed';
+
 /** Whether the main window can be seen: true or false (matches telemetry::WATCHED_EVENT). */
 export const WATCHED_EVENT = 'metrics://watched';
 

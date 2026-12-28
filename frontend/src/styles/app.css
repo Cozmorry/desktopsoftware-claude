@@ -396,6 +396,35 @@
       inset 0 0 0 1px rgb(255 255 255 / 0.12);
   }
 
+  /* -- Sliders of Display colours: a fill from the default to the value ------- */
+  .grade-range {
+    --tone: var(--accent);
+    appearance: none;
+    width: 100%;
+    height: 16px;
+    background: transparent;
+    cursor: pointer;
+  }
+  .grade-range::-webkit-slider-runnable-track {
+    height: 6px;
+    border-radius: var(--r-pill);
+    background: linear-gradient(90deg, var(--track) var(--from), var(--tone) var(--from), var(--tone) var(--to), var(--track) var(--to));
+  }
+  .grade-range::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    margin-top: -4px;
+    border-radius: 50%;
+    border: 3px solid var(--tone);
+    background: var(--surface-2);
+    box-shadow: var(--elev-1);
+  }
+  .grade-range:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
   /* -- Callouts --------------------------------------------------------------- */
   .callout {
     border-left: 3px solid var(--accent);

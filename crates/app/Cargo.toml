@@ -37,6 +37,7 @@ core-files = { path = "../core-files" }
 core-process = { path = "../core-process" }
 core-drivers = { path = "../core-drivers" }
 core-widgets = { path = "../core-widgets" }
+core-color = { path = "../core-color" }
 sha2 = "0.11"
 base64 = "0.22"
 serde.workspace = true

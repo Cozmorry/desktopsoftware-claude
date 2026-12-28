@@ -34,6 +34,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
   with Steam and the Microsoft Store; other launchers and browsers show what can be
   known of them. It takes no room while nothing downloads, and tells you when one is
   ready.
+- **Display colours**: a new page under Optimize that grades each monitor on its
+  own: brightness, contrast, gamma (also per channel), temperature, tint,
+  shadows, midtones, highlights and black level, plus digital vibrance and hue on
+  NVIDIA and AMD graphics. With a before and after preview, presets of your own,
+  "Keep these colours?" after a strong change, and Reset back to the original.
 
 ## [1.5.5] - 2026-12-28
 

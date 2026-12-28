@@ -89,6 +89,27 @@ SOFTWARE.
 - Usage in this project: only in the widgets program. The proportions of the stack and the
   row in `vendor/smooth/crates/shell/src/views/switch3d.rs` follow it; no code was copied.
 
+## NvAPIWrapper
+
+- Source: https://github.com/falahati/NvAPIWrapper
+- By falahati (https://github.com/falahati) and contributors. Thank you.
+- License: LGPL-3.0
+- Usage in this project: no code. The numbers of the digital vibrance and hue
+  functions of `nvapi64.dll` and the layout of their structures, which
+  `crates/core-color/src/nvidia.rs` declares on its own, were looked up there.
+
+## AMD Display Library (ADL) SDK
+
+- Source: https://github.com/GPUOpen-LibrariesAndSDKs/display-library
+- Copyright (c) 2016 - 2022 Advanced Micro Devices, Inc.
+- License: MIT. Permission is hereby granted, free of charge, to any person
+  obtaining a copy of this software, to deal in it without restriction, subject
+  to the copyright notice and this permission notice being included. It is
+  provided "as is", without warranty of any kind.
+- Usage in this project: the structures, function signatures and constants in
+  `crates/core-color/src/amd.rs` follow its headers. The library itself
+  (`atiadlxx.dll`) comes with AMD's driver and is not shipped.
+
 ## Ideas for the widgets
 
 - Proposed for Smooth at https://github.com/fursonek/smooth/pulls: device batteries

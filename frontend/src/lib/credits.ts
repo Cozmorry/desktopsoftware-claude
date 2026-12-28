@@ -62,6 +62,20 @@ export const CREDITS: Credit[] = [
     license: 'MIT',
   },
   {
+    project: 'NvAPIWrapper',
+    by: 'falahati',
+    url: 'https://github.com/falahati/NvAPIWrapper',
+    note: 'Display colours reaches NVIDIA digital vibrance and hue with the numbers and layouts documented there. No code is used. Thank you, falahati.',
+    license: 'LGPL-3.0',
+  },
+  {
+    project: 'AMD Display Library',
+    by: 'AMD (GPUOpen)',
+    url: 'https://github.com/GPUOpen-LibrariesAndSDKs/display-library',
+    note: 'Display colours reaches AMD saturation and hue as this SDK describes them. Thank you, AMD.',
+    license: 'MIT',
+  },
+  {
     project: 'Idea: device batteries',
     by: 'piotr-krupa',
     url: 'https://github.com/piotr-krupa',

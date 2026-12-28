@@ -262,6 +262,10 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
     case 'updater_signing_configured':
       return false as T;
     default:
+      if (command.startsWith('display_color_')) {
+        const { mockDisplayColor } = await import('./displayColorMocks');
+        return (await mockDisplayColor(command, args)) as T;
+      }
       if (command.startsWith('widgets_') || command === 'window_wallpaper') {
         const { mockWallpaper, mockWidgets } = await import('./widgetMocks');
         return (await (command === 'window_wallpaper' ? mockWallpaper() : mockWidgets(command, args))) as T;

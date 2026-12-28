@@ -1,4 +1,5 @@
 import type { ViewId } from '../../types/models';
+import { SLIDERS } from '../displaycolor/controls';
 import { TOOLS } from '../widgets/features';
 import { FOUND_SETTINGS } from '../widgets/settings';
 
@@ -64,6 +65,17 @@ const WIDGETS: Place[] = [
   ...TOOLS.map(({ name, what }): Place => ({ title: name, view: 'widgetInside', words: `quick settings tool button ${what}` })),
 ];
 
+/** Options of Display colours. */
+const COLOURS: Place[] = [
+  ...SLIDERS.map(({ title, words }): Place => ({ title, view: 'displayColor', words })),
+  ...on('displayColor', [
+    ['Presets', 'vivid warm evening cool cinema gaming reading neutral save'],
+    ['Hold to compare', 'before after original'],
+    ['Reset', 'original colours back restore monitor'],
+    ['All monitors', 'every screen same colours'],
+  ]),
+];
+
 /** Options of the app itself. */
 const SETTINGS: Place[] = on('settings', [
   ['Color mode', 'dark light theme appearance'],
@@ -82,4 +94,4 @@ const SETTINGS: Place[] = on('settings', [
   ['Credits', 'fursonek smooth raphire thanks license'],
 ]);
 
-export const PLACES: Place[] = [...DRIVERS, ...COMPONENTS, ...WIDGETS, ...SETTINGS];
+export const PLACES: Place[] = [...DRIVERS, ...COMPONENTS, ...WIDGETS, ...COLOURS, ...SETTINGS];

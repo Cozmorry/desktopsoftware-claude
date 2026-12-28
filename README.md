@@ -52,6 +52,10 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
   Deleting always uses the Recycle Bin.
 - **Processes, services and startup**: end tasks, change priorities, start and
   stop services with exact revert, and control what launches at sign-in.
+- **Display colours**: grade each monitor on its own: brightness, contrast,
+  gamma, temperature, tint, shadows, midtones, highlights, black level and, with
+  NVIDIA or AMD, digital vibrance and hue. A before and after preview, presets,
+  and Reset puts the original colours back. [How it works](docs/display-colours.md).
 - **Performance**: per-core CPU, memory, GPU, disk activity and network, with
   history kept on your PC.
 - **Overlay**: live FPS, GPU and CPU names, usage, temperatures, clocks,
@@ -250,6 +254,8 @@ motion are that work.
 | Names of ATK, VXE and VGN mice: [ATK Control](https://github.com/NasirA1991/atk-control) | [NasirA1991](https://github.com/NasirA1991) | MIT |
 | Proportions of the 3D window switchers: [Alt+Tab Flip 3D](https://github.com/ramensoftware/windhawk-mods/blob/main/mods/alt-tab-flip-3d.wh.cpp), a mod for Windhawk | [caliberda](https://github.com/cesarkali) | MIT |
 | Ideas for [Smooth](https://github.com/fursonek/smooth/pulls): device batteries, shadow controls, notification island | [piotr-krupa](https://github.com/piotr-krupa), [ChamathSadaru](https://github.com/ChamathSadaru) | |
+| Names and layouts of NVIDIA's colour functions: [NvAPIWrapper](https://github.com/falahati/NvAPIWrapper) (facts only, no code) | [falahati](https://github.com/falahati) | LGPL-3.0 |
+| AMD's colour functions: [Display Library SDK](https://github.com/GPUOpen-LibrariesAndSDKs/display-library) | [AMD (GPUOpen)](https://github.com/GPUOpen-LibrariesAndSDKs) | MIT |
 | Original idea | [phenomenal911](https://github.com/phenomenal911) | |
 
 Maintained by [rafatahmed210907](https://github.com/rafatahmed210907) and

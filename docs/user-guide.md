@@ -24,6 +24,24 @@ The left navigation collapses to a narrow rail and expands when you hover over i
 
 At its top you switch between **Utility**, **Booster** (Driver Booster) and **Widgets**.
 
+## Display colours
+
+Under **Optimize**. Pick a monitor in the picture at the top, or **All monitors**,
+and move the sliders: the screen follows at once. Each slider has a number you can
+type, and the round arrow or a double click takes it back.
+
+- **Presets**: Neutral, Vivid, Warm evening, Cool, Cinema, Gaming and Reading, plus
+  your own (*Save as preset*; rename, delete or apply them to another monitor).
+- **Hold to compare** shows the original for as long as you press it.
+- After a strong change the app asks **Keep these colours?** and goes back after 12
+  seconds. Esc goes back at once.
+- The switch turns the grade of a monitor off and on; **Reset** puts the original
+  colours back and forgets the grade.
+- Keep the app running (the tray is enough) and turn on **Start with Windows**, or
+  the colours are gone after a restart.
+
+Limits and details: [display-colours.md](display-colours.md).
+
 ## Widgets
 
 Replaces the Windows taskbar and Start with a floating glass bar and panels.

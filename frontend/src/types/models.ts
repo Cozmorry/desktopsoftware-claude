@@ -45,6 +45,7 @@ export type ViewId =
   | 'startup'
   | 'power'
   | 'effects'
+  | 'displayColor'
   | 'notifications'
   | 'audit'
   | 'updater'

@@ -579,6 +579,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "core-color"
+version = "1.5.5"
+dependencies = [
+ "core-system",
+ "serde",
+ "serde_json",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "core-debloat"
 version = "0.1.0"
 dependencies = [
@@ -5148,6 +5158,7 @@ version = "1.5.5"
 dependencies = [
  "base64 0.22.1",
  "core-cleaner",
+ "core-color",
  "core-debloat",
  "core-drivers",
  "core-files",
