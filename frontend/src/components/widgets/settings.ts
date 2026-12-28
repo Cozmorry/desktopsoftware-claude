@@ -1,6 +1,7 @@
 import type { ViewId } from '../../types/models';
 import type { WidgetOptions } from '../../types/widgets';
 import { GLASS_APPS, ISLANDS, PANELS } from './catalog';
+import { KINDS, startOver } from './desk';
 
 /*
  * Every option of the widgets, once: where it is, what it is called and what
@@ -15,7 +16,7 @@ type KeysOf<V> = { [K in OptionKey]: WidgetOptions[K] extends V ? K : never }[Op
 /** Controls that are more than a switch, a choice or a slider (SettingControl.tsx). */
 export type OwnControl =
   | 'accent' | 'barColour' | 'language' | 'name' | 'font' | 'github' | 'town' | 'calendars' | 'aiSources' | 'hiddenApps' | 'muted'
-  | 'searchBrowser' | 'screens' | 'islands' | 'downloadSources' | 'glassNamed' | 'glassWindows' | 'glassPrograms' | 'autostart' | 'switcherStyle';
+  | 'searchBrowser' | 'screens' | 'islands' | 'desk' | 'downloadSources' | 'glassNamed' | 'glassWindows' | 'glassPrograms' | 'autostart' | 'switcherStyle';
 
 export type Control =
   | { kind: 'toggle'; key: KeysOf<boolean> }
@@ -227,6 +228,19 @@ export const SETTING_PAGES: SettingPage[] = [
     ],
   },
   {
+    view: 'widgetDesktop',
+    groups: [
+      {
+        title: 'Cards on your wallpaper', hint: 'They lie behind all windows. Nothing is measured or painted while you can’t see them.', wide: true,
+        settings: [
+          toggle('desktopOn', 'Widgets on the desktop', { hint: 'Clicks beside the cards reach your desktop icons as before.', words: 'cards wallpaper gadgets background' }),
+          toggle('lockOn', 'On the lock screen, too', { hint: 'They become part of its picture, made anew each time you lock the PC. Yours is kept and comes back when you switch this off.', words: 'cards lockscreen sign in picture' }),
+          own('desk', ['desktopItems'], 'Your cards', { wide: true, hint: 'Drag a card, or move it with the arrow keys. The pictures are painted by the widgets, with sample data.', words: 'arrange move add remove size style editor notes photo weekday title' }),
+        ],
+      },
+    ],
+  },
+  {
     view: 'widgetPanels',
     groups: [
       { title: 'Home panel', hint: 'Opens when you click the pill in the middle of the bar.', settings: [
@@ -375,7 +389,9 @@ export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.strin
 
 /** Those of `keys` that are not as they come, with their default. */
 export function toDefaults(options: WidgetOptions, defaults: WidgetOptions, keys: OptionKey[]): Partial<WidgetOptions> {
-  return Object.fromEntries(keys.filter((key) => !PERSONAL.includes(key) && !same(options[key], defaults[key])).map((key) => [key, defaults[key]]));
+  // The cards go back to their places, but what the user has written stays.
+  const target = { ...defaults, desktopItems: startOver(options.desktopItems, defaults.desktopItems) };
+  return Object.fromEntries(keys.filter((key) => !PERSONAL.includes(key) && !same(options[key], target[key])).map((key) => [key, target[key]]));
 }
 
 /** "62 %", "26 px"; `share` counts from the least to the most. */
@@ -396,5 +412,6 @@ export const FOUND_SETTINGS: FoundSetting[] = [
   ...SETTING_PAGES.flatMap(({ view, groups }) => groups.flatMap((group) => group.settings.map(({ title, words = '', hint = '' }) => ({ title, view, words: `${words} ${group.title} ${hint}` })))),
   { title: 'Make room for all widgets', view: 'widgetBar', words: 'overlap overlapping full fit shrink smaller space too many' },
   ...ISLANDS.map(({ label, hint }) => ({ title: label, view: 'widgetBar' as const, words: `bar island widget ${hint}` })),
+  ...KINDS.map(({ label, hint }) => ({ title: `Card: ${label}`, view: 'widgetDesktop' as const, words: `desktop wallpaper lock screen widget ${hint}` })),
   ...GLASS_APPS.map(({ label, hint = '' }) => ({ title: label, view: 'widgetWindows' as const, words: `glass blur transparent background ${hint}` })),
 ];

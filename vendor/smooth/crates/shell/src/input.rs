@@ -733,7 +733,7 @@ impl App {
         self.dirty |= topic::EDIT;
     }
     /// Typing into a field; `true` when it changed the text.
-    fn edit_key(&mut self, f: Field, k: VIRTUAL_KEY, ctrl: bool, shift: bool) -> bool {
+    pub fn edit_key(&mut self, f: Field, k: VIRTUAL_KEY, ctrl: bool, shift: bool) -> bool {
         let host = self.link_host();
         let t = self.st.drafts.entry(f).or_default();
         let before = t.text.clone();
@@ -824,6 +824,7 @@ impl App {
             Field::Town => self.later(Tick::Towns, 350),
             Field::Filter => self.filter_switcher(),
             Field::Clips => self.first_clip(),
+            Field::Desk => self.note_typed(),
             _ => {}
         }
     }

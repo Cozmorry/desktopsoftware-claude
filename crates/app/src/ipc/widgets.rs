@@ -180,6 +180,55 @@ pub async fn widgets_render(app: AppHandle, dark: bool, accent: String) -> Resul
     .await
 }
 
+/// Single cards of the desktop, painted as they are now, for the editor. A
+/// picture for each, and what to put behind it.
+#[tauri::command]
+pub async fn widgets_cards(
+    app: AppHandle,
+    dark: bool,
+    accent: String,
+    cards: Vec<Value>,
+) -> Result<Value, String> {
+    jobs::blocking(move || {
+        let state = app.state::<WidgetState>();
+        let _guard = state
+            .painting
+            .lock()
+            .unwrap_or_else(|held| held.into_inner());
+        let folder = crate::data_dir(&app).join("widget-cards");
+        let painted = desktop()?
+            .render_cards(&folder, dark, &accent, &cards)
+            .map_err(|error| error.to_string())?;
+        let encode = base64::engine::general_purpose::STANDARD;
+        let mut layers = painted.layers;
+        for card in layers.as_array_mut().into_iter().flatten() {
+            let png = card
+                .get("file")
+                .and_then(Value::as_str)
+                .and_then(|name| painted.pictures.get(name));
+            if let (Some(png), Some(card)) = (png.cloned(), card.as_object_mut()) {
+                card.remove("file");
+                let url = format!("data:image/png;base64,{}", encode.encode(png));
+                card.insert("image".to_owned(), Value::from(url));
+            }
+        }
+        Ok(layers)
+    })
+    .await
+}
+
+/// Asks for a picture for a card on the desktop. None: the user changed their mind.
+#[tauri::command]
+pub async fn widgets_choose_picture() -> Result<Option<String>, String> {
+    jobs::blocking(|| Ok(core_widgets::picture::choose())).await
+}
+
+/// Lets the user arrange the cards on the desktop itself.
+#[tauri::command]
+pub async fn widgets_arrange() -> Result<(), String> {
+    jobs::blocking(|| desktop()?.arrange().map_err(|error| error.to_string())).await
+}
+
 /// Turns the widgets on: `trial` beside the Windows taskbar, otherwise in its
 /// place.
 #[tauri::command]

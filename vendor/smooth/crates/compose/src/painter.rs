@@ -173,6 +173,42 @@ impl Shared {
                 .count()
         }
     }
+    /// Utility: which character of a paragraph `w` wide is at this point.
+    pub fn char_in(&self, text: &str, size: f32, weight: u16, w: f32, x: f32, y: f32) -> usize {
+        unsafe {
+            let (mut trail, mut inside, mut m) = (BOOL(0), BOOL(0), DWRITE_HIT_TEST_METRICS::default());
+            let Ok(l) = self.layout(text, size, weight, Some(w)) else { return 0 };
+            if l.HitTestPoint(x, y, &mut trail, &mut inside, &mut m).is_err() {
+                return 0;
+            }
+            let to = m.textPosition as usize + if trail.as_bool() { m.length as usize } else { 0 };
+            let mut n = 0;
+            text.chars().take_while(|c| { n += c.len_utf16(); n <= to }).count()
+        }
+    }
+    /// Utility: where the caret stands before character `at` of such a paragraph, and how high it is.
+    pub fn caret_in(&self, text: &str, size: f32, weight: u16, w: f32, at: usize) -> Rect {
+        let before: usize = text.chars().take(at).map(char::len_utf16).sum();
+        unsafe {
+            let (mut x, mut y, mut m) = (0.0, 0.0, DWRITE_HIT_TEST_METRICS::default());
+            match self.layout(text, size, weight, Some(w)) {
+                Ok(l) if l.HitTestTextPosition(before as u32, false, &mut x, &mut y, &mut m).is_ok() => rect(x, y, 0.0, m.height),
+                _ => rect(0.0, 0.0, 0.0, size * 1.33),
+            }
+        }
+    }
+    /// Utility: the boxes behind the characters `from..to` of such a paragraph.
+    pub fn marked_in(&self, text: &str, size: f32, weight: u16, w: f32, from: usize, to: usize) -> Vec<Rect> {
+        let units = |n: usize| text.chars().take(n).map(char::len_utf16).sum::<usize>() as u32;
+        let (a, b) = (units(from), units(to));
+        let mut boxes = vec![DWRITE_HIT_TEST_METRICS::default(); 128];
+        let mut n = 0;
+        let read = |l: IDWriteTextLayout| unsafe { l.HitTestTextRange(a, b - a, 0.0, 0.0, Some(&mut boxes), &mut n) };
+        if b <= a || self.layout(text, size, weight, Some(w)).and_then(read).is_err() {
+            return vec![];
+        }
+        boxes.iter().take(n as usize).map(|m| rect(m.left, m.top, m.width.max(3.0), m.height)).collect()
+    }
 }
 
 /// An image in main memory; uploaded once per device.
@@ -433,6 +469,29 @@ impl<'a> Painter<'a> {
             if let Ok(br) = self.dc.CreateBitmapBrush(&img, Some(&props), Some(&bp)) {
                 self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: radius, radiusY: radius }, &br);
             }
+        }
+    }
+    /// Utility: the image stretched over `whole`, of which only what lies in `a` is shown.
+    pub fn image_part(&self, b: &Bitmap, whole: Rect, a: Rect, radius: f32, opacity: f32) {
+        let Some(img) = self.upload(b).filter(|_| self.sees(a)) else { return };
+        let m = Matrix3x2 { M11: whole.w / b.w as f32, M12: 0.0, M21: 0.0, M22: whole.h / b.h as f32, M31: whole.x, M32: whole.y };
+        unsafe {
+            let props = D2D1_BITMAP_BRUSH_PROPERTIES1 { extendModeX: D2D1_EXTEND_MODE_CLAMP, extendModeY: D2D1_EXTEND_MODE_CLAMP, interpolationMode: D2D1_INTERPOLATION_MODE_LINEAR };
+            if let Ok(br) = self.dc.CreateBitmapBrush(&img, Some(&props), Some(&D2D1_BRUSH_PROPERTIES { opacity, transform: m })) {
+                self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: radius, radiusY: radius }, &br);
+            }
+        }
+    }
+    /// Utility: a filled shape with straight sides.
+    pub fn shape(&self, points: &[(f32, f32)], col: Color) {
+        let Some((first, rest)) = points.split_first() else { return };
+        let g = self.path(|s| unsafe {
+            s.BeginFigure(v2(first.0, first.1), D2D1_FIGURE_BEGIN_FILLED);
+            rest.iter().for_each(|p| s.AddLine(v2(p.0, p.1)));
+            s.EndFigure(D2D1_FIGURE_END_CLOSED);
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
         }
     }
     /// The whole image inside `a`, keeping its shape.

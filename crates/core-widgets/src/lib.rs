@@ -8,8 +8,11 @@
 //! the app as [`PROGRAM`]. This crate contains none of its code: it runs its
 //! command line and edits its settings file.
 
+mod cards;
 pub mod desktop;
+pub mod lock;
 pub mod options;
+pub mod picture;
 pub mod preview;
 pub mod programs;
 pub mod screens;

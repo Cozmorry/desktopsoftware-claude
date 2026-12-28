@@ -37,6 +37,8 @@ enum Kind {
     List(fn(&str) -> bool),
     /// Where the weather is for, or nothing.
     Town,
+    /// Cards on the desktop and the lock screen (`cards.rs`).
+    Cards,
 }
 
 /// Most entries a list may have.
@@ -387,6 +389,10 @@ const FIELDS: &[Field] = &[
         Kind::DownloadSources,
     ),
     field("downloadsTell", "downloads", "tell", Kind::Switch(true)),
+    // Ours: cards on the wallpaper and on the picture of the lock screen.
+    field("desktopOn", "desktop", "on", Kind::Switch(false)),
+    field("lockOn", "desktop", "lock", Kind::Switch(false)),
+    field("desktopItems", "desktop", "items", Kind::Cards),
 ];
 
 /// The languages of the widgets, by the names of their files in `lang`.
@@ -483,6 +489,7 @@ impl Kind {
             Kind::Share(default, ..) => json!(default),
             Kind::List(_) => json!([]),
             Kind::Town => Json::Null,
+            Kind::Cards => crate::cards::defaults(),
         }
     }
 
@@ -528,6 +535,7 @@ impl Kind {
                     "lon": number("lon")?,
                 }))
             }
+            Kind::Cards => crate::cards::read(item),
             // What a newer version added is passed on as it is.
             Kind::Islands | Kind::GlassApps | Kind::DownloadSources | Kind::List(_) => item
                 .as_array()?
@@ -598,6 +606,7 @@ impl Kind {
                 }
                 value((list.len() <= LIST_MAX).then(|| list.into_iter().collect::<Array>())?)
             }
+            Kind::Cards => crate::cards::write(new, old)?,
             Kind::Town if new.is_null() => Item::None,
             Kind::Town => {
                 let text = |key: &str| new.get(key).and_then(Json::as_str).map(str::trim);
@@ -954,7 +963,8 @@ mod tests {
             env!("CARGO_MANIFEST_DIR"),
             "/../../vendor/smooth/crates/core/src"
         );
-        let source = std::fs::read_to_string(format!("{folder}/config.rs")).unwrap();
+        let source = std::fs::read_to_string(format!("{folder}/config.rs")).unwrap()
+            + &std::fs::read_to_string(format!("{folder}/desk.rs")).unwrap();
         for field in FIELDS {
             assert!(
                 source.contains(&format!("pub {}: ", field.key)),

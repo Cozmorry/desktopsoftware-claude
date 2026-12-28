@@ -120,6 +120,48 @@ export interface WidgetOptions {
   /** Who the downloads widget watches: `steam`, `epic`, ... */
   downloadSources: string[];
   downloadsTell: boolean;
+  /** Cards on the wallpaper, and on the picture of the lock screen. */
+  desktopOn: boolean;
+  lockOn: boolean;
+  desktopItems: DeskItem[];
+}
+
+export type DeskKind = 'title' | 'clock' | 'calendar' | 'todo' | 'note' | 'weather' | 'music' | 'system' | 'batteries' | 'power' | 'picture';
+export type DeskAnchor = 'top-left' | 'top' | 'top-right' | 'left' | 'middle' | 'right' | 'bottom-left' | 'bottom' | 'bottom-right';
+export type DeskSize = 'small' | 'medium' | 'large';
+/** What is behind a card: `glass` follows the theme, `plain` has nothing. */
+export type DeskStyle = 'glass' | 'dark' | 'light' | 'plain';
+
+/** A card on the desktop or the lock screen. */
+export interface DeskItem {
+  kind: DeskKind;
+  /** On the lock screen, not on the desktop. */
+  lock: boolean;
+  /** `WidgetScreen.key`; empty for the main one. */
+  screen: string;
+  anchor: DeskAnchor;
+  /** To the right and down from the anchor, in ten-thousandths of the screen. */
+  x: number;
+  y: number;
+  size: DeskSize;
+  style: DeskStyle;
+  /** Of a title or a note. */
+  text: string;
+  /** Of a picture. */
+  file: string;
+  /** On a clock. */
+  seconds: boolean;
+  /** When a note was written, in seconds on the user's clock; 0 if nobody knows. */
+  edited: number;
+}
+
+/** One of them, painted by the widgets program. */
+export interface DeskPicture {
+  image: string;
+  size: [number, number];
+  radius: number;
+  /** Colours of its glass; null for a card without a background. */
+  ground: Record<'top' | 'bottom' | 'rim', [number, number, number, number]> | null;
 }
 
 export interface WidgetTown {
@@ -150,6 +192,8 @@ export interface WidgetScreen {
   y: number;
   width: number;
   height: number;
+  /** What bars leave free: left, top, width, height. */
+  work?: [number, number, number, number];
   /** Windows has a taskbar for it. */
   taskbar: boolean;
 }
@@ -169,6 +213,8 @@ export interface WidgetStatus {
   transparency: boolean;
   taskbarHidden: boolean;
   startWithWindows: boolean;
+  /** Who chooses the picture of the lock screen. */
+  lockScreen?: 'picture' | 'spotlight' | 'slideshow' | 'managed';
   /** Tray icons pinned to the bar. */
   trayIcons: number;
   /** The main one first. */

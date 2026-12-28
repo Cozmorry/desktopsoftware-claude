@@ -18,6 +18,7 @@ import {
   History,
   House,
   Keyboard,
+  LayoutDashboard,
   LayoutGrid,
   LayoutPanelLeft,
   PackageCheck,
@@ -267,6 +268,12 @@ export const ROUTES: RouteDef[] = [
     lead: 'Window glass.', sub: 'The glass of the widgets behind your other apps.',
     keywords: 'widgets glass explorer settings apps transparent blur windows acrylic mica',
     page: named(() => import('../widgets/SettingsPages'), 'WidgetWindowsPage'),
+  },
+  {
+    id: 'widgetDesktop', mode: 'widgets', label: 'Desktop & lock screen', group: 'see', icon: LayoutDashboard,
+    lead: 'Desktop and lock screen.', sub: 'Cards on your wallpaper, behind all windows.',
+    keywords: 'widgets desktop cards wallpaper lock screen clock calendar notes sticky to do weather music photo weekday title gadgets rainmeter',
+    page: named(() => import('../widgets/SettingsPages'), 'WidgetDesktopPage'),
   },
   {
     id: 'widgetPanels', mode: 'widgets', label: 'Panels & search', group: 'open', icon: LayoutPanelLeft,

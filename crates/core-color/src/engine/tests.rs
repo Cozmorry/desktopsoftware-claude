@@ -53,6 +53,7 @@ impl Fake {
             y: 0,
             width: 1920,
             height: 1080,
+            work: [0, 0, 1920, 1032],
             handle: 0,
         });
     }

@@ -1,8 +1,10 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
 pub mod clips;
+pub mod desk;
 pub mod downloads;
 pub mod home;
+pub mod letters;
 pub mod menu;
 pub mod quick;
 pub mod settings;
@@ -71,6 +73,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Menu(_) => tr("Menu").into(),
         What::Tip(t) => t.clone(),
         What::Note => tr("Notification island").into(),
+        What::Card(c) => desk::kind_name(c.item.kind).into(),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
     }
 }
@@ -112,7 +115,7 @@ pub fn topics(w: &What) -> u32 {
         What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,
         What::Carried(_) => APPS | ICONS,
         What::Menu(_) => VIEW,
-        What::Tip(_) => 0,
+        What::Tip(_) | What::Card(_) => 0,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
     }
 }
@@ -181,6 +184,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Start => start::size(st, ctx),
         What::Code => bar::CODE_SIZE,
         What::Note => bar::note_size(st, sh),
+        What::Card(c) => desk::size(st, sh, c),
         What::Clips => clips::size(ctx),
         What::Shot => clips::shot_size(st),
         What::Update => update::size(st, sh, ctx),
@@ -212,6 +216,7 @@ pub fn radius(w: &What, h: f32) -> f32 {
         What::Carried(_) => 15.0,
         What::Note => (h / 2.0).min(34.0),
         What::Tip(_) => 11.0,
+        What::Card(c) => c.radius(),
         What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
         _ => 28.0,
     }
@@ -224,6 +229,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Start => start::draw(ui),
         What::Code => bar::code(ui),
         What::Note => bar::note(ui),
+        What::Card(c) => desk::draw(ui, c),
         What::Clips => clips::draw(ui),
         What::Shot => clips::shot(ui),
         What::Update => update::draw(ui),

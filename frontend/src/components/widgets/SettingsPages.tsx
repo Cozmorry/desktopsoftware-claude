@@ -108,6 +108,7 @@ function SettingsPage({ view }: { view: ViewId }) {
 export const WidgetBarPage = () => <SettingsPage view="widgetBar" />;
 export const WidgetLookPage = () => <SettingsPage view="widgetLook" />;
 export const WidgetWindowsPage = () => <SettingsPage view="widgetWindows" />;
+export const WidgetDesktopPage = () => <SettingsPage view="widgetDesktop" />;
 export const WidgetPanelsPage = () => <SettingsPage view="widgetPanels" />;
 export const WidgetAlertsPage = () => <SettingsPage view="widgetAlerts" />;
 export const WidgetKeysPage = () => <SettingsPage view="widgetKeys" />;

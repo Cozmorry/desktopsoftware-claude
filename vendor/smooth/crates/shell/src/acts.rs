@@ -228,6 +228,7 @@ impl App {
                 }
             }
             Act::Task(d) => self.task(d, at),
+            Act::Desk(d) => self.desk_do(d),
             Act::Window(h) => {
                 self.close(false);
                 wins::activate(h);
@@ -655,7 +656,7 @@ impl App {
             a.dirty |= topic::EDIT;
         };
         match f {
-            Field::Search | Field::Filter | Field::Clips | Field::Setting | Field::Tasks => {}
+            Field::Search | Field::Filter | Field::Clips | Field::Setting | Field::Tasks | Field::Desk => {}
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.
@@ -748,6 +749,7 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
+            Field::Desk => self.keep_note(true),
             Field::Device => {
                 let Some(key) = self.st.naming.take() else { return };
                 let own = self.st.devices.iter().any(|d| d.key == key && d.name == t);

@@ -70,6 +70,8 @@ pub struct Status {
     pub start_with_windows: bool,
     /// Pinned to the bar; they need room there.
     pub tray_icons: usize,
+    /// Who chooses the picture of the lock screen.
+    pub lock_screen: crate::lock::Source,
     /// The connected screens, the main one first.
     pub screens: Vec<crate::screens::Screen>,
     pub options: Option<Map<String, Json>>,
@@ -138,6 +140,7 @@ impl Desktop {
             start_with_windows: StartupManager::new().user_entry_enabled(STARTUP_NAME)
                 == Some(true),
             tray_icons: options::tray_icons(&self.settings_file()),
+            lock_screen: crate::lock::source(),
             screens: crate::screens::list(),
             options,
             options_error,
@@ -167,6 +170,31 @@ impl Desktop {
             battery: core_system::os::has_battery(),
         };
         preview::render(&self.program, folder, look)
+    }
+
+    /// Single cards of the desktop as they are, painted into `folder`.
+    /// Whatever is in it goes afterwards: the texts belong to the user.
+    pub fn render_cards(
+        &self,
+        folder: &Path,
+        dark: bool,
+        accent: &str,
+        cards: &[Json],
+    ) -> Result<Rendering, WidgetError> {
+        self.check()?;
+        let accent = if accent == "windows" {
+            core_system::os::accent_colour(dark).unwrap_or_else(|| DEFAULT_ACCENT.to_owned())
+        } else {
+            accent.to_owned()
+        };
+        let look = preview::Look {
+            dark,
+            accent: &accent,
+            battery: core_system::os::has_battery(),
+        };
+        let drawn = preview::render_cards(&self.program, folder, look, cards);
+        let _ = std::fs::remove_dir_all(folder);
+        drawn
     }
 
     fn check(&self) -> Result<(), WidgetError> {
@@ -371,6 +399,14 @@ impl Desktop {
             return Err(desktop_error("turn the widgets on first"));
         }
         self.run(&[]).map(drop)
+    }
+
+    /// The user moves the cards on the desktop itself.
+    pub fn arrange(&self) -> Result<(), WidgetError> {
+        match self.running() {
+            Some((pid, _)) if self.is_current(pid) => self.run(&["--arrange"]).map(drop),
+            _ => Err(desktop_error("turn the widgets on first")),
+        }
     }
 
     /// Sets a settings file that can't be read aside and starts with a new one.

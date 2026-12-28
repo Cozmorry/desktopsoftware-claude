@@ -64,5 +64,6 @@ export type ViewId =
   | 'widgetWindows'
   | 'widgetAlerts'
   | 'widgetAccounts'
+  | 'widgetDesktop'
   | 'widgetInside'
   | 'settings';

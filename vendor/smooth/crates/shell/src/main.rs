@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod acts;
 mod app;
+mod cards;
 mod clips;
+mod desk;
 mod drop;
 mod guard;
 mod hall;
@@ -10,6 +12,7 @@ mod input;
 mod install;
 mod jobs;
 mod layout;
+mod lock;
 mod overlay;
 mod pick;
 mod render;
@@ -36,6 +39,7 @@ const HELP: &str = "smooth [option]
   --quit        end the running copy
   --restore     bring the Windows taskbar back
   --reload      let the running copy read its settings again
+  --arrange     let the running copy arrange the cards on the desktop
   --forget      no longer start with Windows, and disconnect from Claude Code
   --version";
 
@@ -77,6 +81,7 @@ fn main() {
             }
         }
         "--forget" => {
+            lock::restore_now(Duration::from_secs(5));
             if let Err(e) = install::forget() {
                 eprintln!("{e}");
                 std::process::exit(1);
@@ -84,6 +89,11 @@ fn main() {
         }
         "--reload" => {
             if win::call(win::Call::Reload).is_none() {
+                std::process::exit(1);
+            }
+        }
+        "--arrange" => {
+            if win::call(win::Call::Arrange).is_none() {
                 std::process::exit(1);
             }
         }

@@ -67,6 +67,15 @@ SOFTWARE.
   list of receivers in `crates/platform/src/battery_ids.rs` is taken from it, and
   `batteries.rs` asks the devices the way it documents.
 
+## Rainmeter
+
+- Source: https://github.com/rainmeter/rainmeter
+- By the Rainmeter Team. Thank you for keeping it open for so many years.
+- License: GPL-2.0
+- Usage in this project: only as an idea, in the widgets program. How the cards on the
+  desktop stay there when Windows shows the desktop (`vendor/smooth/crates/shell/src/cards.rs`)
+  was learned from `Library/System.cpp`. No code is used.
+
 ## ATK Control
 
 - Source: https://github.com/NasirA1991/atk-control

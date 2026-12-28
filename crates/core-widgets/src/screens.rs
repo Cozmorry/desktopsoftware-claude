@@ -22,6 +22,8 @@ pub struct Screen {
     pub y: i32,
     pub width: i32,
     pub height: i32,
+    /// What bars leave free of it: left, top, width and height.
+    pub work: [i32; 4],
     /// Windows has a taskbar for it, whether it is to be seen now or not.
     pub taskbar: bool,
 }
@@ -73,6 +75,7 @@ mod imp {
                 y: display.y,
                 width: display.width,
                 height: display.height,
+                work: display.work,
             })
             .collect()
     }
@@ -100,6 +103,7 @@ mod tests {
         // A session without a screen has none.
         if let Some(first) = screens.first() {
             assert!(first.primary && first.taskbar && first.width > 0);
+            assert!(first.work[2] > 0 && first.work[2] <= first.width);
             assert!(screens.iter().all(|screen| is_key(&screen.key)));
         }
     }

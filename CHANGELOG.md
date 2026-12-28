@@ -8,37 +8,47 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **Colour of the bar**: behind a maximised app the whole bar takes the colour the app
-  has right beside it, so both look like one. Or keep the wallpaper, or pick your own
-  colour, and choose how much colour there is. Under Widgets > Bar.
+- **Downloads on the bar.** A new widget shows a running game download with its
+  progress, and a panel with the cover, speed, time left and a graph. It works best
+  with Steam and the Microsoft Store; other launchers and browsers show what can be
+  known of them. It takes no room while nothing downloads, and tells you when one is
+  ready.
 - **Voice chat on the bar.** A small round button that is only there while you are in a
   call on Discord, TeamSpeak, Teams, Zoom, Skype or Slack. It glows while your
   microphone hears you, and opens a panel with the time, a level meter, the volume of
   the program and *Mute microphone*.
 - **A search button on the bar.** Choose a browser once; a click then opens it in a
   small window above the bar. Right-click it for the other browsers and a private window.
-- **New private window** in the right-click menu of a browser on the bar and in Start.
+- **Colour of the bar**: behind a maximised app the whole bar takes the colour the app
+  has right beside it, so both look like one. Or keep the wallpaper, or pick your own
+  colour, and choose how much colour there is. Under Widgets > Bar.
 - **Two new styles for Alt + Tab**, chosen under Keys & privacy by their picture. *Flip 3D*
   is a stack of your live windows in space, *Cover flow* a row with the chosen window in
   the middle, the others turned to the sides and, if you like, reflections on the floor.
   Every window swings from where it really is into its place and back. Typing, Del,
   1 to 9 and the arrow keys work as before; the mouse wheel goes through them, too. The
   grid stays the default.
-
-### Fixed
-
-- **The levels of wireless devices** on the bar are read again every 90 seconds. Before,
-  they could stay old for as long as you used the bar.
-- **Downloads on the bar.** A new widget shows a running game download with its
-  progress, and a panel with the cover, speed, time left and a graph. It works best
-  with Steam and the Microsoft Store; other launchers and browsers show what can be
-  known of them. It takes no room while nothing downloads, and tells you when one is
-  ready.
+- **Widgets on the desktop.** Cards on your wallpaper, behind all windows: the day in very
+  large letters, a clock with seconds, a calendar, your to-dos to tick off, notes you
+  type right on the card, weather, music, system values, batteries, power buttons and photos. Three
+  sizes, four backgrounds, on any screen. You find them under Widgets > Desktop & lock screen;
+  Minimal control has a switch for them.
+- **An editor for them** that shows your screen with your wallpaper: drag the cards, or move them
+  with the arrow keys, and your desktop follows. You can also arrange them on the desktop
+  itself, with a right-click on a card.
+- **The same on the lock screen**, as part of its picture. Yours is kept and comes back when
+  you switch it off. It needs a picture of your own there: with Windows Spotlight nothing is changed.
 - **Display colours**: a new page under Optimize that grades each monitor on its
   own: brightness, contrast, gamma (also per channel), temperature, tint,
   shadows, midtones, highlights and black level, plus digital vibrance and hue on
   NVIDIA and AMD graphics. With a before and after preview, presets of your own,
   "Keep these colours?" after a strong change, and Reset back to the original.
+- **New private window** in the right-click menu of a browser on the bar and in Start.
+
+### Fixed
+
+- **The levels of wireless devices** on the bar are read again every 90 seconds. Before,
+  they could stay old for as long as you used the bar.
 
 ## [1.5.5] - 2026-12-28
 

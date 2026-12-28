@@ -48,6 +48,13 @@ export const CREDITS: Credit[] = [
     license: 'GPL-3.0',
   },
   {
+    project: 'Rainmeter',
+    by: 'Rainmeter Team',
+    url: 'https://github.com/rainmeter/rainmeter',
+    note: 'How desktop widgets stay where they are when Windows shows the desktop was learned from it. No code is used. Thank you to everyone who works on it.',
+    license: 'GPL-2.0',
+  },
+  {
     project: 'ATK Control',
     by: 'NasirA1991',
     url: 'https://github.com/NasirA1991/atk-control',

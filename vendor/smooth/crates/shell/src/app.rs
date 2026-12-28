@@ -88,6 +88,16 @@ pub enum Tick {
     TrayClick,
     /// Give a tray app time to take focus or finish exiting.
     TrayMenu,
+    /// Utility: a clock on the desktop shows seconds.
+    Desk,
+    /// Utility: do the cards still lie right on the desktop?
+    DeskOrder,
+    /// Utility: nobody has clicked a second time.
+    DeskAsk,
+    /// Utility: keep what was typed into a note.
+    DeskKeep,
+    /// Utility: a new picture for the lock screen.
+    Lock,
 }
 
 struct TrayMenu {
@@ -275,6 +285,9 @@ pub struct App {
     voice_told: (Vec<String>, (bool, bool)),
     pub web_pending: Option<crate::web::Pending>,
     pub web_window: Option<(isize, &'static str)>,
+    /// Utility: the cards on the desktop and on the lock screen.
+    pub desk: crate::desk::Desk,
+    pub lock: crate::lock::Lock,
     quit: bool,
 }
 
@@ -378,6 +391,8 @@ impl App {
             voice_told: Default::default(),
             web_pending: None,
             web_window: None,
+            desk: Default::default(),
+            lock: Default::default(),
             quit: false,
         };
         a.tidy();
@@ -408,6 +423,8 @@ impl App {
         for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
+        a.desk_sync();
+        a.after(Tick::Lock, 20_000);
         a.arrived();
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
@@ -514,6 +531,7 @@ impl App {
                 let _ = s.refresh(&self.st, self.motion, &self.shown, topic::ALL);
             }
         }
+        self.desk_refresh(dirty);
         let wanted: Vec<String> = self.st.wanted.borrow_mut().drain().collect();
         self.take_off();
         if std::mem::take(&mut self.reveal) {
@@ -546,14 +564,15 @@ impl App {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
-        let batteries = widget == Some(Island::Batteries) || bar && self.st.cfg.bar.order.contains(&Island::Batteries);
+        use smooth_core::desk::Kind;
+        let batteries = self.desk.shows(Kind::Batteries) || widget == Some(Island::Batteries) || bar && self.st.cfg.bar.order.contains(&Island::Batteries);
         let _ = self.to.batteries.send(os::batteries::Cmd::On(batteries));
         self.demand_voice(bar, widget);
         let downloads = widget == Some(Island::Downloads) || bar && self.st.cfg.bar.order.contains(&Island::Downloads);
         let _ = self.to.downloads.send(os::downloads::Cmd::Sources(self.st.cfg.downloads.sources.clone()));
         let _ = self.to.downloads.send(os::downloads::Cmd::On(downloads));
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network | Island::TaskManager);
-        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
+        let stats = self.desk.shows(Kind::System) || widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
             self.after(
@@ -649,7 +668,7 @@ impl App {
                 let (disk_bar, tasks_bar) = (on_bar(Island::Disk), on_bar(Island::TaskManager));
                 let manager = widget == Some(Island::TaskManager);
                 let ask = StatsAsk {
-                    disks: widget == Some(Island::Disk) || disk_bar || manager || tasks_bar,
+                    disks: self.desk.shows(smooth_core::desk::Kind::System) || widget == Some(Island::Disk) || disk_bar || manager || tasks_bar,
                     disk_activity: widget == Some(Island::Disk) || disk_bar && self.st.cfg.bar.disk == DiskShows::Activity || manager || tasks_bar,
                     top: match widget {
                         Some(Island::Memory) => Some(true),
@@ -789,7 +808,10 @@ impl App {
             Tick::Save => self.save(),
             Tick::Restyle => self.restyle(),
             Tick::Sheets => self.sheets(false),
-            Tick::Display => self.rebuild(),
+            Tick::Display => {
+                self.rebuild();
+                self.desk_sync();
+            }
             Tick::Trim => {
                 if self.shown.panel.is_none() {
                     self.thin_out();
@@ -805,12 +827,26 @@ impl App {
                 }
             }
             Tick::TrayMenu => self.tray_foreground(true),
+            Tick::Desk => self.desk_tick(),
+            Tick::DeskOrder => {
+                self.desk_order();
+                self.desk_look();
+            }
+            Tick::DeskAsk => {
+                self.st.desk.asked = None;
+                self.dirty |= topic::VIEW;
+            }
+            Tick::DeskKeep => self.keep_note(false),
+            Tick::Lock => self.lock_renew(),
         }
     }
 
     // What the system says.
 
     fn event(&mut self, e: Ev) {
+        if self.desk_event(&e) {
+            return;
+        }
         match e {
             Ev::Active(h, on) => {
                 if !self.screens.iter().any(|s| s.input == h) {
@@ -875,7 +911,12 @@ impl App {
                 self.screen_time();
                 self.visible = on;
                 self.dirty |= topic::CLOCK;
+                self.desk_look();
+                if on {
+                    self.lock_lit();
+                }
             }
+            Ev::Locked(on) => self.locked(on),
             Ev::Power => {
                 if self.power() {
                     self.refresh_power();
@@ -892,6 +933,7 @@ impl App {
                 }
                 self.reserve();
                 self.after(Tick::Cover, 1500);
+                self.after(Tick::DeskOrder, 600);
             }
             Ev::Strip => {
                 for s in &mut self.screens {
@@ -903,6 +945,7 @@ impl App {
             Ev::Ending => {
                 self.screen_time();
                 self.save();
+                self.lock_ends();
             }
             Ev::Call(Call::Quit) => self.quit(),
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
@@ -917,6 +960,7 @@ impl App {
                     }
                 }
             }
+            Ev::Call(Call::Arrange) => self.desk_do(crate::desk::Do::Arrange),
             Ev::Drop(h, files, text) => self.dropped(h, files, text),
             Ev::Drag(h, at) => self.dragged(h, at),
             Ev::Ask(h, n, a) => self.asked(h, n, a),
@@ -1100,8 +1144,14 @@ impl App {
             }
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
-            Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
+            Msg::Windows(wins::Change::List) => {
+                self.after(Tick::Windows, 40);
+                self.desk_wait();
+            }
             Msg::Windows(wins::Change::Foreground) => {
+                // "Show desktop" makes the desktop the window in front.
+                self.desk_order();
+                self.desk_wait();
                 self.tray_foreground(false);
                 if self.game {
                     self.after(Tick::Windows, 40);
@@ -1340,6 +1390,9 @@ impl App {
                 c.bar.icons.insert(id.clone(), path.clone());
             }),
             Msg::Picked(p) => self.picked(p),
+            Msg::DeskPicture(n, file) => self.desk_picture(n, file),
+            Msg::LockBase(b) => self.lock_base(b),
+            Msg::LockSet(r) => self.lock_set(r),
         }
     }
 
@@ -1411,7 +1464,8 @@ impl App {
         // Utility: also for what lies behind other windows, on screens without a bar as well, and for the switcher.
         let look = &self.st.cfg.look;
         let behind = look.any_glass() && look.glass_behind == Behind::Wallpaper && util::win11();
-        let v = if behind || self.wallpaper_glass() || crate::hall::wanted(&self.st.cfg) { util::monitors().iter().map(|m| (m.id, m.x, m.y, m.w, m.h)).collect() } else { vec![] };
+        let cards = self.st.cfg.desktop.on;
+        let v = if behind || cards || self.wallpaper_glass() || crate::hall::wanted(&self.st.cfg) { util::monitors().iter().map(|m| (m.id, m.x, m.y, m.w, m.h)).collect() } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
         jobs::wallpaper(&self.link, main, v);
     }
@@ -1734,6 +1788,8 @@ impl App {
             self.close(false);
         }
         self.aside();
+        self.desk_order();
+        self.desk_look();
     }
     /// Show as much of the bar on each screen as is wanted there.
     pub fn aside(&mut self) {
@@ -2057,6 +2113,7 @@ impl App {
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
                 self.st.connected = connected();
+                self.st.lock_source = os::lockscreen::source();
             }
             _ => {}
         }
@@ -2540,6 +2597,9 @@ impl App {
         if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
             self.after(Tick::Restyle, 0);
         }
+        if was.desktop != now.desktop {
+            self.desk_changed(&was.desktop);
+        }
         self.dirty = topic::ALL;
     }
 
@@ -2571,6 +2631,10 @@ impl App {
 
     pub fn quit(&mut self) {
         self.quit = true;
+        self.lock_ends();
+    }
+    pub fn quitting(&self) -> bool {
+        self.quit
     }
     fn leave(&mut self) {
         self.screen_time();
@@ -2580,13 +2644,23 @@ impl App {
         tray::stop();
         self.screens.clear();
         crate::sheets::clear();
+        self.desk.clear();
         if !self.run.trial {
+            crate::lock::restore_now(Duration::from_secs(3));
             taskbar::give_back(Duration::from_secs(2));
         }
     }
 
     // For the parts of the program that live in other files.
 
+    /// Utility: the small blurred wallpaper of a screen.
+    pub fn desk_wall(&self, monitor: isize) -> Option<Rc<Bitmap>> {
+        self.walls.get(&monitor).cloned()
+    }
+    /// Is the screen on, and nobody locked out?
+    pub fn awake(&self) -> bool {
+        self.visible
+    }
     pub fn link_host(&self) -> isize {
         self.host
     }

@@ -45,6 +45,8 @@ pub enum What {
     Tip(String),
     /// Utility: a notification at the top of the screen.
     Note,
+    /// Utility: one on the desktop.
+    Card(Box<crate::views::desk::Card>),
     Settings(Page),
     Welcome(u8),
 }
@@ -79,6 +81,8 @@ pub enum Menu {
     Task(crate::views::taskman::Key),
     Priority(crate::views::taskman::Which),
     Affinity(crate::views::taskman::Which),
+    /// Utility: a card on the desktop.
+    Card(usize),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
     /// Utility: of the search button.
@@ -135,6 +139,8 @@ pub enum Field {
     Device,
     /// Utility: what to search the web for.
     Web,
+    /// Utility: the note in `DeskState::writing`.
+    Desk,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -203,6 +209,8 @@ pub enum Act {
     CloseApp(String),
     EndTask(String),
     EndProcess(u32),
+    /// Utility: something with a card on the desktop.
+    Desk(crate::desk::Do),
     /// Utility: something in the task manager.
     Task(crate::views::taskman::Do),
     Window(isize),
@@ -443,6 +451,9 @@ pub struct State {
     pub top: Vec<os::stats::Process>,
     /// Utility: the task manager.
     pub tm: crate::views::taskman::Tasks,
+    /// Utility: the cards on the desktop, and who chooses the picture of the lock screen.
+    pub desk: crate::desk::DeskState,
+    pub lock_source: os::lockscreen::Source,
 
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
@@ -554,6 +565,8 @@ impl State {
             traffic: Default::default(),
             top: vec![],
             tm: Default::default(),
+            desk: Default::default(),
+            lock_source: Default::default(),
             notes: vec![],
             notes_denied: false,
             toast: None,

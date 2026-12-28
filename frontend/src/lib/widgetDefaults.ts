@@ -1,4 +1,8 @@
-import type { WidgetOptions } from '../types/widgets';
+import type { DeskAnchor, DeskKind, DeskItem, DeskSize, DeskStyle, WidgetOptions } from '../types/widgets';
+
+const card = (kind: DeskKind, lock: boolean, anchor: DeskAnchor, x: number, y: number, size: DeskSize, style: DeskStyle): DeskItem => ({
+  kind, lock, screen: '', anchor, x, y, size, style, text: '', file: '', seconds: kind === 'clock', edited: 0,
+});
 
 /** What the widgets start with; the same as in core_widgets (options.rs). For the browser preview and tests. */
 export const WIDGET_DEFAULTS: WidgetOptions = {
@@ -13,4 +17,15 @@ export const WIDGET_DEFAULTS: WidgetOptions = {
   loginCodes: true, screenshots: true, agents: 'off', muted: [], aiClaude: true, aiCodex: true, aiT3: true, aiSources: [], aiDetail: 'rings', aiCount: 'left',
   aiLimit: 'fullest', aiWarn: true, town: null, units: 'celsius', calendars: [], github: '',
   downloadSources: ['steam', 'epic', 'ea', 'ubisoft', 'battle-net', 'gog', 'store', 'browsers'], downloadsTell: true,
+  desktopOn: false, lockOn: false,
+  desktopItems: [
+    card('title', false, 'top', 0, 1900, 'medium', 'plain'),
+    card('clock', false, 'bottom-left', 1340, -1100, 'medium', 'dark'),
+    card('power', false, 'bottom-left', 1040, -1340, 'small', 'plain'),
+    card('todo', false, 'top-right', -1738, 3600, 'small', 'dark'),
+    card('calendar', false, 'top-right', -800, 3600, 'small', 'dark'),
+    card('note', false, 'top-right', -800, 5400, 'medium', 'dark'),
+    card('weather', true, 'bottom-left', 500, -900, 'medium', 'dark'),
+    card('calendar', true, 'bottom-right', -500, -900, 'medium', 'dark'),
+  ],
 };

@@ -18,6 +18,8 @@ const status: WidgetStatus = {
   transparency: query.get('transparency') !== '0',
   taskbarHidden: false,
   startWithWindows: false,
+  // `&lock=spotlight` shows what the page says when Windows chooses the picture.
+  lockScreen: (query.get('lock') as WidgetStatus['lockScreen']) ?? 'picture',
   trayIcons: 0,
   screens: [
     { key: 'DISPLAY#ACR0B96#1', number: 1, name: 'EK220Q H3', primary: true, x: 0, y: 0, width: 1920, height: 1080, taskbar: true },
@@ -36,6 +38,16 @@ export async function mockWallpaper(): Promise<{ image: string | null; color: st
   const type = (await fetch(image, { method: 'HEAD' })).headers.get('content-type');
   // The dev server answers with the page itself when there is no such file.
   return { image: type?.startsWith('image/') ? image : null, color: null };
+}
+
+/** `smooth --render cards` for each kind, size, background and colour of the text, in the same folder. */
+async function mockCards(dark: boolean, cards: { kind: string; size: string; style: string; light: boolean }[]): Promise<unknown> {
+  const folder = `/widget-preview/${dark ? 'dark' : 'light'}/cards`;
+  const known = (await (await fetch(`${folder}/cards.json`)).json()) as Record<string, { file: string }>;
+  return cards.map(({ kind, size, style, light }) => {
+    const card = known[`${kind}-${size}-${style}-${light ? 'light' : 'dark'}`];
+    return card ? { ...card, image: `${folder}/${card.file}` } : null;
+  });
 }
 
 async function mockRender(dark: boolean): Promise<unknown> {
@@ -65,6 +77,12 @@ export async function mockWidgets(command: string, args?: Record<string, unknown
   switch (command) {
     case 'widgets_render':
       return mockRender(args?.dark === true);
+    case 'widgets_cards':
+      return mockCards(args?.dark === true, args?.cards as Parameters<typeof mockCards>[1]);
+    case 'widgets_choose_picture':
+      return 'C:\\Pictures\\Lighthouse.jpg';
+    case 'widgets_arrange':
+      return undefined;
     case 'widgets_start':
       Object.assign(status, { running: true, trial: args?.trial === true, taskbarHidden: args?.trial !== true });
       if (args?.trial !== true) status.startWithWindows = true;

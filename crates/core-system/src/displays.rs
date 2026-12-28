@@ -27,6 +27,8 @@ pub struct Display {
     pub y: i32,
     pub width: i32,
     pub height: i32,
+    /// What bars leave free of it: left, top, width and height.
+    pub work: [i32; 4],
     /// The `HMONITOR`, for this moment only.
     pub handle: isize,
 }
@@ -85,8 +87,8 @@ mod imp {
         1
     }
 
-    /// Handle, device name, rectangle and whether it is the main one.
-    fn monitors() -> Vec<(HMONITOR, String, RECT, bool)> {
+    /// Handle, device name, rectangle, the free part of it, and whether it is the main one.
+    fn monitors() -> Vec<(HMONITOR, String, RECT, RECT, bool)> {
         let mut handles: Vec<HMONITOR> = Vec::new();
         // SAFETY: the callback only runs during this call.
         unsafe {
@@ -111,6 +113,7 @@ mod imp {
                         handle,
                         text(&info.szDevice),
                         info.monitorInfo.rcMonitor,
+                        info.monitorInfo.rcWork,
                         main,
                     )
                 })
@@ -220,7 +223,7 @@ mod imp {
         let adapters = adapters();
         let mut displays: Vec<Display> = monitors()
             .into_iter()
-            .filter_map(|(handle, device, place, primary)| {
+            .filter_map(|(handle, device, place, work, primary)| {
                 let named = names.iter().find(|known| known.device == device)?;
                 Some(Display {
                     key: named.key.clone(),
@@ -237,6 +240,12 @@ mod imp {
                     y: place.top,
                     width: place.right - place.left,
                     height: place.bottom - place.top,
+                    work: [
+                        work.left,
+                        work.top,
+                        work.right - work.left,
+                        work.bottom - work.top,
+                    ],
                     handle: handle as isize,
                     device,
                 })

@@ -54,6 +54,8 @@ pub enum Ev {
     Resumed,
     /// The screen went on or off, or the session was locked or unlocked.
     Visible(bool),
+    /// Utility: the session was locked or unlocked.
+    Locked(bool),
     Power,
     Explorer,
     /// Explorer reported that appbar positions changed (`ABN_POSCHANGED`).
@@ -75,6 +77,8 @@ pub enum Call {
     Quit = 2,
     /// Utility: read the settings file again.
     Reload = 3,
+    /// Utility: arrange the cards on the desktop.
+    Arrange = 4,
 }
 
 thread_local! {
@@ -129,7 +133,7 @@ fn call_message() -> u32 {
     unsafe { RegisterWindowMessageW(w!("SmoothShellCall")) }
 }
 
-unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+pub unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         let me = id(h);
         let (x, y) = ((l.0 & 0xffff) as i16 as i32, (l.0 >> 16 & 0xffff) as i16 as i32);
@@ -257,8 +261,14 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 _ => push(Ev::Power),
             },
             WM_WTSSESSION_CHANGE => match w.0 as u32 {
-                WTS_SESSION_LOCK => push(Ev::Visible(false)),
-                WTS_SESSION_UNLOCK => push(Ev::Visible(true)),
+                WTS_SESSION_LOCK => {
+                    push(Ev::Visible(false));
+                    push(Ev::Locked(true));
+                }
+                WTS_SESSION_UNLOCK => {
+                    push(Ev::Visible(true));
+                    push(Ev::Locked(false));
+                }
                 _ => {}
             },
             WM_QUERYENDSESSION => {
@@ -285,6 +295,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             _ if m == call && call != 0 => push(Ev::Call(match w.0 {
                 2 => Call::Quit,
                 3 => Call::Reload,
+                4 => Call::Arrange,
                 _ => Call::Show,
             })),
             _ => return DefWindowProcW(h, m, w, l),

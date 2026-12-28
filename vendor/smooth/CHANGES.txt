@@ -132,3 +132,10 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
   state.rs, render.rs, views/settings.rs, lang). Look and proportions after "Alt+Tab
   Flip 3D" by caliberda (github.com/ramensoftware/windhawk-mods, MIT); no code from there.
 - A calm spring counts as settled when it really is (motion lib.rs).
+- Cards on the wallpaper, behind all windows, and on the picture of the lock screen
+  (core/desk.rs; shell: desk.rs, cards.rs, lock.rs, views/desk.rs, views/letters.rs; platform/lockscreen.rs;
+  painter.rs, edit.rs, config.rs, app.rs, acts.rs, input.rs, state.rs, jobs.rs, icons.rs, win.rs, util.rs,
+  views/menu.rs, views/settings.rs, lang). How they stay on the desktop when Windows shows it is
+  after Rainmeter (github.com/rainmeter/rainmeter, GPL-2.0), as an idea: no code of it is used.
+- --arrange: the running copy lets the user arrange them (main.rs, win.rs).
+- --render: "desk", "lockscreen", "gallery-dark" and "cards" paint them (render.rs).

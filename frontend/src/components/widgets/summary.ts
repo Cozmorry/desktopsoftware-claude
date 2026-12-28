@@ -23,6 +23,11 @@ export function summaryOf(view: ViewId, options: WidgetOptions): string {
       if (options.glassApps.includes('others')) return options.glassExcept.length > 0 ? `All apps except ${options.glassExcept.length}` : 'All apps';
       return on.length <= 2 ? on.map(({ label }) => label).join(' and ') : `${on[0]!.label} and ${on.length - 1} more`;
     }
+    case 'widgetDesktop': {
+      const cards = (lock: boolean) => options.desktopItems.filter((item) => item.lock === lock).length;
+      if (!options.desktopOn && !options.lockOn) return 'Off';
+      return listed([options.desktopOn && `${some(cards(false), 'card')} on the desktop`, options.lockOn && `${some(cards(true), 'card')} on the lock screen`]);
+    }
     case 'widgetPanels':
       return `${PANELS.filter(({ key }) => options[key]).length} of ${PANELS.length} parts in the home panel`;
     case 'widgetAlerts':

@@ -15,6 +15,7 @@ pub mod files;
 pub mod glassed;
 pub mod image;
 pub mod keys;
+pub mod lockscreen;
 pub mod machine;
 pub mod media;
 pub mod net;

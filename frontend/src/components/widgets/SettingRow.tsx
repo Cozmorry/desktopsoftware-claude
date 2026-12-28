@@ -11,6 +11,7 @@ import { BarColourPicker } from './BarColourPicker';
 import { cleanCalendar, cleanGithub, cleanPath } from './catalog';
 import { Language, ListControl, SearchBrowser, TextControl, TownControl } from './controls';
 import { DownloadSources } from './DownloadSources';
+import { DeskEditor } from './DeskEditor';
 import { GlassNamed, GlassOfWindowsApps, GlassPrograms } from './GlassWindows';
 import { Islands } from './Islands';
 import { ScreenPicker } from './ScreenPicker';
@@ -46,6 +47,7 @@ function Own({ id, options, disabled }: { id: OwnControl; options: WidgetOptions
     case 'screens': return <ScreenPicker options={options} />;
     case 'islands': return <Islands options={options} />;
     case 'downloadSources': return <DownloadSources options={options} />;
+    case 'desk': return <DeskEditor options={options} />;
     case 'glassNamed': return <GlassNamed options={options} disabled={disabled} />;
     case 'glassWindows': return <GlassOfWindowsApps options={options} disabled={disabled} />;
     case 'glassPrograms': return <GlassPrograms options={options} disabled={disabled} />;

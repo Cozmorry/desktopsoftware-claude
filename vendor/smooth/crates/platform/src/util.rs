@@ -246,6 +246,12 @@ pub fn monitors() -> Vec<Monitor> {
     v.sort_by_key(|m| (!m.primary, m.x, m.y));
     v
 }
+/// Utility: the part of a screen that is left beside bars: `x, y, w, h`.
+pub fn work_area(id: isize) -> Option<(i32, i32, i32, i32)> {
+    let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let r = unsafe { GetMonitorInfoW(HMONITOR(id as _), &mut i) }.as_bool().then_some(i.rcWork)?;
+    (r.right > r.left && r.bottom > r.top).then_some((r.left, r.top, r.right - r.left, r.bottom - r.top))
+}
 /// Utility: what a screen is called, and how to know it again.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScreenName {

@@ -2,6 +2,7 @@
 //! Used to look at the interface while working on it, and for the pictures in the docs.
 use crate::state::*;
 use crate::ui::*;
+use crate::views::desk::Card;
 use crate::{layout, views};
 use smooth_compose::{Align, Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
@@ -83,6 +84,28 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         if let Some(style) = [("switcher-flip", SwitchStyle::Flip), ("switcher-cover", SwitchStyle::Cover)].iter().find(|s| s.0 == name).map(|s| s.1) {
             return in_space(&gfx, &mut st, style, args, scale);
+        }
+        // Utility: the cards on the wallpaper.
+        if name == "cards" {
+            let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
+            return cards(&gfx, &mut st, &dir, val("items"), scale);
+        }
+        if let Some(style) = name.strip_prefix("gallery-") {
+            let high = val("area").and_then(|a| a.split_once('x')?.1.parse().ok()).unwrap_or(1080.0);
+            st.cfg.desktop.items = gallery(&gfx, &st, style, high - 62.0);
+        }
+        if name == "desk" || name == "lockscreen" || name.starts_with("gallery-") {
+            let out = args.get(1).cloned().unwrap_or("out.png".into());
+            // `arrange`: while they are being moved.
+            if has("arrange") {
+                (st.desk.arranging, st.desk.chosen) = (true, Some(1));
+            }
+            // `ask`: "Shut down" was clicked once.
+            if has("ask") {
+                st.desk.asked = Some((2, Session::ShutDown));
+            }
+            let area = val("area").and_then(|a| a.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).unwrap_or((1920, 1080));
+            return desktop(&gfx, &mut st, name == "lockscreen", val("wall"), area, scale, &out);
         }
         let Some(list) = pick(&mut st, name) else {
             eprintln!("unknown view: {name}");
@@ -460,6 +483,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             What::Widget(Island::Downloads)
         }
+        // Utility: `desk-note`, `desk-clock-large`, `desk-title-plain-small`.
+        _ if name.starts_with("desk-") => What::Card(Box::new(card(&name[5..])?)),
         "menu-shelf" => What::Menu(Menu::Shelf),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
@@ -532,6 +557,146 @@ fn downloads(st: &mut State, n: usize) {
     }
     all.truncate(n);
     st.downloads = all;
+}
+
+/// Utility: a card by its name, with something on it.
+fn card(name: &str) -> Option<Card> {
+    use smooth_core::desk::*;
+    let mut words = name.split('-');
+    let called = |v: &dyn std::fmt::Debug, w: &str| format!("{v:?}").to_lowercase() == w;
+    let first = words.next()?;
+    let kind = Kind::ALL.iter().copied().find(|k| called(k, first))?;
+    let mut item = Item { kind, seconds: kind == Kind::Clock, ..Default::default() };
+    for w in words {
+        match (CardSize::ALL.iter().find(|s| called(s, w)), CardStyle::ALL.iter().find(|s| called(s, w))) {
+            (Some(s), _) => item.size = *s,
+            (_, Some(s)) => item.style = *s,
+            _ => return None,
+        }
+    }
+    if kind == Kind::Note {
+        (item.text, item.edited) = (NOTE.into(), Date::new(2026, 5, 13).at(15 * 60 + 27));
+    }
+    if kind == Kind::Picture {
+        item.file = r"C:\Windows\Web\Screen\img104.jpg".into();
+    }
+    Some(Card { item, n: 0, light_ink: true })
+}
+const NOTE: &str = "Milk, bread, tea\nAsk Ola about Saturday";
+
+/// Utility: every card in every size, side by side, for a screen of `area=1920x1960`.
+fn gallery(gfx: &Rc<Gfx>, st: &State, style: &str, high: f32) -> Vec<smooth_core::desk::Item> {
+    use smooth_core::desk::*;
+    let area = rect(0.0, 0.0, 1920.0, high);
+    let (mut x, mut y, mut row) = (GAP, GAP, 0.0f32);
+    let mut out = vec![];
+    for size in CardSize::ALL {
+        for kind in Kind::ALL {
+            let Some(mut item) = card(&format!("{kind:?}-{size:?}-{style}").to_lowercase()).map(|c| c.item) else { continue };
+            let (w, h) = views::desk::size(st, &gfx.shared, &Card { item: item.clone(), n: 0, light_ink: true });
+            if x + w > area.w - GAP {
+                (x, y, row) = (GAP, y + row + GAP, 0.0);
+            }
+            put(&mut item, rect(x, y, w, h), area);
+            (x, row) = (x + w + GAP, row.max(h));
+            out.push(item);
+        }
+    }
+    out
+}
+
+/// Utility: load what the cards have asked for.
+fn fetch(st: &State) -> bool {
+    let wanted: Vec<String> = st.wanted.borrow_mut().drain().collect();
+    for k in &wanted {
+        let i = crate::icons::load(k, None).map(|p| Bitmap::new(p.w, p.h, p.bgra));
+        st.icons.borrow_mut().insert(k.clone(), i);
+    }
+    !wanted.is_empty()
+}
+
+/// Utility: all cards on a whole screen, as they lie there. Says how long the painting took.
+fn desktop(gfx: &Rc<Gfx>, st: &mut State, lock: bool, wall: Option<&str>, (w, h): (u32, u32), scale: f32, out: &str) -> Result<()> {
+    let picture = os::wallpaper::Picture::File(wall.unwrap_or(r"C:\Windows\Web\Wallpaper\Windows\img0.jpg").into());
+    let mut whole = os::wallpaper::pixels(&picture, w, h);
+    let mut blurred = os::wallpaper::pixels(&picture, w / 8, h / 8);
+    blurred.blur(9);
+    blurred.saturate(1.35);
+    let small = Bitmap::new(blurred.w, blurred.h, blurred.bgra);
+    for i in st.cfg.desktop.items.iter_mut().filter(|i| i.kind == smooth_core::desk::Kind::Note) {
+        (i.text, i.edited) = (NOTE.into(), Date::new(2026, 5, 13).at(15 * 60 + 27));
+    }
+    let all = |st: &State| {
+        if lock {
+            return crate::lock::onto(gfx, st, &small, (w, h), scale);
+        }
+        let screen = rect(0.0, 0.0, w as f32, h as f32);
+        // As much as the bar takes.
+        let area = rect(0.0, 0.0, w as f32, h as f32 - 62.0 * scale);
+        let unit = crate::desk::unit_of(area, scale);
+        let mut out = vec![];
+        for (n, item) in st.cfg.desktop.on(false) {
+            let mut card = Card { item: item.clone(), n, light_ink: true };
+            let (cw, ch) = views::desk::size(st, &gfx.shared, &card);
+            let r = smooth_core::desk::place(item, (cw * unit, ch * unit), area);
+            let r = rect(r.x.round(), r.y.round(), r.w.round(), r.h.round());
+            card.light_ink = views::desk::light_behind(&small, rect(r.x / screen.w, r.y / screen.h, r.w / screen.w, r.h / screen.h)) < views::desk::LIGHT;
+            let from = Instant::now();
+            if let Ok((bgra, _)) = crate::desk::paint(gfx, st, &card, r, unit, Some((&small, screen)), st.desk.arranging) {
+                eprintln!("{:?}: {} × {}, {:.1} ms", item.kind, r.w, r.h, from.elapsed().as_secs_f32() * 1000.0);
+                out.push(((r.x as i32, r.y as i32), Pixels { w: r.w as u32, h: r.h as u32, bgra }));
+            }
+        }
+        if st.desk.arranging {
+            let (r, unit) = crate::desk::strip_place(area, scale);
+            if let Ok((bgra, _)) = crate::desk::strip(gfx, st, r, unit) {
+                out.push(((r.x as i32, r.y as i32), Pixels { w: r.w as u32, h: r.h as u32, bgra }));
+            }
+        }
+        out
+    };
+    // The first time finds out which pictures are needed.
+    all(st);
+    fetch(st);
+    all(st).iter().for_each(|(at, p)| crate::lock::lay(&mut whole, *at, p));
+    os::image::save_png(std::path::Path::new(out), &whole)
+}
+
+/// Utility: single cards without their glass, for the editor in the app: `cards folder items=cards.json`. The file is a list
+/// of cards as in the settings, each with `light`: whether a card without a ground lies on something dark. `cards.json` in the
+/// folder says what to put behind each of them. Texts are in a file, because everybody can read the command line.
+fn cards(gfx: &Rc<Gfx>, st: &mut State, dir: &std::path::Path, items: Option<&str>, scale: f32) -> Result<()> {
+    let _ = std::fs::create_dir_all(dir);
+    let list: Vec<serde_json::Value> = items.and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    // The day is the real one; what happens on it is not.
+    st.now = os::util::local_now();
+    st.look.h24 = os::util::system_look().h24;
+    let hex = |c: Color| serde_json::json!([c.r, c.g, c.b, c.a]);
+    let mut said = vec![];
+    for (n, v) in list.into_iter().take(smooth_core::desk::MOST).enumerate() {
+        let light = v.get("light").and_then(|l| l.as_bool()).unwrap_or(true);
+        // `repair` also takes care of what is too long.
+        let mut all = smooth_core::desk::Desktop { items: serde_json::from_value(v).into_iter().collect(), ..Default::default() };
+        all.repair();
+        let Some(item) = all.items.pop() else {
+            said.push(serde_json::Value::Null);
+            continue;
+        };
+        let card = Card { item, n, light_ink: light };
+        let (w, h) = views::desk::size(st, &gfx.shared, &card);
+        let paint = |st: &State| gfx.offscreen((w * scale).ceil() as u32, (h * scale).ceil() as u32, scale, |p| views::desk::draw(&mut Ui::new(p, st, Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1040.0 }), &card));
+        let mut bgra = paint(st)?;
+        if fetch(st) {
+            bgra = paint(st)?;
+        }
+        let file = format!("card-{n}.png");
+        os::image::save_png(&dir.join(&file), &Pixels { w: (w * scale).ceil() as u32, h: (h * scale).ceil() as u32, bgra })?;
+        let c = card.palette(st);
+        let plain = card.item.style == smooth_core::desk::CardStyle::Plain;
+        said.push(serde_json::json!({ "file": file, "size": [w, h], "radius": card.radius(), "ground": (!plain).then(|| serde_json::json!({ "top": hex(c.tint.0), "bottom": hex(c.tint.1), "rim": hex(c.rim) })) }));
+    }
+    let _ = std::fs::write(dir.join("cards.json"), serde_json::Value::Array(said).to_string());
+    Ok(())
 }
 
 /// `scroll=300`: how far the lists in the pictures have scrolled.

@@ -37,17 +37,24 @@ function render(dark: boolean, accent: string): Promise<Rendering> {
   return drawn;
 }
 
+/** The colours the widgets have with these options. */
+export function useLook(options: WidgetOptions): { dark: boolean; accent: string; ready: boolean } {
+  const systemDark = useSystemDark();
+  const wallpaper = useWallpaper();
+  return {
+    dark: options.theme === 'auto' ? systemDark : options.theme === 'dark',
+    accent: options.accent || wallpaper.accent || 'windows',
+    ready: options.accent !== '' || wallpaper.ready,
+  };
+}
+
 /**
  * The widgets in the chosen theme and accent, painted by the program itself.
  * While a new look is painted (about two seconds) the last one stays.
  */
 export function useRendering(options: WidgetOptions): { rendering: Rendering | null; failed: boolean } {
-  const systemDark = useSystemDark();
-  const wallpaper = useWallpaper();
   const [state, setState] = useState<{ rendering: Rendering | null; failed: boolean }>({ rendering: null, failed: false });
-  const dark = options.theme === 'auto' ? systemDark : options.theme === 'dark';
-  const accent = options.accent || wallpaper.accent || 'windows';
-  const ready = options.accent !== '' || wallpaper.ready;
+  const { dark, accent, ready } = useLook(options);
   useEffect(() => {
     if (!ready) return;
     let cancelled = false;

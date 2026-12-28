@@ -328,6 +328,20 @@ fn rows(l: &mut List, p: Page) {
                     l.toggle(tr("Windows with glass open with a spring"), "", cfg.look.glass_spring, |c| c.look.glass_spring ^= true);
                 }
             }
+            // Utility
+            l.toggle(tr("Widgets on the desktop"), tr("Cards on the wallpaper, behind all windows"), cfg.desktop.on, |c| c.desktop.on ^= true);
+            if cfg.desktop.on {
+                l.button(tr("Arrange the cards"), tr("Move them, change their size, add others"), tr("Open"), Act::Desk(crate::desk::Do::Arrange));
+            }
+            {
+                use smooth_platform::lockscreen::Source;
+                let what = match st.lock_source {
+                    Source::Picture => tr("They become part of its picture. Yours is kept and comes back"),
+                    Source::Spotlight | Source::Slideshow => tr("Windows changes the picture there by itself. Choose “Picture” in its settings first"),
+                    Source::Managed => tr("Your administrator has chosen the picture there"),
+                };
+                l.toggle(tr("On the lock screen, too"), what, cfg.desktop.lock, |c| c.desktop.lock ^= true);
+            }
             accent(l);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
             l.section(tr("Motion"));

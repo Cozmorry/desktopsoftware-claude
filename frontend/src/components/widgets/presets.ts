@@ -61,7 +61,7 @@ export function takeover(options: WidgetOptions): 'all' | 'none' | 'some' {
 export const MINIMAL_KEYS: OptionKey[] = [
   ...new Set<OptionKey>([
     ...[...STYLES, ...GLASS_SCOPES, ...NOTE_PLACES].flatMap(({ patch }) => Object.keys(patch) as OptionKey[]),
-    ...TAKEN, 'theme', 'accent', 'size', 'islands', 'shrink', 'edge', 'hide', 'allScreens', 'stepAside',
+    ...TAKEN, 'theme', 'accent', 'size', 'islands', 'shrink', 'edge', 'hide', 'allScreens', 'stepAside', 'desktopOn',
   ]),
 ];
 

@@ -18,7 +18,7 @@ const base: WidgetStatus = {
 };
 const PAGES = {
   widgetBar: pages.WidgetBarPage, widgetLook: pages.WidgetLookPage, widgetWindows: pages.WidgetWindowsPage, widgetPanels: pages.WidgetPanelsPage,
-  widgetAlerts: pages.WidgetAlertsPage, widgetKeys: pages.WidgetKeysPage, widgetAccounts: pages.WidgetAccountsPage,
+  widgetDesktop: pages.WidgetDesktopPage, widgetAlerts: pages.WidgetAlertsPage, widgetKeys: pages.WidgetKeysPage, widgetAccounts: pages.WidgetAccountsPage,
 };
 
 function open(view: keyof typeof PAGES, options: Partial<WidgetOptions> = {}, change: Partial<WidgetStatus> = {}) {
@@ -26,6 +26,7 @@ function open(view: keyof typeof PAGES, options: Partial<WidgetOptions> = {}, ch
   call.mockImplementation(async (command) => {
     if (command === 'window_wallpaper') return { image: null, color: null };
     if (command === 'widgets_render') throw new Error('not in this test');
+    if (command === 'widgets_cards') throw new Error('not in this test');
     if (command === 'widgets_programs') return [{ file: 'discord.exe', name: 'Discord', running: true }];
     if (command === 'widgets_windows_apps') return [{ file: 'mspaint.exe', name: 'Paint', running: false }];
     return status;

@@ -78,6 +78,11 @@ pub enum Msg {
     Edge(isize, Option<Color>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
+    /// Utility: another picture for a card on the desktop.
+    DeskPicture(usize, String),
+    /// Utility: what the cards of the lock screen lie on, and whether the picture with them is there.
+    LockBase(Result<Arc<crate::lock::Base>, crate::lock::Stop>),
+    LockSet(Result<u64, crate::lock::Stop>),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
 }

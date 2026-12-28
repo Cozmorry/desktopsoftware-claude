@@ -196,6 +196,8 @@ pub struct Config {
     pub switcher: Switcher,
     pub feeds: Feeds,
     pub ai: Ai,
+    /// Utility: the cards on the wallpaper and the lock screen.
+    pub desktop: crate::desk::Desktop,
     /// Utility: what the downloads island watches.
     pub downloads: Downloads,
 }
@@ -720,6 +722,7 @@ impl Config {
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
             downloads: section(&t, "downloads"),
+            desktop: section(&t, "desktop"),
         };
         c.repair();
         c
@@ -756,6 +759,7 @@ impl Config {
         let mut once = std::collections::HashSet::new();
         self.downloads.sources.retain(|s| once.insert(*s));
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        self.desktop.repair();
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
