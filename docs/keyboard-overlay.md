@@ -86,10 +86,14 @@ The state of a lock key is told only for a lock key that is shown.
   waking and takes everything at once with `GetRawInputBuffer`, so it wakes at
   most about 125 times a second and sends at most one event per 8 ms, and only
   when a shown key changed. Key repeat sends nothing.
-- Raw Input registrations are per process. The window library (tao) registers
-  mice and keyboards for "device events", which the app does not use; typing and
-  clicking in the app's windows do not depend on it. The thread takes the
-  registration over and restores it when it stops.
+- Raw Input registrations are per process. The window library (tao) would register
+  mice and keyboards for "device events", which the app does not use, so that is
+  switched off; typing and clicking in the app's windows do not depend on it. If
+  something else in the app registers them, the thread restores that when it stops.
+- Windows calls no keyboard hook while a window is in front whose process reads raw
+  input and has the latest hook. That is why the app has none: the process that
+  helps the widgets with their shortcuts is one of its own
+  ([widgets.md](widgets.md#safety)).
 - While a shown key is held, the thread checks once a second that Windows still
   says it is down, so a key released on a locked session or in another desktop
   does not stay lit.

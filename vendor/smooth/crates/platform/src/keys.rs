@@ -5,8 +5,10 @@ use crate::Post;
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use windows::Win32::Foundation::*;
-use windows::Win32::System::SystemInformation::GetTickCount64;
+use windows::Win32::System::Registry::HKEY_CURRENT_USER;
+use windows::Win32::System::SystemInformation::{GetTickCount, GetTickCount64};
 use windows::Win32::System::Threading::*;
+use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -36,6 +38,18 @@ pub enum Key {
     Mute,
     /// A shortcut that belongs to Windows, but Windows did not get to see it. With Shift?
     Native(u16, bool),
+    /// Utility: the switcher of Windows came, although Alt+Tab is ours.
+    Missed(Missed),
+}
+/// Utility: how that was, to find out why. Nothing about keys or windows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Missed {
+    /// The window in front was one of a program that runs as administrator.
+    pub above: bool,
+    /// The app was there to help with those.
+    pub helped: bool,
+    /// Ours is open as well.
+    pub both: bool,
 }
 
 /// Handle standalone Win while leaving Win combinations to Windows.
@@ -70,7 +84,7 @@ pub fn since_snip() -> Option<u64> {
 }
 
 /// What to do with one key event. No system calls, so it can be tested.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Machine {
     win: bool,
     /// By a finger, not by a program.
@@ -90,6 +104,8 @@ struct Machine {
     alt_kept: bool,
     /// Windows does not know that Win is down, see `On::deaf`.
     hidden: bool,
+    /// Utility: the switcher of Windows is open until Alt goes up. The next Tab is for that one, or there would be two.
+    theirs: bool,
     down: [bool; 256],
     /// Keys whose press never got to Windows.
     eaten: [bool; 256],
@@ -108,6 +124,7 @@ impl Default for Machine {
             shift: false,
             alt_kept: false,
             hidden: false,
+            theirs: false,
             down: [false; 256],
             eaten: [false; 256],
         }
@@ -187,6 +204,7 @@ impl Machine {
             }
         }
         self.alt &= h.alt;
+        self.theirs &= h.alt;
         self.shift &= h.shift;
         if !h.ctrl {
             self.down[VK_LCONTROL.0 as usize] = false;
@@ -210,6 +228,7 @@ impl Machine {
         }
         (self.win_async, self.hidden) = (h.win, false);
         self.alt = h.alt;
+        self.theirs &= h.alt;
         self.shift = h.shift;
         if !h.ctrl {
             ctrls.iter().for_each(|k| self.down[*k] = false);
@@ -282,6 +301,7 @@ impl Machine {
                     out.mask = std::mem::take(&mut self.alt_kept);
                 }
                 self.alt = down;
+                self.theirs &= down && was;
                 if self.win {
                     self.used = true;
                 }
@@ -309,7 +329,7 @@ impl Machine {
                 return Verdict { swallow: true, mask: false, key: (down && !(was && k == Key::Mute)).then_some(k) };
             }
         }
-        if v == VK_TAB && self.alt && !self.win && on.alt_tab {
+        if v == VK_TAB && self.alt && !self.win && on.alt_tab && !self.theirs {
             self.alt_kept = true;
             return Verdict { swallow: true, mask: false, key: down.then_some(Key::Switch(self.shift)) };
         }
@@ -360,6 +380,25 @@ impl Machine {
     }
 }
 
+/// Utility: how long Windows waits for the hook, in milliseconds. A key that has waited longer went on without us.
+static PATIENCE: AtomicU32 = AtomicU32::new(240);
+/// Four fifths of what Windows allows: 300 unless it is set, and never more than a second.
+fn patience(timeout: Option<u32>) -> u32 {
+    timeout.filter(|t| *t > 0).unwrap_or(300).clamp(50, 1000) / 5 * 4
+}
+/// More than ten seconds is no waiting, but a clock that is wrong.
+fn is_late(waited: u32, patience: u32) -> bool {
+    (patience..10_000).contains(&waited)
+}
+/// The PC was busy, and Windows may have done its part with this key already. Then we do none, or both would answer one
+/// press. Only an open switcher still has to hear that Alt went up. Says whether the state after the key counts.
+fn too_late(v: Verdict, down: bool) -> (bool, Verdict) {
+    if v == Verdict::default() {
+        return (true, v);
+    }
+    (!down, Verdict { key: v.key.filter(|k| !down && *k == Key::SwitchDone), ..Default::default() })
+}
+
 /// The shortcuts of Windows that the shell can carry out by itself.
 fn native(v: VIRTUAL_KEY, shift: bool) -> bool {
     if shift {
@@ -374,6 +413,29 @@ thread_local! {
     /// Utility: the last key: which, down?, when, and whether the app has handed it over. While another window comes to the
     /// front, one and the same may arrive both ways.
     static LAST: Cell<(u16, bool, u32, bool)> = const { Cell::new((0, false, 0, false)) };
+    /// Utility: a key the app has asked about and not confirmed yet, and how everything was before it.
+    static WAITING: RefCell<Option<Waiting>> = const { RefCell::new(None) };
+    static HOOK: Cell<HHOOK> = Cell::new(HHOOK::default());
+    /// Utility: the timer for installing the hook once more, and the window that was in front last.
+    static AGAIN: Cell<usize> = const { Cell::new(0) };
+    static FRONT: Cell<isize> = const { Cell::new(0) };
+}
+struct Waiting {
+    number: u32,
+    key: Option<Key>,
+    snip: bool,
+    before: Machine,
+}
+/// Utility: nobody has confirmed the last key, so Windows got it, and for us it never was.
+fn forget_waiting() {
+    if let Some(w) = WAITING.take() {
+        LAST.set((0, false, 0, false));
+        STATE.with(|s| {
+            if let Ok(mut s) = s.try_borrow_mut() {
+                s.0 = w.before;
+            }
+        });
+    }
 }
 /// Utility: has this key come the other way already? If it did, it was let through there.
 fn twice(vk: u16, down: bool, time: u32, handed: bool) -> bool {
@@ -412,35 +474,98 @@ fn tell(post: &Option<Post<Key>>, key: Option<Key>) {
         p(key);
     }
 }
-/// Utility: a key the app has seen where our hook sees none. On the thread of the hook, which answers for it, too. Slipping
-/// in a key is left to the app: Windows would not take it from us.
+/// Utility: a key the app has seen where our hook sees none, on the thread of the hook. Only says what would become of it;
+/// that happens in `taken`. Slipping in a key is left to the app: Windows would not take it from us.
 pub(crate) fn handed(p: &above::Passed) -> isize {
+    forget_waiting();
     if twice(p.vk, p.down, p.time, true) {
         return above::answer(false, false);
     }
-    if p.down && VIRTUAL_KEY(p.vk) == VK_S && p.mods.win && p.mods.shift {
-        SNIP.store(unsafe { GetTickCount64() }, Relaxed);
-    }
+    let snip = p.down && VIRTUAL_KEY(p.vk) == VK_S && p.mods.win && p.mods.shift;
     STATE.with(|s| {
         // Busy with a key of its own at this moment: then this one is for Windows.
         let Ok(mut s) = s.try_borrow_mut() else { return 0 };
-        let (m, post) = &mut *s;
+        let m = &mut s.0;
+        let before = m.clone();
         m.adopt(p.vk, p.down, p.again, p.mods, p.time);
         let v = m.step(p.vk, p.down, &On::now(false), p.time, p.injected);
-        tell(post, v.key);
+        WAITING.set(Some(Waiting { number: p.number, key: v.key, snip, before }));
         above::answer(v.swallow, v.mask)
     })
+}
+/// Utility: the answer was there in time, so that key is ours.
+pub(crate) fn taken(number: u32) {
+    let Some(w) = WAITING.with_borrow_mut(|w| w.take_if(|w| w.number == number)) else { return };
+    if w.snip {
+        SNIP.store(unsafe { GetTickCount64() }, Relaxed);
+    }
+    STATE.with(|s| {
+        if let Ok(s) = s.try_borrow() {
+            tell(&s.1, w.key);
+        }
+    });
+}
+
+/// Utility: install the hook, or a new one in place of the one there is. While a program is in front that reads raw input
+/// and has a hook of its own, as many made with web views do, Windows calls no hook at all until somebody installs another
+/// one. It also drops a hook that took too long, without a word. The new one is there before the old one goes, and no
+/// message is read in between, so no key comes twice or gets lost.
+fn arm() {
+    unsafe {
+        if let Ok(new) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0) {
+            disarm();
+            HOOK.set(new);
+        }
+    }
+}
+fn disarm() {
+    let old = HOOK.take();
+    if !old.is_invalid() {
+        unsafe {
+            let _ = UnhookWindowsHookEx(old);
+        }
+    }
+}
+/// Another window has come to the front.
+unsafe extern "system" fn in_front(_: HWINEVENTHOOK, _: u32, h: HWND, object: i32, _: i32, _: u32, _: u32) {
+    if object != OBJID_WINDOW.0 {
+        return;
+    }
+    arm();
+    unsafe {
+        // Some show their window first and install their hook only then.
+        let old = AGAIN.replace(SetTimer(None, 0, 1500, None));
+        if old != 0 {
+            let _ = KillTimer(None, old);
+        }
+    }
+    let h = crate::util::id(h);
+    if !crate::wins::shell_overlay(h) {
+        FRONT.set(h);
+    } else if ALT_TAB.load(Relaxed) && crate::wins::task_switching(h) && unsafe { GetAsyncKeyState(VK_MENU.0 as i32) } < 0 {
+        // The hook is a new one already, so the next Alt+Tab is ours. This one stays with Windows: it began it, and there is
+        // no way to end its switcher but to press keys for the user.
+        let missed = Missed { above: above::above_us(FRONT.get()), helped: above::helped(), both: SWITCHING.load(Relaxed) };
+        STATE.with(|s| {
+            let Ok(mut s) = s.try_borrow_mut() else { return };
+            s.0.theirs = !missed.both;
+            tell(&s.1, Some(Key::Missed(missed)));
+        });
+    }
 }
 
 unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         if code == HC_ACTION as i32 {
             let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
+            forget_waiting();
             let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
             if k.dwExtraInfo != OURS && !twice(k.vkCode as u16, down, k.time, false) {
                 let injected = k.flags.contains(LLKHF_INJECTED);
                 // Tried out before it matters: once Windows has seen Win it is too late.
                 let on = On::now(down && matches!(VIRTUAL_KEY(k.vkCode as u16), VK_LWIN | VK_RWIN) && !mask_key());
+                // Programs may put any time on the keys they send.
+                let late = !injected && is_late(GetTickCount().wrapping_sub(k.time), PATIENCE.load(Relaxed));
                 let v = STATE.with_borrow_mut(|(m, post)| {
                     let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
                     let v = VIRTUAL_KEY(k.vkCode as u16);
@@ -455,7 +580,17 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                             p(Key::SwitchDone);
                         }
                     }
-                    let v = m.step(k.vkCode as u16, down, &on, k.time, injected);
+                    let before = late.then(|| m.clone());
+                    let mut v = m.step(k.vkCode as u16, down, &on, k.time, injected);
+                    if let Some(before) = before {
+                        let switch = matches!(v.key, Some(Key::Switch(_))) && !on.switching;
+                        let (counts, rest) = too_late(v, down);
+                        if !counts {
+                            *m = before;
+                            m.theirs |= switch;
+                        }
+                        v = rest;
+                    }
                     if v.key == Some(Key::Native(VK_S.0, true)) {
                         SNIP.store(GetTickCount64(), Relaxed);
                     }
@@ -483,19 +618,28 @@ pub fn start(post: Post<Key>) {
     crate::util::thread("keys", move || unsafe {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
         STATE.set((Machine::default(), Some(post)));
-        let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0);
+        let desk = |name| crate::util::reg_u32(HKEY_CURRENT_USER, r"Control Panel\Desktop", name).or_else(|| crate::util::reg_text(HKEY_CURRENT_USER, r"Control Panel\Desktop", name)?.trim().parse().ok());
+        PATIENCE.store(patience(desk("LowLevelHooksTimeout")), Relaxed);
+        FRONT.set(crate::wins::foreground());
+        arm();
+        let watch = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(in_front), 0, 0, WINEVENT_OUTOFCONTEXT);
         above::listen();
         publish();
         THREAD.store(GetCurrentThreadId(), Relaxed);
         let _ = tx.send(());
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
+            if m.message == WM_TIMER && m.hwnd.is_invalid() {
+                let _ = KillTimer(None, m.wParam.0);
+                AGAIN.set(0);
+                arm();
+                continue;
+            }
             DispatchMessageW(&m);
         }
         above::leave();
-        if let Ok(h) = h {
-            let _ = UnhookWindowsHookEx(h);
-        }
+        let _ = UnhookWinEvent(watch);
+        disarm();
         THREAD.store(0, Relaxed);
     });
     let _ = rx.recv_timeout(std::time::Duration::from_secs(2));
@@ -907,5 +1051,66 @@ mod tests {
         assert!(!twice(TAB, false, 1000, true) && !twice(TAB, true, 1001, true));
         assert!(!twice(TAB, true, 1001, true), "the same way twice is two presses");
         assert!(twice(TAB, true, 1001, false));
+    }
+    #[test]
+    fn while_windows_has_its_switcher_open_tab_is_for_that() {
+        let mut m = Machine::default();
+        run(&mut m, &ALL, &[(ALT, true)]);
+        m.theirs = true;
+        assert!(run(&mut m, &ALL, &[(TAB, true), (TAB, false), (TAB, true), (TAB, false), (ALT, false)]).iter().all(|v| *v == Verdict::default()));
+        assert_eq!(run(&mut m, &ALL, &[(ALT, true), (TAB, true)])[1].key, Some(Key::Switch(false)), "the next one is ours");
+        // Alt went up where nobody could see it.
+        for app in [true, false] {
+            let mut m = Machine { theirs: true, alt: true, ..Default::default() };
+            if app {
+                m.adopt(0x41, true, false, NONE, 0);
+            } else {
+                m.agree(0x41, Held { win: false, alt: false, shift: false, ctrl: false }, 0);
+            }
+            assert!(!m.theirs);
+        }
+    }
+    #[test]
+    fn a_key_that_waited_too_long_is_for_windows_alone() {
+        assert_eq!([patience(None), patience(Some(0)), patience(Some(1000)), patience(Some(90_000))], [240, 240, 800, 800]);
+        assert!(!is_late(239, 240) && is_late(240, 240) && !is_late(u32::MAX - 3, 240) && !is_late(60_000, 240));
+        let tab = Verdict { swallow: true, mask: false, key: Some(Key::Switch(false)) };
+        assert_eq!(too_late(tab, true), (false, Verdict::default()));
+        // What we have nothing to do with still counts: Alt is down.
+        assert_eq!(too_late(Verdict::default(), true), (true, Verdict::default()));
+        // Windows opens its Start, not we as well.
+        assert_eq!(too_late(Verdict { swallow: false, mask: true, key: Some(Key::Win) }, false), (true, Verdict::default()));
+        assert_eq!(too_late(Verdict { swallow: false, mask: true, key: Some(Key::SwitchDone) }, false), (true, Verdict { key: Some(Key::SwitchDone), ..Default::default() }));
+    }
+    #[test]
+    fn the_app_has_to_confirm_a_key() {
+        let heard = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+        let list = heard.clone();
+        STATE.set((Machine::default(), Some(std::sync::Arc::new(move |k| list.lock().unwrap().push(k)))));
+        let all = [&WIN, &ALT_TAB];
+        all.iter().for_each(|a| a.store(true, Relaxed));
+        let key = |vk: u16, down: bool, mods: above::Mods, number: u32| above::Passed { vk, down, again: false, injected: false, mods, time: number, number };
+        // Nobody confirms it: Windows opened its own.
+        assert_eq!(handed(&key(TAB, true, WITH_ALT, 1)), 3);
+        assert!(heard.lock().unwrap().is_empty());
+        taken(7);
+        assert_eq!(handed(&key(TAB, false, WITH_ALT, 2)), 1, "its release is for Windows, too");
+        taken(1);
+        assert!(heard.lock().unwrap().is_empty(), "too late for that");
+        taken(2);
+        assert!(heard.lock().unwrap().is_empty() && !SWITCHING.load(Relaxed));
+        // And one that is confirmed, once.
+        assert_eq!(handed(&key(TAB, true, WITH_ALT, 3)), 3);
+        taken(3);
+        taken(3);
+        assert_eq!(*heard.lock().unwrap(), [Key::Switch(false)]);
+        assert!(SWITCHING.load(Relaxed));
+        assert_eq!(handed(&key(TAB, false, WITH_ALT, 4)), 3);
+        taken(4);
+        assert_eq!(handed(&key(ALT, false, WITH_ALT, 5)), 5);
+        taken(5);
+        assert_eq!(*heard.lock().unwrap(), [Key::Switch(false), Key::SwitchDone]);
+        switching(false);
+        all.iter().for_each(|a| a.store(false, Relaxed));
     }
 }

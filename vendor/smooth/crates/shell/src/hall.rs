@@ -12,6 +12,7 @@ use smooth_compose::{Bitmap, Gfx};
 use smooth_core::config::{Config, SwitchStyle};
 use smooth_core::Rect;
 use smooth_motion::Motion;
+use smooth_platform::keys::Missed;
 use smooth_platform::util::{self, Monitor};
 use smooth_platform::wins;
 use std::collections::HashMap;
@@ -79,6 +80,18 @@ const NOTES: usize = 20;
 fn report(when: &str, style: SwitchStyle, windows: usize, faults: &[Fault], there: bool) -> String {
     let what: Vec<String> = faults.iter().map(|f| format!("{} 0x{:08X}", f.step, f.error.code().0)).collect();
     format!("{when}  {style:?}, {windows} windows: {}; {}", what.join(", then "), if there { "worked after that" } else { "the grid was shown" })
+}
+/// Windows opened its own switcher, although Alt+Tab is ours.
+pub fn missed(m: Missed) {
+    note(theirs(&stamp(util::local_now()), m));
+}
+fn theirs(when: &str, m: Missed) -> String {
+    let front = match (m.above, m.helped) {
+        (false, _) => "an ordinary program",
+        (true, true) => "a program that runs as administrator, with the app helping",
+        (true, false) => "a program that runs as administrator, without the app",
+    };
+    format!("{when}  the switcher of Windows opened over {front}{}; the keys are watched anew", if m.both { ", besides ours" } else { "" })
 }
 /// The line under those that are there already.
 fn add_line(old: &str, line: &str) -> String {
@@ -456,6 +469,9 @@ mod tests {
         let line = report("2026-01-02 03:04:05", SwitchStyle::Flip, 8, &faults, false);
         assert_eq!(line, "2026-01-02 03:04:05  Flip, 8 windows: stage 0x80004005, then windows 0x80070005; the grid was shown");
         assert!(report("", SwitchStyle::Cover, 1, &faults[..1], true).ends_with("stage 0x80004005; worked after that"));
+        let m = Missed { above: true, helped: false, both: false };
+        assert_eq!(theirs("now", m), "now  the switcher of Windows opened over a program that runs as administrator, without the app; the keys are watched anew");
+        assert!(theirs("", Missed { above: false, helped: true, both: true }).contains("over an ordinary program, besides ours;"));
         assert_eq!(stamp(1_767_323_045), "2026-01-02 03:04:05");
         let mut text = String::new();
         for i in 0..50 {

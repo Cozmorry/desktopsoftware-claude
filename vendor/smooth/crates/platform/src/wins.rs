@@ -559,6 +559,12 @@ fn is_bubble(h: HWND) -> bool {
         GetWindowRect(h, &mut r).is_ok() && GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut m).as_bool() && bubble_size(r, m.rcMonitor)
     }
 }
+/// Utility: is this the window switcher of Windows? Its Task View has the same window, so Alt has to be held, too. The title
+/// says it better, but in the language of Windows.
+pub fn task_switching(h: isize) -> bool {
+    let w = hwnd(h);
+    is_shell(pid(w)) && h != 0 && unsafe { IsWindowVisible(w) }.as_bool() && matches!(class(w).as_str(), "MultitaskingViewFrame" | ISLAND) && !is_bubble(w)
+}
 /// Hide it, if it is still what it was. Explorer shows it again by itself the next time, whether we are there or not.
 pub fn hide_bubble(h: isize) {
     let h = hwnd(h);
