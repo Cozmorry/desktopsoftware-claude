@@ -29,6 +29,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - **The levels of wireless devices** on the bar are read again every 90 seconds. Before,
   they could stay old for as long as you used the bar.
+- **Downloads on the bar.** A new widget shows a running game download with its
+  progress, and a panel with the cover, speed, time left and a graph. It works best
+  with Steam and the Microsoft Store; other launchers and browsers show what can be
+  known of them. It takes no room while nothing downloads, and tells you when one is
+  ready.
 
 ## [1.5.5] - 2026-12-28
 

@@ -326,6 +326,13 @@ impl App {
             }
             Act::NoteDismiss(id) => self.dismiss(id),
             Act::TestNote => self.test_note(),
+            Act::DownloadShow(key) => {
+                self.st.download_open = key;
+                self.dirty |= topic::DOWNLOADS | topic::VIEW;
+            }
+            Act::DownloadPause(key, pause) => {
+                let _ = self.to.downloads.send(smooth_platform::downloads::Cmd::Pause(key, pause));
+            }
             Act::NameDevice(key) => {
                 let now = self.st.devices.iter().find(|d| d.key == key).map_or(String::new(), |d| self.st.device_name(d).to_string());
                 self.set_field(None);

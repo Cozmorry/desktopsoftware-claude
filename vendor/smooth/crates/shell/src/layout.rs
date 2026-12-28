@@ -17,7 +17,15 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
     let centred = st.cfg.bar.apps_in_middle;
-    let order = &if centred { balanced(&st.cfg.bar.order, st.cfg.bar.tray_room(), ctx.w) } else { st.cfg.bar.order.clone() };
+    // Utility: the islands of downloads and of a voice chat are only there while there are some, or while they are open.
+    let mut wanted = st.cfg.bar.order.clone();
+    let open = grown.map(|g| g.0);
+    wanted.retain(|i| match i {
+        Island::Downloads => !st.downloads.is_empty() || open == Some(*i),
+        Island::Voice => st.voice.is_some(),
+        _ => true,
+    });
+    let order = &if centred { balanced(&wanted, st.cfg.bar.tray_room(), ctx.w) } else { wanted };
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
@@ -128,6 +136,32 @@ mod tests {
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
     }
+    #[test]
+    fn downloads_only_take_room_while_there_are_some() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        let without = islands(&st, &sh, &mut ctx, None);
+        st.cfg.bar.put(Island::Downloads);
+        assert_eq!(islands(&st, &sh, &mut ctx, None), without);
+        let opened = islands(&st, &sh, &mut ctx, Some((Island::Downloads, (300.0, 100.0))));
+        assert!(opened.iter().any(|(i, _)| *i == Island::Downloads), "its panel stays when the last one is done");
+        st.downloads = vec![smooth_platform::downloads::Download {
+            key: "steam:1".into(),
+            name: "A Game".into(),
+            source: smooth_core::config::DownloadSource::Steam,
+            from: "Steam",
+            done: 1,
+            total: Some(100),
+            speed: 1.0,
+            state: smooth_platform::downloads::State::Running,
+            picture: None,
+            can_pause: false,
+            disk: false,
+            history: vec![],
+        }];
+        assert!(islands(&st, &sh, &mut ctx, None).iter().any(|(i, r)| *i == Island::Downloads && r.w > 100.0));
+    }
+
     #[test]
     fn tray_only_takes_space_for_visible_pins() {
         let sh = shared();
@@ -253,14 +287,15 @@ mod tests {
                 st.cfg.bar.toggle_tray_pin(&icon.pin_key);
                 st.tray.push(icon);
             }
-            st.cfg.bar.order = Island::ALL.to_vec();
+            // Utility: without downloads, which are only there now and then and are not made room for.
+            st.cfg.bar.order = Island::ALL.iter().copied().filter(|i| *i != Island::Downloads).collect();
             // Utility: the voice chat takes room only while there is one.
             st.voice = Some(smooth_platform::voice::Call { name: "Discord", exe: String::new(), muted: false, talking: false, level: 0, volume: None, since: std::time::Instant::now() });
             let fit = smooth_core::layout::bar_fit(&st.cfg.bar.order, 6, true, w);
             assert!(fit < 1.0);
             let wide = w / fit;
             let placed = islands(&st, &sh, &mut screen(wide, 864.0).0, None);
-            assert_eq!(placed.len(), Island::ALL.len(), "on a screen of {w}");
+            assert_eq!(placed.len(), st.cfg.bar.order.len(), "on a screen of {w}");
             for pair in placed.windows(2) {
                 assert!(pair[0].1.right() < pair[1].1.x, "{:?} over {:?}", pair[0].0, pair[1].0);
             }

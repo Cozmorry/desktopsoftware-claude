@@ -34,6 +34,8 @@ const VIEWS: &[&str] = &[
     "widget-batteries",
     "widget-voice",
     "widget-search",
+    "widget-downloads",
+    "widget-downloads-many",
     "note",
 ];
 /// Sharp on high-DPI screens, and still under a megabyte in all.

@@ -185,6 +185,11 @@ The app keeps a list of the programs you open, for choosing which of them get
 glass: only file names and what the programs call themselves, never when or how
 long. It stays on the PC.
 
+## Downloads
+
+The Downloads widget, what it knows of each launcher and browser, and what it
+costs: see [downloads.md](downloads.md).
+
 ## Updating and removing
 
 New versions come with the app. Windows does not let a running program be

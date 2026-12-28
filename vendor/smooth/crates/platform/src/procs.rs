@@ -188,7 +188,12 @@ struct One {
     created: i64,
     cpu: u64,
     disk: u64,
+    written: u64,
     rest: Proc,
+}
+/// Utility: every process: its number, its file and how much it has written since it started. No handle is opened for it.
+pub(crate) fn writes() -> Vec<(u32, String, u64)> {
+    snapshot().into_iter().map(|p| (p.pid, p.rest.file, p.written)).collect()
 }
 fn snapshot() -> Vec<One> {
     let mut b: Vec<u64> = vec![0; 128 * 1024];
@@ -229,7 +234,7 @@ unsafe fn read(b: &[u64], len: usize) -> Vec<One> {
             };
             // One that has ended is listed for as long as somebody holds on to it.
             if r.threads > 0 || r.name.Buffer.is_null() || rest.file.eq_ignore_ascii_case("Secure System") {
-                out.push(One { pid: r.pid as u32, created: r.created, cpu: (r.user + r.kernel).max(0) as u64, disk: (r.read + r.written).max(0) as u64, rest });
+                out.push(One { pid: r.pid as u32, created: r.created, cpu: (r.user + r.kernel).max(0) as u64, disk: (r.read + r.written).max(0) as u64, written: r.written.max(0) as u64, rest });
             }
             if r.next == 0 {
                 break;

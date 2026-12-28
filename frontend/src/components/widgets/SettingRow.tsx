@@ -10,6 +10,7 @@ import { AccentPicker } from './AccentPicker';
 import { BarColourPicker } from './BarColourPicker';
 import { cleanCalendar, cleanGithub, cleanPath } from './catalog';
 import { Language, ListControl, SearchBrowser, TextControl, TownControl } from './controls';
+import { DownloadSources } from './DownloadSources';
 import { GlassNamed, GlassOfWindowsApps, GlassPrograms } from './GlassWindows';
 import { Islands } from './Islands';
 import { ScreenPicker } from './ScreenPicker';
@@ -44,6 +45,7 @@ function Own({ id, options, disabled }: { id: OwnControl; options: WidgetOptions
     case 'muted': return <ListControl options={options} name="muted" label="Muted programs" />;
     case 'screens': return <ScreenPicker options={options} />;
     case 'islands': return <Islands options={options} />;
+    case 'downloadSources': return <DownloadSources options={options} />;
     case 'glassNamed': return <GlassNamed options={options} disabled={disabled} />;
     case 'glassWindows': return <GlassOfWindowsApps options={options} disabled={disabled} />;
     case 'glassPrograms': return <GlassPrograms options={options} disabled={disabled} />;

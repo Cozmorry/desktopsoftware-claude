@@ -7,6 +7,7 @@ import {
   CalendarDays,
   CloudSun,
   Cpu,
+  Download,
   FolderOpen,
   GitBranch,
   HardDrive,
@@ -60,7 +61,20 @@ export const ISLANDS: IslandInfo[] = [
   { id: 'batteries', label: 'Device batteries', hint: 'Wireless mice, headsets, keyboards and controllers', icon: BatteryMedium },
   { id: 'voice', label: 'Voice chat', hint: 'Only there while you are in a call, such as on Discord', icon: Headphones },
   { id: 'search', label: 'Search button', hint: 'Searches the web in a small browser window', icon: Search },
+  { id: 'downloads', label: 'Downloads', hint: 'Games and files on their way. Only there while something downloads', icon: Download },
   { id: 'show-desktop', label: 'Show desktop', hint: 'Hides all windows and brings them back', icon: Monitor },
+];
+
+/** Who the downloads widget can watch. */
+export const DOWNLOAD_SOURCES: { id: string; label: string; hint: string }[] = [
+  { id: 'steam', label: 'Steam', hint: 'Percent, speed, time left and the cover' },
+  { id: 'epic', label: 'Epic Games', hint: 'Installs, with a rough percent' },
+  { id: 'ea', label: 'EA app', hint: 'Only that it is busy, and how fast it writes' },
+  { id: 'ubisoft', label: 'Ubisoft Connect', hint: 'Only that it is busy, and how fast it writes' },
+  { id: 'battle-net', label: 'Battle.net', hint: 'Only that it is busy, and how fast it writes' },
+  { id: 'gog', label: 'GOG Galaxy', hint: 'Only that it is busy, and how fast it writes' },
+  { id: 'store', label: 'Microsoft Store and Xbox', hint: 'Percent and speed, with pause and resume' },
+  { id: 'browsers', label: 'Web browsers', hint: 'Files arriving in your Downloads folder: size and speed' },
 ];
 
 /** Programs whose windows can have the glass of the widgets behind them. */
@@ -121,6 +135,8 @@ export function partsFor(battery: boolean): { view: string; name: string; what: 
     { view: 'widget-batteries', name: 'Device batteries', what: 'Your wireless mouse, headset, keyboard and controller, once it is on the bar.' },
     { view: 'widget-voice', name: 'Voice chat', what: 'While you talk on Discord or another program: how long, a level meter, its volume and a button that mutes your microphone.' },
     { view: 'widget-search', name: 'Search button', what: 'Choose a browser once; a click then opens it in a small window above the bar.' },
+    { view: 'widget-downloads', name: 'Downloads', what: 'A game on its way, with its cover, speed and time left, once it is on the bar.' },
+    { view: 'widget-downloads-many', name: 'Several downloads', what: 'All of them added up, each with its own line.' },
     { view: 'note', name: 'Notification island', what: 'Notifications at the top of the screen, if you like.' },
   ];
 }

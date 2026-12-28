@@ -1,6 +1,7 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
 pub mod clips;
+pub mod downloads;
 pub mod home;
 pub mod menu;
 pub mod quick;
@@ -45,6 +46,7 @@ pub mod topic {
     pub const UPDATE: u32 = 1 << 23;
     pub const PLAYERS: u32 = 1 << 24;
     pub const VOICE: u32 = 1 << 25;
+    pub const DOWNLOADS: u32 = 1 << 26;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -83,6 +85,8 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::ShowDesktop) => 0,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Batteries) | What::Widget(I::Batteries) => POWER | EDIT | VIEW,
+        What::Island(I::Downloads) => DOWNLOADS,
+        What::Widget(I::Downloads) => DOWNLOADS | ICONS | VIEW,
         What::Note => NOTES | ICONS | VIEW,
         What::Island(I::Voice) => VOICE,
         What::Widget(I::Voice) => VOICE | ICONS | VIEW,
@@ -162,6 +166,7 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Settings(_) if !st.draft(Field::Setting).trim().is_empty() => ("settings".into(), "find".into()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
         What::Widget(I::TaskManager) => ("tasks".into(), format!("{:?}", st.tm.sheet)),
+        What::Widget(I::Downloads) => ("downloads".into(), st.download_shown().map_or(String::new(), |d| d.key.clone())),
         What::Note => (st.toast.as_ref().map_or(String::new(), |t| format!("note{}{}", t.note.id, t.note.title)), String::new()),
         w => (format!("{w:?}"), String::new()),
     };

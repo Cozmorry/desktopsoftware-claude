@@ -12,4 +12,5 @@ export const WIDGET_DEFAULTS: WidgetOptions = {
   focusMinutes: 25, searchEngine: 'google', searchBrowser: '', searchWindow: 'medium', findFiles: true, recentFiles: true, allApps: true, doNotDisturb: false, alertsInPill: true, alertSeconds: 6,
   loginCodes: true, screenshots: true, agents: 'off', muted: [], aiClaude: true, aiCodex: true, aiT3: true, aiSources: [], aiDetail: 'rings', aiCount: 'left',
   aiLimit: 'fullest', aiWarn: true, town: null, units: 'celsius', calendars: [], github: '',
+  downloadSources: ['steam', 'epic', 'ea', 'ubisoft', 'battle-net', 'gog', 'store', 'browsers'], downloadsTell: true,
 };

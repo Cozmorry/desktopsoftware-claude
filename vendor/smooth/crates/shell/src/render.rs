@@ -69,8 +69,9 @@ pub fn run(args: &[String]) -> Result<()> {
                 if has("desktop") {
                     st.battery = None;
                 }
-                st.cfg.bar.order.splice(0..0, [Island::Network, Island::ScreenTime, Island::TaskManager, Island::Batteries]);
+                st.cfg.bar.order.splice(0..0, [Island::Network, Island::ScreenTime, Island::TaskManager, Island::Batteries, Island::Downloads]);
                 call(&mut st, false);
+                downloads(&mut st, 1);
                 st.notes[0].face = val("face").map(|f| smooth_core::toast::Face { path: f.into(), round: true });
                 if let Some(p) = val("cover").and_then(|p| os::image::load(p, 640).ok()) {
                     let tint = smooth_core::color::accent(&p.rgba());
@@ -441,6 +442,24 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             browsers(st);
             What::Menu(Menu::Search)
         }
+        // Utility: one download, several, one of several, none; and the bar with them.
+        "widget-downloads" | "widget-downloads-many" | "widget-downloads-one" | "widget-downloads-none" | "bar-downloads" | "bar-downloads-many" => {
+            downloads(st, match name {
+                "widget-downloads" | "bar-downloads" => 1,
+                "widget-downloads-none" => 0,
+                _ => 3,
+            });
+            if name.ends_with("-one") {
+                st.download_open = st.downloads.first().map(|d| d.key.clone());
+            }
+            if name.starts_with("bar") {
+                if !st.cfg.bar.order.contains(&Island::Downloads) {
+                    st.cfg.bar.put(Island::Downloads);
+                }
+                return Some(vec![]);
+            }
+            What::Widget(Island::Downloads)
+        }
         "menu-shelf" => What::Menu(Menu::Shelf),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip" => What::Tip("Visual Studio Code".into()),
@@ -481,6 +500,38 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             _ => return None,
         },
     }])
+}
+
+/// Utility: games on their way, for the pictures.
+fn downloads(st: &mut State, n: usize) {
+    use os::downloads::{Download, State as Doing};
+    use smooth_core::config::DownloadSource as Source;
+    const GB: f64 = 1_073_741_824.0;
+    let picture = std::path::PathBuf::from(r"C:\Windows\Web\Wallpaper\Windows\img0.jpg");
+    let one = |key: &str, name: &str, source, from, done: f64, total: f64, speed: f64, k: usize| Download {
+        key: key.into(),
+        name: name.into(),
+        source,
+        from,
+        done: (done * GB) as u64,
+        total: (total > 0.0).then_some((total * GB) as u64),
+        speed: speed * 1048576.0,
+        state: if speed > 0.0 { Doing::Running } else { Doing::Queued },
+        picture: picture.is_file().then(|| picture.clone()),
+        can_pause: source == Source::Store,
+        disk: false,
+        history: (0..30).map(|i| (speed * 1048576.0 * if i < 4 { i as f64 / 5.0 } else { 0.92 + 0.08 * ((i * k) as f64 * 0.7).sin() }) as f32).collect(),
+    };
+    let mut all = vec![
+        one("steam:1", "Ocean Depths", Source::Steam, "Steam", 0.171, 14.7, 31.6, 1),
+        one("epic:1", "Star Harvest", Source::Epic, "Epic Games", 22.4, 41.0, 12.3, 2),
+        one("web:1", "holiday-video.mp4", Source::Browsers, "Edge", 0.82, 0.0, 4.1, 3),
+    ];
+    if let Some(d) = all.get_mut(2) {
+        d.picture = None;
+    }
+    all.truncate(n);
+    st.downloads = all;
 }
 
 /// `scroll=300`: how far the lists in the pictures have scrolled.

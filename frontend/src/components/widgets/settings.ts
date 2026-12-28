@@ -15,7 +15,7 @@ type KeysOf<V> = { [K in OptionKey]: WidgetOptions[K] extends V ? K : never }[Op
 /** Controls that are more than a switch, a choice or a slider (SettingControl.tsx). */
 export type OwnControl =
   | 'accent' | 'barColour' | 'language' | 'name' | 'font' | 'github' | 'town' | 'calendars' | 'aiSources' | 'hiddenApps' | 'muted'
-  | 'searchBrowser' | 'screens' | 'islands' | 'glassNamed' | 'glassWindows' | 'glassPrograms' | 'autostart' | 'switcherStyle';
+  | 'searchBrowser' | 'screens' | 'islands' | 'downloadSources' | 'glassNamed' | 'glassWindows' | 'glassPrograms' | 'autostart' | 'switcherStyle';
 
 export type Control =
   | { kind: 'toggle'; key: KeysOf<boolean> }
@@ -84,6 +84,13 @@ export const SETTING_PAGES: SettingPage[] = [
       {
         title: 'Widgets on the bar', hint: 'From left to right. You can also drag them on the bar itself.', wide: true,
         settings: [own('islands', ['islands', 'shrink'], 'Widgets on the bar', { wide: true, words: 'islands order add remove disks memory processor network github screen time wallpaper tray show desktop task manager batteries voice chat discord call search button browser make room fit shrink' })],
+      },
+      {
+        title: 'Downloads', hint: 'For the Downloads widget, while it is on the bar.',
+        settings: [
+          toggle('downloadsTell', 'Say when a download is ready', { words: 'finished done notification game steam' }),
+          own('downloadSources', ['downloadSources'], 'Where to look', { wide: true, words: 'downloads steam epic ea ubisoft battle.net gog microsoft store xbox browser edge chrome firefox game' }),
+        ],
       },
       {
         title: 'Place',

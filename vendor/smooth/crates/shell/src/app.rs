@@ -161,6 +161,7 @@ pub struct Services {
     pub net: Sender<net::Cmd>,
     pub batteries: Sender<os::batteries::Cmd>,
     pub voice: Sender<os::voice::Cmd>,
+    pub downloads: Sender<os::downloads::Cmd>,
     /// While something needs them.
     pub notes: Option<Sender<notify::Cmd>>,
     pub light: Sender<power::Cmd>,
@@ -310,6 +311,7 @@ impl App {
             net: net::start(link.post(Msg::Net)),
             batteries: os::batteries::start(link.post(Msg::Batteries)),
             voice: os::voice::start(link.post(Msg::Voice)),
+            downloads: os::downloads::start(link.post(Msg::Downloads)),
             notes: st.cfg.reads_notifications().then(|| notify::start(link.post(Msg::Notes))),
             light: power::brightness(link.post(Msg::Screens)),
             power: power::schemes(link.post(Msg::Schemes)),
@@ -543,6 +545,9 @@ impl App {
         let batteries = widget == Some(Island::Batteries) || bar && self.st.cfg.bar.order.contains(&Island::Batteries);
         let _ = self.to.batteries.send(os::batteries::Cmd::On(batteries));
         self.demand_voice(bar, widget);
+        let downloads = widget == Some(Island::Downloads) || bar && self.st.cfg.bar.order.contains(&Island::Downloads);
+        let _ = self.to.downloads.send(os::downloads::Cmd::Sources(self.st.cfg.downloads.sources.clone()));
+        let _ = self.to.downloads.send(os::downloads::Cmd::On(downloads));
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network | Island::TaskManager);
         let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
         if stats && !self.waiting(Tick::Stats) {
@@ -1322,6 +1327,7 @@ impl App {
                     }
                 }
             }
+            Msg::Downloads(r) => self.downloads(r),
             Msg::Wallpapers(v) => {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
@@ -1933,6 +1939,9 @@ impl App {
             }
         }
         let fresh = self.panel() != Some(&what);
+        if fresh && what == What::Widget(Island::Downloads) {
+            self.st.download_open = None;
+        }
         if matches!(what, What::Settings(_)) {
             // Choosing a page ends the search for one.
             self.st.drafts.remove(&Field::Setting);
@@ -2147,6 +2156,20 @@ impl App {
         let one = if a.island_on == NoteOn::Active && self.screens.iter().any(|s| s.m.id == used) { Some(used) } else { main };
         let ids = self.screens.iter().map(|s| s.m.id).filter(|id| a.island && (a.island_on == NoteOn::Every || Some(*id) == one) && !self.covered.contains(id));
         self.shown.notes = ids.collect();
+    }
+    /// Utility: what is downloading now, and what has just arrived.
+    fn downloads(&mut self, r: os::downloads::Report) {
+        self.st.downloads = r.all;
+        self.dirty |= topic::DOWNLOADS;
+        if !self.st.cfg.downloads.tell || self.quiet() {
+            return;
+        }
+        for d in r.ready {
+            self.say(&tr("{} is ready").replace("{}", &d.name), d.from);
+            if let Some(t) = &mut self.st.toast {
+                t.to = To::Open(crate::views::downloads::place(d.source));
+            }
+        }
     }
     /// Utility: what a notification looks like.
     pub fn test_note(&mut self) {

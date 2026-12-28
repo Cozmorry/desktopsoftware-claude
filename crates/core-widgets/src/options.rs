@@ -26,6 +26,8 @@ enum Kind {
     IconSize,
     Islands,
     GlassApps,
+    /// Who is watched for downloads; all of them by default.
+    DownloadSources,
     /// Free text of at most so many characters; empty by default.
     Text(usize),
     /// Default, smallest and largest value.
@@ -378,6 +380,13 @@ const FIELDS: &[Field] = &[
         Kind::List(is_web_address),
     ),
     field("github", "feeds", "github", Kind::Text(60)),
+    field(
+        "downloadSources",
+        "downloads",
+        "sources",
+        Kind::DownloadSources,
+    ),
+    field("downloadsTell", "downloads", "tell", Kind::Switch(true)),
 ];
 
 /// The languages of the widgets, by the names of their files in `lang`.
@@ -404,6 +413,18 @@ const ISLANDS: &[&str] = &[
     "batteries",
     "voice",
     "search",
+    "downloads",
+];
+/// Where downloads can be seen.
+const DOWNLOAD_SOURCES: &[&str] = &[
+    "steam",
+    "epic",
+    "ea",
+    "ubisoft",
+    "battle-net",
+    "gog",
+    "store",
+    "browsers",
 ];
 /// Programs whose windows can have glass; `others` is everything else.
 const GLASS_APPS: &[&str] = &[
@@ -453,6 +474,7 @@ impl Kind {
             Kind::IconSize => json!(DEFAULT_ICON_SIZE),
             Kind::Islands => json!(DEFAULT_ISLANDS),
             Kind::GlassApps => json!(GLASS_APPS),
+            Kind::DownloadSources => json!(DOWNLOAD_SOURCES),
             Kind::Text(_) => json!(""),
             Kind::Whole(default, ..) => json!(default),
             Kind::Share(default, ..) => json!(default),
@@ -504,7 +526,7 @@ impl Kind {
                 }))
             }
             // What a newer version added is passed on as it is.
-            Kind::Islands | Kind::GlassApps | Kind::List(_) => item
+            Kind::Islands | Kind::GlassApps | Kind::DownloadSources | Kind::List(_) => item
                 .as_array()?
                 .iter()
                 .map(|island| island.as_str().map(Json::from))
@@ -587,18 +609,22 @@ impl Kind {
                 town.insert("lon", value(within("lon", 180.0)?));
                 Item::Table(town)
             }
-            Kind::GlassApps => {
-                let mut apps: Vec<&str> = Vec::new();
-                for app in new.as_array()? {
-                    let app = app.as_str().filter(|name| GLASS_APPS.contains(name))?;
-                    if !apps.contains(&app) {
-                        apps.push(app);
-                    }
-                }
-                value(apps.into_iter().collect::<Array>())
-            }
+            Kind::GlassApps => names(new, GLASS_APPS)?,
+            Kind::DownloadSources => names(new, DOWNLOAD_SOURCES)?,
         })
     }
+}
+
+/// A list of known names, each once.
+fn names(new: &Json, known: &[&str]) -> Option<Item> {
+    let mut list: Vec<&str> = Vec::new();
+    for name in new.as_array()? {
+        let name = name.as_str().filter(|name| known.contains(name))?;
+        if !list.contains(&name) {
+            list.push(name);
+        }
+    }
+    Some(value(list.into_iter().collect::<Array>()))
 }
 
 /// Writes next to `path` and swaps it in, so it is never half written.

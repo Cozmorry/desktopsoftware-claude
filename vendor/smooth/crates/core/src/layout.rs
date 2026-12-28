@@ -53,6 +53,7 @@ fn usual(i: Island, tray: usize) -> f32 {
         Island::Batteries => 150.0,
         // Only there during a call.
         Island::Voice | Island::Find => 40.0,
+        Island::Downloads => 230.0,
     }
 }
 /// With the gap to the next one.
@@ -88,6 +89,8 @@ pub fn balanced(order: &[Island], tray: usize, w: f32) -> Vec<Island> {
 }
 /// Utility: the size at which all of a bar fits on a screen `w` units wide; 1 if it does anyway.
 pub fn bar_fit(order: &[Island], tray: usize, centred: bool, w: f32) -> f32 {
+    // Downloads are only there now and then, and the bar does not change its size for them.
+    let order = &order.iter().copied().filter(|i| *i != Island::Downloads).collect::<Vec<_>>();
     let needs = if centred { centred_needs(&balanced(order, tray, w), tray) } else { side(order, tray) + 8.0 };
     if needs <= w {
         return 1.0;

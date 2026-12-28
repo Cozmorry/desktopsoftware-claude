@@ -257,6 +257,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Batteries => tr("Device batteries"),
         Island::Voice => tr("Voice chat"),
         Island::Find => tr("Search button"),
+        Island::Downloads => tr("Downloads"),
     }
 }
 
@@ -409,6 +410,17 @@ fn rows(l: &mut List, p: Page) {
             }
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
+            }
+            // Utility: who the downloads island watches.
+            if cfg.bar.order.contains(&Island::Downloads) {
+                use DownloadSource as S;
+                l.section(tr("Downloads"));
+                l.toggle(tr("Say when one is ready"), "", cfg.downloads.tell, |c| c.downloads.tell ^= true);
+                let names = ["Steam", "Epic Games", "EA app", "Ubisoft Connect", "Battle.net", "GOG Galaxy", tr("Microsoft Store and Xbox"), tr("Web browsers")];
+                for (&s, name) in S::ALL.iter().zip(names) {
+                    let on = cfg.downloads.sources.contains(&s);
+                    l.switch(name, "", on, Act::Set(Rc::new(move |c| if on { c.downloads.sources.retain(|x| *x != s) } else { c.downloads.sources.push(s) })));
+                }
             }
             l.section(tr("Apps"));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);

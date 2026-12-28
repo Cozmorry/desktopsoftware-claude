@@ -31,6 +31,7 @@ pub enum Msg {
     Net(os::net::Net),
     Batteries(Vec<os::batteries::Device>),
     Voice(Option<os::voice::Call>),
+    Downloads(os::downloads::Report),
     Screens(Vec<os::power::Screen>),
     Schemes((Option<os::power::Mode>, Vec<os::power::Plan>)),
     InUse(os::privacy::InUse),

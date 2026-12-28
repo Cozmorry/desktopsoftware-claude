@@ -1,6 +1,12 @@
 Changes to Smooth 0.6.0 for Windows All-in-One Utility
 ======================================================
 
+2026-12-28
+- A downloads island and its panel for Steam, Epic, the Microsoft Store, other
+  launchers and browsers; options [downloads] sources and tell (platform
+  downloads.rs, procs.rs, apps.rs, shell views/downloads.rs, views/bar.rs,
+  app.rs, render.rs, core config.rs, layout.rs, lang).
+
 2026-12-27
 - Based on Smooth 0.6.0 (it was 0.5.0 before).
 - It no longer looks for or installs new versions of itself; they come with the

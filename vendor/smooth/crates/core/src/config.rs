@@ -151,6 +151,8 @@ pub enum Island {
     /// Utility: a round button that searches the web in a small window.
     #[serde(rename = "search")]
     Find,
+    /// Utility: what game launchers and browsers are downloading. Takes no room while they are not.
+    Downloads,
 }
 
 impl Island {
@@ -172,6 +174,7 @@ impl Island {
         Island::Batteries,
         Island::Voice,
         Island::Find,
+        Island::Downloads,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
@@ -193,6 +196,48 @@ pub struct Config {
     pub switcher: Switcher,
     pub feeds: Feeds,
     pub ai: Ai,
+    /// Utility: what the downloads island watches.
+    pub downloads: Downloads,
+}
+
+/// Utility: who can be watched for downloads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DownloadSource {
+    Steam,
+    Epic,
+    Ea,
+    Ubisoft,
+    BattleNet,
+    Gog,
+    Store,
+    Browsers,
+}
+impl DownloadSource {
+    pub const ALL: &'static [DownloadSource] = &[
+        DownloadSource::Steam,
+        DownloadSource::Epic,
+        DownloadSource::Ea,
+        DownloadSource::Ubisoft,
+        DownloadSource::BattleNet,
+        DownloadSource::Gog,
+        DownloadSource::Store,
+        DownloadSource::Browsers,
+    ];
+}
+
+/// Utility.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Downloads {
+    pub sources: Vec<DownloadSource>,
+    /// A word in the pill when one is ready.
+    pub tell: bool,
+}
+impl Default for Downloads {
+    fn default() -> Self {
+        Self { sources: DownloadSource::ALL.to_vec(), tell: true }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -671,6 +716,7 @@ impl Config {
             switcher: section(&t, "switcher"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            downloads: section(&t, "downloads"),
         };
         c.repair();
         c
@@ -704,6 +750,8 @@ impl Config {
             self.search.browser.clear();
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
+        let mut once = std::collections::HashSet::new();
+        self.downloads.sources.retain(|s| once.insert(*s));
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
     }
     pub fn load(path: &Path) -> Config {
@@ -899,6 +947,13 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&copy).unwrap(), "[look\ntint = 0.5");
         let _ = (std::fs::remove_file(p), std::fs::remove_file(copy));
     }
+    #[test]
+    fn downloads_are_watched_everywhere_unless_said_otherwise() {
+        assert_eq!(Config::default().downloads.sources, DownloadSource::ALL);
+        let c = Config::parse("[downloads]\nsources = [\"battle-net\", \"steam\", \"steam\"]\ntell = false");
+        assert_eq!(c.downloads, Downloads { sources: vec![DownloadSource::BattleNet, DownloadSource::Steam], tell: false });
+    }
+
     #[test]
     fn values_are_clamped() {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");

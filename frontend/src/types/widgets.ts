@@ -117,6 +117,9 @@ export interface WidgetOptions {
   units: 'celsius' | 'fahrenheit';
   calendars: string[];
   github: string;
+  /** Who the downloads widget watches: `steam`, `epic`, ... */
+  downloadSources: string[];
+  downloadsTell: boolean;
 }
 
 export interface WidgetTown {

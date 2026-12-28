@@ -229,6 +229,9 @@ pub enum Act {
     /// Utility: show what one looks like, and give a device another name.
     TestNote,
     NameDevice(String),
+    /// Utility: the details of one download, or all of them again; and pause or go on with one.
+    DownloadShow(Option<String>),
+    DownloadPause(String, bool),
     /// Show a thread of T3 Code.
     Agent(String),
     NoteDismiss(u32),
@@ -321,6 +324,8 @@ pub enum To {
     /// A thread of T3 Code.
     Thread(String),
     Update,
+    /// Utility: a program, a folder or an address.
+    Open(String),
 }
 
 /// What is known about new versions.
@@ -419,6 +424,9 @@ pub struct State {
     pub net: os::net::Net,
     /// Utility: wireless devices and their batteries, and the one that is being named.
     pub devices: Vec<os::batteries::Device>,
+    /// Utility: what is downloading, and the one of several that is looked at.
+    pub downloads: Vec<os::downloads::Download>,
+    pub download_open: Option<String>,
     pub naming: Option<String>,
     /// Utility: the voice chat that runs, and the browsers, known once somebody has asked.
     pub voice: Option<os::voice::Call>,
@@ -531,6 +539,8 @@ impl State {
             mixer: false,
             net: Default::default(),
             devices: vec![],
+            downloads: vec![],
+            download_open: None,
             naming: None,
             voice: None,
             browsers: vec![],
@@ -687,6 +697,13 @@ impl State {
             Pill::Media
         } else {
             Pill::Idle
+        }
+    }
+    /// Utility: the download the panel is about: the only one, or the one that was chosen.
+    pub fn download_shown(&self) -> Option<&os::downloads::Download> {
+        match self.downloads.as_slice() {
+            [one] => Some(one),
+            all => all.iter().find(|d| Some(&d.key) == self.download_open.as_ref()),
         }
     }
     /// Utility: what a device is called.

@@ -10,6 +10,7 @@ pub mod browsers;
 mod battery_ids;
 mod mouse_names;
 pub mod clipboard;
+pub mod downloads;
 pub mod files;
 pub mod glassed;
 pub mod image;

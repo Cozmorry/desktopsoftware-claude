@@ -10,6 +10,7 @@ use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
 use smooth_core::{rect, Rect};
+use smooth_platform::downloads as os;
 
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
@@ -79,7 +80,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
-            Island::TaskManager | Island::Batteries | Island::Voice => Some(s.detail.clone()).filter(|t| !t.is_empty()),
+            Island::TaskManager | Island::Batteries | Island::Voice | Island::Downloads => Some(s.detail.clone()).filter(|t| !t.is_empty()),
             Island::Find => Some(s.label.clone()),
             _ => None,
         };
@@ -110,6 +111,7 @@ fn detail(st: &State, i: Island) -> String {
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         Island::Voice => st.voice.as_ref().map_or(String::new(), |c| if c.muted { format!("{}, {}", c.name, tr("Microphone muted")) } else { c.name.into() }),
+        Island::Downloads => super::downloads::words(st),
         Island::Batteries => st.devices.iter().map(|d| format!("{} {}", st.device_name(d), device_level(d))).collect::<Vec<_>>().join(", "),
         _ => String::new(),
     }
@@ -120,6 +122,7 @@ fn leads_to(t: &Toast) -> Act {
         To::Sender => Act::NoteOpen(t.note.id),
         To::Thread(id) => Act::Agent(id.clone()),
         To::Update => Act::Open(What::Update),
+        To::Open(at) => Act::Url(at.clone()),
     }
 }
 
@@ -217,6 +220,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Batteries => w("Device batteries"),
         Island::Voice => st.voice.as_ref().and_then(|_| w("Voice chat")),
         Island::Find => Some((tr("Search the web").into(), Act::Web)),
+        Island::Downloads => w("Downloads"),
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
@@ -353,6 +357,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Pill => return pill(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
+        Island::Downloads => return downloads(f, st),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);
@@ -585,6 +590,37 @@ fn voice_dot(ui: &mut Ui, r: Rect, muted: bool, talking: bool) {
         ui.p.ring(x, y, 11.5, 2.0, 1.0, c.good, c.good);
     }
     ui.p.circle(x, y, 6.5, c.good);
+}
+
+/// Utility: one download by its name, several as a number. No room at all while there is none.
+fn downloads(f: &mut Flow, st: &State) {
+    let c = f.c;
+    let Some(first) = st.downloads.first() else { return };
+    let many = st.downloads.len() > 1;
+    let sum = os::Sum::of(&st.downloads);
+    let share = if many { sum.share() } else { first.share() };
+    let name = if many { super::downloads::several(st.downloads.len()) } else { first.name.clone() };
+    f.gap(12.0);
+    f.icon(g::DOWNLOAD, 14.0, c.dim);
+    f.gap(8.0);
+    let w = f.sh.measure(&name, 12.5, 600, None).0.ceil() + 2.0;
+    f.add(w.min(130.0), |ui, r| ui.text(&name, r, 12.5, 600, c.text));
+    f.gap(10.0);
+    if let Some(v) = share {
+        f.add(64.0, |ui, r| super::downloads::line(ui, rect(r.x, r.cy() - 2.0, r.w, 4.0), v));
+        f.gap(10.0);
+        f.sized(&percent(v), "88%", 12.5, 600, c.text);
+    }
+    // Without the whole, or with several, the speed says that something happens.
+    if share.is_none() || many {
+        if share.is_some() {
+            f.gap(8.0);
+        }
+        let v = if many { sum.speed } else { first.speed };
+        let text = if v > 0.0 || first.state == os::State::Running { speed(v) } else { super::downloads::state_name(first.state).to_string() };
+        f.sized(&text, &speed(88.8 * 1048576.0), 12.0, 400, c.dim);
+    }
+    f.gap(14.0);
 }
 
 /// Seconds since 1970 in UTC; the state keeps local time.
