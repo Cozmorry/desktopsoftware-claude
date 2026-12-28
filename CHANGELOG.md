@@ -6,6 +6,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.5.5] - 2026-12-28
+
 ### Added
 
 - **Minimal and Advanced control for the widgets.** Minimal control has the few big
