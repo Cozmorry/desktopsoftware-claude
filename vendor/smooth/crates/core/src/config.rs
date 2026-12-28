@@ -200,6 +200,8 @@ pub struct Config {
     pub desktop: crate::desk::Desktop,
     /// Utility: what the downloads island watches.
     pub downloads: Downloads,
+    /// Utility: the island at the top of the screen.
+    pub notch: crate::notch::Notch,
 }
 
 /// Utility: who can be watched for downloads.
@@ -723,13 +725,14 @@ impl Config {
             ai: section(&t, "ai"),
             downloads: section(&t, "downloads"),
             desktop: section(&t, "desktop"),
+            notch: section(&t, "notch"),
         };
         c.repair();
         c
     }
     /// Does anything need the notifications of other programs? If not, nobody reads them.
     pub fn reads_notifications(&self) -> bool {
-        self.home.notifications || self.alerts.in_pill || self.alerts.codes
+        self.home.notifications || self.alerts.in_pill || self.alerts.codes || self.notch.shows(crate::notch::Activity::Messages) || self.notch.shows(crate::notch::Activity::Calls)
     }
     pub fn repair(&mut self) {
         // A language this version does not have, from a newer one or a typo, follows the system.
@@ -760,6 +763,7 @@ impl Config {
         self.downloads.sources.retain(|s| once.insert(*s));
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
         self.desktop.repair();
+        self.notch.repair();
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };

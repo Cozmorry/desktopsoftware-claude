@@ -172,6 +172,29 @@ impl Wave {
     }
 }
 
+/// Utility: how each bar goes up and down when nobody listens to the music: times in seconds, and heights on the way. The
+/// times have nothing in common, so it does not look like something that starts over.
+pub const DANCE: [(f32, [f32; 4]); 5] = [(1.13, [0.35, 0.9, 0.5, 0.75]), (0.89, [0.7, 0.3, 1.0, 0.45]), (1.31, [0.95, 0.5, 0.8, 0.3]), (1.01, [0.4, 0.85, 0.35, 0.95]), (1.21, [0.6, 0.25, 0.7, 0.4])];
+impl Wave {
+    /// Utility: go up and down by itself, in the compositor, until it is taken away.
+    pub fn dance(&self) -> Result<()> {
+        let c = self.props.Compositor()?;
+        let soft = c.CreateCubicBezierEasingFunction(v2(0.45, 0.0), v2(0.55, 1.0))?;
+        for (n, (time, high)) in BAR.iter().zip(DANCE) {
+            let a = c.CreateScalarKeyFrameAnimation()?;
+            a.InsertKeyFrame(0.0, high[0])?;
+            for (i, h) in high.iter().enumerate().skip(1) {
+                a.InsertKeyFrameWithEasingFunction(i as f32 / 4.0, *h, &soft)?;
+            }
+            a.InsertKeyFrameWithEasingFunction(1.0, high[0], &soft)?;
+            a.SetDuration(span(Duration::from_secs_f32(time)))?;
+            a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+            self.props.StartAnimation(n, &a)?;
+        }
+        Ok(())
+    }
+}
+
 /// A line of text too long for its place, passing by with soft edges.
 pub struct Marquee {
     pub visual: SpriteVisual,

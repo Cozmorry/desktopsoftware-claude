@@ -482,6 +482,26 @@ impl<'a> Painter<'a> {
             }
         }
     }
+    /// Utility: all of the area but a quarter of a circle: what is left between an edge and something round that hangs from it.
+    pub fn flare(&self, left: bool, col: Color) {
+        let a = self.area();
+        let (corner, side, below) = if left { (a.right(), a.x, a.right()) } else { (a.x, a.right(), a.x) };
+        let g = self.path(|s| unsafe {
+            s.BeginFigure(v2(corner, a.y), D2D1_FIGURE_BEGIN_FILLED);
+            s.AddLine(v2(side, a.y));
+            s.AddArc(&D2D1_ARC_SEGMENT {
+                point: v2(below, a.bottom()),
+                size: D2D_SIZE_F { width: a.w, height: a.h },
+                rotationAngle: 0.0,
+                sweepDirection: if left { D2D1_SWEEP_DIRECTION_CLOCKWISE } else { D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE },
+                arcSize: D2D1_ARC_SIZE_SMALL,
+            });
+            s.EndFigure(D2D1_FIGURE_END_CLOSED);
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
+        }
+    }
     /// Utility: a filled shape with straight sides.
     pub fn shape(&self, points: &[(f32, f32)], col: Color) {
         let Some((first, rest)) = points.split_first() else { return };

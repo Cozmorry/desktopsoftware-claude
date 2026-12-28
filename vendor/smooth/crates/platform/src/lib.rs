@@ -7,6 +7,7 @@ pub mod apps;
 pub mod audio;
 pub mod batteries;
 pub mod browsers;
+pub mod calls;
 mod battery_ids;
 mod mouse_names;
 pub mod clipboard;
