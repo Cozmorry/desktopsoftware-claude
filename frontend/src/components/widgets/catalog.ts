@@ -135,7 +135,7 @@ export function partsFor(battery: boolean): { view: string; name: string; what: 
     { view: 'widget-batteries', name: 'Device batteries', what: 'Your wireless mouse, headset, keyboard and controller, once it is on the bar.' },
     { view: 'widget-voice', name: 'Voice chat', what: 'While you talk on Discord or another program: how long, a level meter, its volume and a button that mutes your microphone.' },
     { view: 'widget-search', name: 'Search button', what: 'Choose a browser once; a click then opens it in a small window above the bar.' },
-    { view: 'widget-downloads', name: 'Downloads', what: 'A game on its way, with its cover, speed and time left, once it is on the bar.' },
+    { view: 'widget-downloads', name: 'Downloads', what: 'A game on its way, with its cover, speed and time left.' },
     { view: 'widget-downloads-many', name: 'Several downloads', what: 'All of them added up, each with its own line.' },
     { view: 'note', name: 'Notification island', what: 'Notifications at the top of the screen, if you like.' },
   ];

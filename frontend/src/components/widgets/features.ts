@@ -39,7 +39,7 @@ export const KEYS: [key: string, what: string][] = [
   ['Win + B', 'Apps in the background'],
   ['Win + V', 'Everything you copied'],
   ['Win + Ctrl + V', 'Sound and the volume mixer'],
-  ['Alt + Tab', 'Windows, with live previews'],
+  ['Alt + Tab', 'Windows with live previews: as a grid, Flip 3D or Cover flow'],
   ['Ctrl + Enter', 'Opens what you found as administrator'],
 ];
 
@@ -49,6 +49,10 @@ export const MOUSE: [gesture: string, what: string][] = [
   ['Right-click', 'A menu for what is there, also on the bar itself'],
   ['Wheel over the pill', 'Volume'],
   ['Middle-click an app', 'A new window'],
+  ['Right-click a browser', 'Also a new private window'],
+  ['Right-click the search button', 'Another browser, or a private window'],
+  ['Right-click a process in Task Manager', 'End it, or all it has started'],
+  ['Right-click a card on the desktop', 'Arranges the cards, or changes this one'],
   ['Drag a widget', 'Moves it along the bar'],
   ['Drop on the pill', 'Keeps files and texts in the stash'],
 ];

@@ -87,7 +87,14 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
 
 - A floating glass bar with apps, date, weather, memory, CPU and disks, and a
   home panel with music, timer, to-do list, notifications and calendar.
-- Start and search, quick settings, a clipboard list and a window switcher.
+- Start and search, quick settings, a clipboard list, and a window switcher as a grid,
+  as Flip 3D or as Cover flow.
+- Downloads of Steam, Epic, the Microsoft Store, browsers and more on the bar, with
+  speed and time left; a voice chat button while you are on Discord or in another call;
+  and a search button that opens your browser in a small window.
+- Cards on your desktop and lock screen: clock, calendar, to-dos, notes, weather, photos
+  and more, arranged in an editor that shows your screen.
+- Behind a maximised app the bar takes that app's colour, or one you pick.
 - The same blurred glass behind File Explorer, Settings, classic right-click
   menus and any other app you choose, with a switch for each app you have used.
   You decide how much glass there is and how clear the text stays. Games are left
