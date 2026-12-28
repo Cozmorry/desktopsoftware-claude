@@ -1,9 +1,12 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { NEUTRAL } from './grade';
 import { DisplayColorPage } from './DisplayColorPage';
 
 const calls: [string, Record<string, unknown> | undefined][] = [];
+/** Set by a test: commits wait here to be answered. Each gets the state of its grade. */
+let slow: (() => void)[] | null = null;
+
 const monitor = (number: number, extra = {}) => ({
   key: `DISPLAY#M${number}`, number, name: `Screen ${number}`, adapter: 'NVIDIA', primary: number === 1, x: (number - 1) * 1920, y: 0, width: 1920, height: 1080,
   on: false, grade: NEUTRAL, advancedColor: false, vibrance: { was: 80, default: 50, min: 0, max: 100 }, hue: { was: 0, default: 0, min: -180, max: 180 }, driverNote: null, error: null, ...extra,
@@ -14,6 +17,11 @@ vi.mock('../../lib/bridge', () => ({
     calls.push([command, args]);
     if (command === 'window_wallpaper') return { image: null, color: null };
     if (command === 'display_color_preview') return null;
+    if (command === 'display_color_preset_save') throw new Error('Delete a preset first: there are 30 already.');
+    if (command === 'display_color_commit' && slow) {
+      await new Promise<void>((resolve) => slow!.push(resolve));
+      return { monitors: [monitor(1, { on: true, grade: args!.grade })], presets: [], confirm: null };
+    }
     return {
       monitors: [monitor(1), monitor(2, { advancedColor: true, vibrance: null, hue: null, driverNote: "Intel graphics don't let apps change these." })],
       presets: [],
@@ -44,6 +52,50 @@ describe('Display colours', () => {
     expect(screen.getByRole('slider', { name: 'Digital vibrance' })).toBeDisabled();
     expect(screen.getAllByText("Intel graphics don't let apps change these.").length).toBeGreaterThan(0);
     expect(screen.getByText(/uses HDR or automatic colour management/)).toBeInTheDocument();
+  });
+
+  it('keeps a change made while the one before is still on its way', async () => {
+    calls.length = 0;
+    slow = [];
+    render(<DisplayColorPage />);
+    const slider = await screen.findByRole('slider', { name: 'Brightness' });
+    const set = (value: number) => {
+      fireEvent.change(slider, { target: { value: String(value) } });
+      fireEvent.pointerUp(slider);
+    };
+    set(105);
+    await vi.waitFor(() => expect(slow).toHaveLength(1));
+    set(110);
+    slow[0]!();
+    await vi.waitFor(() => expect(slow).toHaveLength(2));
+    expect(slider).toHaveValue('110');
+    // The next change builds on it, not on the one before.
+    const contrast = screen.getByRole('slider', { name: 'Contrast' });
+    fireEvent.change(contrast, { target: { value: '101' } });
+    fireEvent.pointerUp(contrast);
+    slow[1]!();
+    await vi.waitFor(() => expect(slow).toHaveLength(3));
+    expect(called('display_color_commit')[2]).toMatchObject({ grade: { brightness: 110, contrast: 101 } });
+    slow[2]!();
+    slow = null;
+  });
+
+  it('says in the dialog why a preset could not be saved', async () => {
+    render(<DisplayColorPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Save as preset' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Save as preset' });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Night' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('there are 30 already');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
+  it('speaks of two HDR monitors in the plural', async () => {
+    const { invoke } = await import('../../lib/bridge');
+    vi.mocked(invoke).mockImplementationOnce(async () => ({ monitors: [monitor(1, { advancedColor: true }), monitor(2, { advancedColor: true })], presets: [], confirm: null }));
+    render(<DisplayColorPage />);
+    fireEvent.click(await screen.findByRole('radio', { name: 'All monitors' }));
+    expect(screen.getByText(/Display 1 and Display 2 use HDR.*ignores .* Turn it off in Windows display settings/)).toBeInTheDocument();
   });
 
   it('sends a moved slider once, then commits it on release, for all monitors', async () => {

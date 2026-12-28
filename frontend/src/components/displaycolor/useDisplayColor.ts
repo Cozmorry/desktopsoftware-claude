@@ -24,9 +24,11 @@ export function useDisplayColor() {
   const timer = useRef<number | undefined>(undefined);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const held = useRef(false);
+  const commits = useRef(0);
 
-  /** Runs a call after those before it, and takes over the state it answers with. */
-  const send = useCallback((command: string, args?: Record<string, unknown>) => {
+  /** Runs a call after those before it, and takes over the state it answers with.
+   * A failure is shown on the page, or given to `failed`. */
+  const send = useCallback((command: string, args?: Record<string, unknown>, failed?: (why: string) => void) => {
     const next = queue.current.then(async () => {
       try {
         const answer = await invoke<DisplayColorState | null>(command, args);
@@ -34,7 +36,7 @@ export function useDisplayColor() {
         setError(null);
         return true;
       } catch (failure) {
-        setError(messageOf(failure));
+        (failed ?? setError)(messageOf(failure));
         return false;
       }
     });
@@ -82,9 +84,10 @@ export function useDisplayColor() {
       window.clearTimeout(timer.current);
       timer.current = undefined;
       setDraft(wanted);
+      const mine = ++commits.current;
       await send('display_color_commit', { ...wanted });
-      // Unless it has been moved again since.
-      if (!dirty.current) setDraft(null);
+      // Unless it has been moved or taken again since: then that one still shows.
+      if (!dirty.current && mine === commits.current) setDraft(null);
     },
     [send],
   );

@@ -29,24 +29,28 @@ export function Presets({ grade, presets, monitors, keys, onApply, send }: {
   /** The monitors picked above. */
   keys: string[];
   onApply: (keys: string[], grade: Grade) => void;
-  send: (command: string, args?: Record<string, unknown>) => Promise<boolean>;
+  send: (command: string, args?: Record<string, unknown>, failed?: (why: string) => void) => Promise<boolean>;
 }) {
   const menu = useContextMenu();
   const [of, setOf] = useState<Preset | null>(null);
   // The preset a name is asked for: a new one, or one to rename.
   const [naming, setNaming] = useState<{ from: string | null } | null>(null);
   const [name, setName] = useState('');
+  // Why the name was not taken, said in the dialog: the page is behind it.
+  const [problem, setProblem] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
 
   const ask = (from: string | null) => {
     setName(from ?? '');
+    setProblem(null);
     setNaming({ from });
   };
   const save = async () => {
     if (!naming || !name.trim()) return;
+    setProblem(null);
     const done = naming.from === null
-      ? await send('display_color_preset_save', { name, grade })
-      : await send('display_color_preset_rename', { from: naming.from, to: name });
+      ? await send('display_color_preset_save', { name, grade }, setProblem)
+      : await send('display_color_preset_rename', { from: naming.from, to: name }, setProblem);
     if (done) setNaming(null);
   };
   const entries: MenuEntry[] = of
@@ -105,8 +109,16 @@ export function Presets({ grade, presets, monitors, keys, onApply, send }: {
       >
         <label className="flex flex-col gap-1.5 text-[12.5px] text-muted">
           Name
-          <input className="field" value={name} maxLength={40} onChange={(event) => setName(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && void save()} />
+          <input
+            className="field" value={name} maxLength={40}
+            onChange={(event) => {
+              setName(event.target.value);
+              setProblem(null);
+            }}
+            onKeyDown={(event) => event.key === 'Enter' && void save()}
+          />
         </label>
+        {problem && <p role="alert" className="mt-2 text-[12px] text-bad">{problem}</p>}
         {naming?.from == null && presets.some((p) => p.name === name.trim()) && <p className="mt-2 text-[12px] text-muted">This replaces the preset of that name.</p>}
       </Dialog>
       <ConfirmDialog

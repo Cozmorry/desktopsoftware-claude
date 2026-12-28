@@ -126,7 +126,7 @@ export function DisplayColorPage() {
       ))}
       {hdr.length > 0 && (
         <div role="status" className="callout callout-warn text-[13px] text-text">
-          {hdr.map((m) => `Display ${m.number}`).join(' and ')} uses HDR or automatic colour management. Windows then ignores brightness, contrast, gamma and the other tone settings. Turn it off in Windows display settings to use them.
+          {hdr.map((m) => `Display ${m.number}`).join(' and ')} {hdr.length === 1 ? 'uses' : 'use'} HDR or automatic colour management. Windows then ignores brightness, contrast, gamma and the other tone settings. Turn it off in Windows display settings to use them.
         </div>
       )}
 
