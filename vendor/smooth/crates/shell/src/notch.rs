@@ -895,7 +895,7 @@ impl App {
             Do::Answer(_) | Do::Decline(_) if self.st.notch.sample.is_some() => (self.st.notch.sample, self.notch.sure) = (None, false),
             Do::Answer(id) | Do::Decline(id) => {
                 let Some(c) = self.st.notch.call.take_if(|c| c.call.id == id) else { return };
-                let (can, cmd) = if matches!(d, Do::Answer(_)) { (c.call.answer, calls::Cmd::Answer(id)) } else { (c.call.decline, calls::Cmd::Decline(id)) };
+                let (can, cmd) = if matches!(d, Do::Answer(_)) { (c.call.answer, calls::Cmd::Answer(id)) } else { (true, calls::Cmd::Decline(id)) };
                 self.notch.ignored = Some(id);
                 if can {
                     if let Some(to) = &self.notch.calls {

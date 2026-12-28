@@ -1,5 +1,5 @@
 import {
-  AppWindow, BellRing, ChevronRight, CloudSun, Keyboard, LayoutDashboard, LayoutPanelLeft, Palette, PanelBottom, Play, Power, Sparkles, Undo2,
+  AppWindow, BellRing, ChevronRight, CloudSun, Keyboard, LayoutDashboard, LayoutPanelLeft, Palette, PanelBottom, Pill, Play, Power, Sparkles, Undo2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useState } from 'react';
@@ -111,6 +111,7 @@ const CARDS: { view: ViewId; title: string; what: string; icon: LucideIcon }[] =
   { view: 'widgetLook', title: 'Look', what: 'Colour, glass, size and movement', icon: Palette },
   { view: 'widgetWindows', title: 'Window glass', what: 'Glass behind your other apps', icon: AppWindow },
   { view: 'widgetDesktop', title: 'Desktop & lock screen', what: 'Cards on your wallpaper', icon: LayoutDashboard },
+  { view: 'widgetNotch', title: 'Dynamic island', what: 'What goes on, at the top of the screen', icon: Pill },
   { view: 'widgetPanels', title: 'Panels and search', what: 'The home panel and Start', icon: LayoutPanelLeft },
   { view: 'widgetAlerts', title: 'Notifications', what: 'Where they appear, and when not', icon: BellRing },
   { view: 'widgetKeys', title: 'Keys and privacy', what: 'What the widgets take over and keep', icon: Keyboard },

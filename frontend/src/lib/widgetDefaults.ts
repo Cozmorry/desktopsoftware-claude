@@ -17,6 +17,8 @@ export const WIDGET_DEFAULTS: WidgetOptions = {
   loginCodes: true, screenshots: true, agents: 'off', muted: [], aiClaude: true, aiCodex: true, aiT3: true, aiSources: [], aiDetail: 'rings', aiCount: 'left',
   aiLimit: 'fullest', aiWarn: true, town: null, units: 'celsius', calendars: [], github: '',
   downloadSources: ['steam', 'epic', 'ea', 'ubisoft', 'battle-net', 'gog', 'store', 'browsers'], downloadsTell: true,
+  notchOn: false, notchShow: ['calls', 'voice', 'timer', 'agents', 'camera', 'downloads', 'music', 'events', 'messages', 'devices', 'charging', 'volume'],
+  notchScreens: 'main', notchAlways: false, notchHover: true, notchBarToo: false, notchGames: false, notchLook: 'black', notchSize: 1,
   desktopOn: false, lockOn: false,
   desktopItems: [
     card('title', false, 'top', 0, 1900, 'medium', 'plain'),

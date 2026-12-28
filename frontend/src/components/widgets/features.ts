@@ -48,6 +48,8 @@ export const MOUSE: [gesture: string, what: string][] = [
   ['Click the date', 'Quick settings'],
   ['Right-click', 'A menu for what is there, also on the bar itself'],
   ['Wheel over the pill', 'Volume'],
+  ['Rest at the middle of the upper edge', 'Dynamic island, if you switched it on'],
+  ['Point at the dynamic island', 'Opens it; a click on one of its halves opens that one'],
   ['Middle-click an app', 'A new window'],
   ['Right-click a browser', 'Also a new private window'],
   ['Right-click the search button', 'Another browser, or a private window'],

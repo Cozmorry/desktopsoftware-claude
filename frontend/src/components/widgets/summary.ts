@@ -1,6 +1,6 @@
 import type { ViewId } from '../../types/models';
 import type { WidgetOptions } from '../../types/widgets';
-import { GLASS_APPS, ISLANDS, PANELS } from './catalog';
+import { ACTIVITIES, GLASS_APPS, ISLANDS, PANELS } from './catalog';
 
 const listed = (parts: (string | false)[]) => parts.filter(Boolean).join(', ');
 const some = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
@@ -29,10 +29,13 @@ export function summaryOf(view: ViewId, options: WidgetOptions): string {
       if (!options.desktopOn && !options.lockOn) return alt ? `No cards, ${alt} for Alt + Tab` : 'No cards';
       return listed([options.desktopOn && `${some(cards(false), 'card')} on the desktop`, options.lockOn && `${some(cards(true), 'card')} on the lock screen`, alt && `${alt} for Alt + Tab`]);
     }
+    case 'widgetNotch':
+      if (!options.notchOn) return 'Off';
+      return `${options.notchShow.length} of ${ACTIVITIES.length} kinds of news, ${{ main: 'on the main screen', active: 'on the screen in use', every: 'on every screen' }[options.notchScreens]}`;
     case 'widgetPanels':
       return `${PANELS.filter(({ key }) => options[key]).length} of ${PANELS.length} parts in the home panel`;
     case 'widgetAlerts':
-      return options.doNotDisturb ? 'Quiet: they wait in the home panel' : options.noteIsland ? 'At the top of the screen' : options.alertsInPill ? `In the pill, for ${options.alertSeconds} seconds` : 'Only in the home panel';
+      return options.doNotDisturb ? 'Quiet: they wait in the home panel' : options.notchOn && options.notchShow.includes('messages') ? 'In the dynamic island' : options.noteIsland ? 'At the top of the screen' : options.alertsInPill ? `In the pill, for ${options.alertSeconds} seconds` : 'Only in the home panel';
     case 'widgetKeys': {
       const keys = listed([options.winKey && 'Windows key', options.altTab && 'Alt + Tab', options.clipboardKey && options.clipboardHistory && 'Win + V']);
       return keys ? `Take over ${keys}` : 'Take over no keys';

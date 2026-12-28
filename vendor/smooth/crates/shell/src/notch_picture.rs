@@ -212,7 +212,10 @@ fn draw(p: &mut Painter, st: &State, ctx: Ctx, all: &[(Face, Rect)], ground: boo
         if ground {
             render::glass(p, st, whole, q);
         } else {
-            p.fill(whole, q, st.pal.tint.0);
+            p.fill_gradient(whole, q, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
+            if !black {
+                p.stroke(whole, q, 1.0, st.pal.rim);
+            }
         }
         if black && !matches!(face, Face::Bubble(_)) {
             for (left, x) in [(true, r.x - 6.0), (false, r.right())] {

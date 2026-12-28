@@ -23,6 +23,21 @@ export interface WidgetOptions {
   noteIslandSize: 'auto' | 'small' | 'normal' | 'large';
   noteIslandOn: 'active' | 'main' | 'every';
   noteIslandSpeed: 'smooth' | 'fast' | 'slow';
+  /** The dynamic island at the top of the screen, and what is shown in it. */
+  notchOn: boolean;
+  notchShow: string[];
+  notchScreens: 'main' | 'active' | 'every';
+  /** A small pill with the time while there is nothing to show. */
+  notchAlways: boolean;
+  /** It comes when the pointer rests at the middle of the upper edge. */
+  notchHover: boolean;
+  /** What it shows stays on the bar and in the pill as well. */
+  notchBarToo: boolean;
+  /** Calls also show over a game or video in full screen. */
+  notchGames: boolean;
+  notchLook: 'black' | 'glass';
+  /** 0.8 to 1.4. */
+  notchSize: number;
   /** What windows with glass let through: the blurred wallpaper, or what is behind them. */
   glassBehind: 'wallpaper' | 'live';
   /** What matters more where a window has glass behind it. */

@@ -1,10 +1,13 @@
 import {
   AppWindow,
+  BatteryCharging,
   BatteryMedium,
   Bell,
   Bot,
   Calculator,
+  CalendarClock,
   CalendarDays,
+  Camera,
   CloudSun,
   Cpu,
   Download,
@@ -16,10 +19,13 @@ import {
   LayoutGrid,
   ListTodo,
   MemoryStick,
+  MessageSquare,
+  Mic,
   Monitor,
   Music,
   Network,
   NotebookPen,
+  PhoneIncoming,
   Pin,
   RectangleEllipsis,
   Settings,
@@ -28,6 +34,7 @@ import {
   SquareMenu,
   SquareTerminal,
   Timer,
+  Volume2,
   Headphones,
   Search,
 } from 'lucide-react';
@@ -75,6 +82,22 @@ export const DOWNLOAD_SOURCES: { id: string; label: string; hint: string }[] = [
   { id: 'gog', label: 'GOG Galaxy', hint: 'Only that it is busy, and how fast it writes' },
   { id: 'store', label: 'Microsoft Store and Xbox', hint: 'Percent and speed, with pause and resume' },
   { id: 'browsers', label: 'Web browsers', hint: 'Files arriving in your Downloads folder: size and speed' },
+];
+
+/** What the dynamic island can show, the most important first. */
+export const ACTIVITIES: { id: string; label: string; hint: string; icon: LucideIcon }[] = [
+  { id: 'calls', label: 'Incoming calls', hint: 'Who calls, with Answer and Decline where the program allows it', icon: PhoneIncoming },
+  { id: 'voice', label: 'Voice chat', hint: 'Discord, Teams, Zoom and others: how long, mute, and whether you are heard', icon: Mic },
+  { id: 'timer', label: 'Timer and focus', hint: 'The time left, pause and end', icon: Timer },
+  { id: 'agents', label: 'AI agents', hint: 'Those in T3 Code that wait for your answer', icon: Bot },
+  { id: 'camera', label: 'Camera in use', hint: 'Which program uses it', icon: Camera },
+  { id: 'downloads', label: 'Downloads', hint: 'Games and files: percent and time left, and when one is ready', icon: Download },
+  { id: 'music', label: 'Music', hint: 'Cover, title, position and the buttons of the player', icon: Music },
+  { id: 'events', label: 'Next appointment', hint: 'Within the hour, with Join for a meeting on the internet', icon: CalendarClock },
+  { id: 'messages', label: 'Notifications', hint: 'Who wrote and what, and login codes to copy', icon: MessageSquare },
+  { id: 'devices', label: 'Device batteries', hint: 'When headphones, a mouse or a controller connects, or runs low', icon: Headphones },
+  { id: 'charging', label: 'Battery of this PC', hint: 'When you plug it in, or it runs low', icon: BatteryCharging },
+  { id: 'volume', label: 'Volume', hint: 'While you change it', icon: Volume2 },
 ];
 
 /** Programs whose windows can have the glass of the widgets behind them. */

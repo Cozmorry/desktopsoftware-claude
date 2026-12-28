@@ -759,6 +759,9 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
         // Utility: these are whole pictures.
         if let Some(form) = name.strip_prefix("notch-") {
             let file = format!("{n}.png");
+            if value == "glass" {
+                st.cfg.notch.look = smooth_core::notch::Look::Glass;
+            }
             match crate::notch_picture::layer(gfx, &mut st, form, scale, &dir.join(&file))? {
                 Some((w, h)) => drop(all.insert(full.to_string(), serde_json::json!({ "file": file, "at": [0.0, 0.0, w, h], "radius": 0.0, "sprites": [] }))),
                 None => eprintln!("unknown view: {name}"),

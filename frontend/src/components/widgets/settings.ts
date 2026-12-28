@@ -1,6 +1,6 @@
 import type { ViewId } from '../../types/models';
 import type { WidgetOptions } from '../../types/widgets';
-import { GLASS_APPS, ISLANDS, PANELS } from './catalog';
+import { ACTIVITIES, GLASS_APPS, ISLANDS, PANELS } from './catalog';
 import { same } from '../../lib/same';
 import { KINDS, startOver } from './desk';
 
@@ -17,7 +17,7 @@ type KeysOf<V> = { [K in OptionKey]: WidgetOptions[K] extends V ? K : never }[Op
 /** Controls that are more than a switch, a choice or a slider (SettingControl.tsx). */
 export type OwnControl =
   | 'accent' | 'barColour' | 'language' | 'name' | 'font' | 'github' | 'town' | 'calendars' | 'aiSources' | 'hiddenApps' | 'muted'
-  | 'searchBrowser' | 'screens' | 'islands' | 'desk' | 'downloadSources' | 'glassNamed' | 'glassWindows' | 'glassPrograms' | 'autostart' | 'switcherStyle';
+  | 'searchBrowser' | 'screens' | 'islands' | 'desk' | 'downloadSources' | 'glassNamed' | 'glassWindows' | 'glassPrograms' | 'autostart' | 'switcherStyle' | 'activities' | 'tryNotch';
 
 export type Control =
   | { kind: 'toggle'; key: KeysOf<boolean> }
@@ -75,6 +75,7 @@ const own = (id: OwnControl, keys: OptionKey[], title: string, more: Omit<Settin
 const GLASS: Need = { ok: ({ glass }) => glass !== 'solid', text: 'Only while the widgets have glass.' };
 const SHADOW: Need = { ok: ({ shadow }) => shadow, text: 'The shadow is off.' };
 const NOTE_ISLAND: Need = { ok: ({ noteIsland }) => noteIsland, text: 'Only for notifications at the top of the screen.' };
+const NOTCH: Need = { ok: ({ notchOn }) => notchOn, text: 'The dynamic island is off.', fix: { label: 'Turn it on', patch: { notchOn: true } } };
 const IN_PILL: Need = { ok: ({ alertsInPill, noteIsland }) => alertsInPill || noteIsland, text: 'Notifications are not shown at all now.', fix: { label: 'Show them', patch: { alertsInPill: true } } };
 const ALT_TAB: Need = { ok: ({ altTab }) => altTab, text: 'Windows has its own switcher now.', fix: { label: 'Use this one', patch: { altTab: true } } };
 const AI: Need = { ok: ({ islands }) => islands.includes('ai'), text: 'AI limits are not on the bar. You switch them on under Bar.' };
@@ -252,6 +253,41 @@ export const SETTING_PAGES: SettingPage[] = [
     ],
   },
   {
+    view: 'widgetNotch',
+    groups: [
+      {
+        title: 'Dynamic island',
+        settings: [
+          toggle('notchOn', 'Dynamic island', { hint: 'A small black pill at the top of the screen for what goes on right now. Two things share it, two more hang beside it, and with nothing to show it is gone. Click it, or rest the pointer on it, to open it.', words: 'notch iphone mac nook top live activities pill' }),
+          own('tryNotch', [], 'Try it', { wide: true, hint: 'Shows a sample on your screen for a few seconds, also while the island is off.', words: 'dynamic island test sample preview call music download message' }),
+        ],
+      },
+      {
+        title: 'What it shows', hint: 'What you switch off here stays where it was before, on the bar or in the pill.',
+        settings: [
+          own('activities', ['notchShow'], 'What it shows', { wide: true, needs: NOTCH, words: 'dynamic island calls discord music downloads messages airpods battery timer agents' }),
+          toggle('notchBarToo', 'Keep it all on the bar, too', { hint: 'Otherwise it moves up from the bar and the pill while the island is on.', words: 'dynamic island both double', needs: NOTCH }),
+        ],
+      },
+      {
+        title: 'Where and when',
+        settings: [
+          choose('notchScreens', 'Screens with the island', [['main', 'Main screen'], ['active', 'Screen in use'], ['every', 'Every screen']], { words: 'dynamic island monitor display', needs: NOTCH }),
+          toggle('notchHover', 'Come down for the pointer', { hint: 'Rest the pointer at the middle of the upper edge for a moment. It shows your music, or the day.', words: 'dynamic island hover mouse edge', needs: NOTCH }),
+          toggle('notchAlways', 'Always there', { hint: 'With nothing to show it is a small pill with the time. It makes room for windows at the upper edge.', words: 'dynamic island clock permanent', needs: NOTCH }),
+          toggle('notchGames', 'Calls over full screen', { hint: 'Games and videos have the screen to themselves. With this on, incoming calls still show.', words: 'dynamic island fullscreen game video', needs: NOTCH }),
+        ],
+      },
+      {
+        title: 'How it looks',
+        settings: [
+          choose('notchLook', 'Background of the island', [['black', 'Black'], ['glass', 'Glass']], { hints: { black: 'Black, like the edge of the screen.', glass: 'The same glass as the bar and its panels.' }, words: 'dynamic island colour transparent', needs: NOTCH }),
+          slide('notchSize', 'Size of the dynamic island', [0.8, 1.4, 0.05], 'percent', { words: 'bigger smaller scale', needs: NOTCH }),
+        ],
+      },
+    ],
+  },
+  {
     view: 'widgetPanels',
     groups: [
       { title: 'Home panel', hint: 'Opens when you click the pill in the middle of the bar.', settings: [
@@ -411,6 +447,7 @@ export const FOUND_SETTINGS: FoundSetting[] = [
   ...SETTING_PAGES.flatMap(({ view, groups }) => groups.flatMap((group) => group.settings.map(({ title, words = '', hint = '' }) => ({ title, view, words: `${words} ${group.title} ${hint}` })))),
   { title: 'Make room for all widgets', view: 'widgetBar', words: 'overlap overlapping full fit shrink smaller space too many' },
   ...ISLANDS.map(({ label, hint }) => ({ title: label, view: 'widgetBar' as const, words: `bar island widget ${hint}` })),
+  ...ACTIVITIES.map(({ label, hint }) => ({ title: `Dynamic island: ${label}`, view: 'widgetNotch' as const, words: `notch top of the screen ${hint}` })),
   ...KINDS.map(({ label, hint }) => ({ title: `Card: ${label}`, view: 'widgetDesktop' as const, words: `desktop wallpaper lock screen widget ${hint}` })),
   ...GLASS_APPS.map(({ label, hint = '' }) => ({ title: label, view: 'widgetWindows' as const, words: `glass blur transparent background ${hint}` })),
 ];
