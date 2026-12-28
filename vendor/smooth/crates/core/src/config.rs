@@ -55,6 +55,10 @@ choice!(
     Shelf { Maximised, Never, Always, Open }
 );
 choice!(
+    /// Utility: how Alt+Tab shows the windows: side by side, as a stack in space, or as a row with the others turned aside.
+    SwitchStyle { Grid, Flip, Cover }
+);
+choice!(
     /// When the bar leaves by itself.
     Hide { Never, Covered, Always }
 );
@@ -186,6 +190,7 @@ pub struct Config {
     pub search: SearchCfg,
     pub alerts: Alerts,
     pub games: Games,
+    pub switcher: Switcher,
     pub feeds: Feeds,
     pub ai: Ai,
 }
@@ -473,6 +478,20 @@ pub struct Games {
     pub exes: Vec<String>,
 }
 
+/// Utility: Alt+Tab.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Switcher {
+    pub style: SwitchStyle,
+    /// The windows of the row are reflected in the floor.
+    pub reflections: bool,
+}
+impl Default for Switcher {
+    fn default() -> Self {
+        Self { style: SwitchStyle::Grid, reflections: true }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Feeds {
@@ -649,6 +668,7 @@ impl Config {
             search: section(&t, "search"),
             alerts: section(&t, "alerts"),
             games: section(&t, "games"),
+            switcher: section(&t, "switcher"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
         };

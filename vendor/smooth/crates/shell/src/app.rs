@@ -203,7 +203,7 @@ pub struct App {
     timers: Vec<(Tick, Instant)>,
     pub unsaved: Unsaved,
     lister: wins::Lister,
-    walls: HashMap<isize, Rc<Bitmap>>,
+    pub walls: HashMap<isize, Rc<Bitmap>>,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
     /// When T3 Code last wrote something.
@@ -1398,10 +1398,10 @@ impl App {
         self.dirty = topic::ALL;
     }
     pub fn wallpaper(&self) {
-        // Utility: also for what lies behind other windows, on screens without a bar as well.
+        // Utility: also for what lies behind other windows, on screens without a bar as well, and for the switcher.
         let look = &self.st.cfg.look;
         let behind = look.any_glass() && look.glass_behind == Behind::Wallpaper && util::win11();
-        let v = if behind || self.wallpaper_glass() { util::monitors().iter().map(|m| (m.id, m.x, m.y, m.w, m.h)).collect() } else { vec![] };
+        let v = if behind || self.wallpaper_glass() || crate::hall::wanted(&self.st.cfg) { util::monitors().iter().map(|m| (m.id, m.x, m.y, m.w, m.h)).collect() } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
         jobs::wallpaper(&self.link, main, v);
     }
@@ -1658,6 +1658,7 @@ impl App {
         }
         st.attention.retain(|h| owner.contains_key(h));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
+        self.hall_closed();
         self.sheets(false);
         self.activated();
         self.web_arrived();
@@ -2446,6 +2447,9 @@ impl App {
                 self.wallpaper();
             }
             self.after(Tick::Restyle, 25);
+        }
+        if !crate::hall::wanted(&was) && crate::hall::wanted(&now) {
+            self.wallpaper();
         }
         let resized = self.screens.iter().any(|s| (s.scale - crate::overlay::scale_of(&self.st, &s.m)).abs() > 0.001);
         if resized || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens || was.bar.screens_off != now.bar.screens_off {

@@ -15,6 +15,7 @@ import { Islands } from './Islands';
 import { ScreenPicker } from './ScreenPicker';
 import { shownValue, toDefaults } from './settings';
 import type { OwnControl, Setting } from './settings';
+import { SwitcherStyles } from './SwitcherStyles';
 
 const https = (text: string) => /^https:\/\/\S{5,}$/.test(text);
 
@@ -47,6 +48,7 @@ function Own({ id, options, disabled }: { id: OwnControl; options: WidgetOptions
     case 'glassWindows': return <GlassOfWindowsApps options={options} disabled={disabled} />;
     case 'glassPrograms': return <GlassPrograms options={options} disabled={disabled} />;
     case 'autostart': return <AutostartSwitch />;
+    case 'switcherStyle': return <SwitcherStyles options={options} />;
   }
 }
 

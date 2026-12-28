@@ -60,6 +60,9 @@ impl App {
     }
 
     pub fn input(&mut self, e: Ev) {
+        if self.in_hall(&e) {
+            return;
+        }
         match e {
             Ev::Move(h, x, y) => self.moved(h, x, y),
             Ev::Leave(h) => {
@@ -1134,6 +1137,7 @@ impl App {
             Key::SwitchKey(k) => self.switch_key(VIRTUAL_KEY(k)),
             Key::SwitchDone => {
                 let to = self.st.switch.get(self.st.selected).copied();
+                self.send_home(to);
                 self.end_switch(to.is_none());
                 if let Some(h) = to {
                     wins::activate(h);
@@ -1165,19 +1169,21 @@ impl App {
             util::run(program, "", false);
         });
     }
-    fn choose(&mut self, by: isize) {
+    pub fn choose(&mut self, by: isize) {
         let n = self.st.switch.len();
         if n > 0 {
+            self.st.heading = by.signum();
             self.st.selected = (self.st.selected as isize + by).rem_euclid(n as isize) as usize;
             self.dirty |= topic::VIEW;
         }
     }
     pub fn open_switcher(&mut self) {
         if keys::SWITCHING.load(Relaxed) && !self.switch_all.is_empty() {
+            self.furnish();
             self.open(What::Switcher, Some(self.here()), None);
         }
     }
-    fn end_switch(&mut self, back: bool) {
+    pub fn end_switch(&mut self, back: bool) {
         if self.panel() == Some(&What::Switcher) {
             self.close(back);
         } else {
@@ -1190,7 +1196,7 @@ impl App {
         self.st.switch.clear();
         self.switch_all.clear();
     }
-    fn switch_key(&mut self, k: VIRTUAL_KEY) {
+    pub fn switch_key(&mut self, k: VIRTUAL_KEY) {
         let filter = !self.st.draft(Field::Filter).is_empty();
         match k {
             VK_ESCAPE => return self.end_switch(true),
@@ -1228,6 +1234,9 @@ impl App {
     }
     /// One row up or down.
     fn go_switcher(&mut self, dy: f32) {
+        if self.screens.iter().any(|s| s.staged()) {
+            return self.choose(dy as isize);
+        }
         let Some((n, slot)) = self.front() else { return };
         let Some(s) = self.screens[n].surface(slot) else { return };
         let Some(here) = s.page.out.spots.get(self.st.selected).map(|s| s.r) else { return };
@@ -1251,6 +1260,7 @@ impl App {
         let v: Vec<isize> = self.switch_all.iter().filter(|h| fits(h)).copied().collect();
         self.st.switch = v;
         self.st.selected = 0;
+        self.st.heading = 1;
         self.dirty |= topic::VIEW | topic::EDIT;
         if self.waiting(Tick::Switcher) {
             self.later(Tick::Switcher, 0);

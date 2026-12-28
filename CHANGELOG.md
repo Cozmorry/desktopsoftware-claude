@@ -18,6 +18,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **A search button on the bar.** Choose a browser once; a click then opens it in a
   small window above the bar. Right-click it for the other browsers and a private window.
 - **New private window** in the right-click menu of a browser on the bar and in Start.
+- **Two new styles for Alt + Tab**, chosen under Keys & privacy by their picture. *Flip 3D*
+  is a stack of your live windows in space, *Cover flow* a row with the chosen window in
+  the middle, the others turned to the sides and, if you like, reflections on the floor.
+  Every window swings from where it really is into its place and back. Typing, Del,
+  1 to 9 and the arrow keys work as before; the mouse wheel goes through them, too. The
+  grid stays the default.
 
 ## [1.5.5] - 2026-12-28
 

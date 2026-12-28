@@ -78,6 +78,17 @@ SOFTWARE.
 - Usage in this project: only in the widgets program. The names in
   `vendor/smooth/crates/platform/src/mouse_names.rs` are from its `docs/audit/catalog.md`.
 
+## Alt+Tab Flip 3D
+
+- Source: https://github.com/ramensoftware/windhawk-mods/blob/main/mods/alt-tab-flip-3d.wh.cpp
+- By caliberda (https://github.com/cesarkali), a mod for Windhawk. Thank you for bringing
+  Flip 3D and Cover Flow back, and for making them look this good.
+- License: MIT. Permission is granted, free of charge, to any person obtaining a copy
+  to use, copy, modify, merge, publish, distribute, sublicense and/or sell it, subject
+  to this notice being included. It is provided "as is", without warranty of any kind.
+- Usage in this project: only in the widgets program. The proportions of the stack and the
+  row in `vendor/smooth/crates/shell/src/views/switch3d.rs` follow it; no code was copied.
+
 ## Ideas for the widgets
 
 - Proposed for Smooth at https://github.com/fursonek/smooth/pulls: device batteries

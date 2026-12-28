@@ -64,6 +64,10 @@ export interface WidgetOptions {
   replaceTaskbar: boolean;
   winKey: boolean;
   altTab: boolean;
+  /** How Alt+Tab shows the windows: side by side, as a stack in space, or as a row with the others turned aside. */
+  switcherStyle: 'grid' | 'flip' | 'cover';
+  /** The windows of the row are reflected in the floor. */
+  switcherReflections: boolean;
   clipboardKey: boolean;
   clipboardHistory: boolean;
   /** `auto`, or the code of a language. */

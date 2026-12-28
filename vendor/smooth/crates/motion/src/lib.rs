@@ -51,6 +51,10 @@ impl Spring {
 
     /// Time until the envelope is within `eps` of the travelled distance.
     pub fn settle(&self, eps: f32) -> f32 {
+        if (self.zeta - 1.0).abs() < 1e-3 {
+            // Utility: this one falls off as (1 + x)·e^-x, noticeably later than the others.
+            return (0..8).fold(8.0f32, |x, _| ((1.0 + x) / eps).ln()) / self.omega;
+        }
         let decay = if self.zeta <= 1.0 { self.zeta * self.omega } else { self.omega * (self.zeta - (self.zeta * self.zeta - 1.0).sqrt()) };
         -eps.ln() / decay
     }
@@ -189,6 +193,18 @@ impl Motion {
     pub fn content_out(&self) -> Duration {
         self.time(80.0)
     }
+    /// Utility: all windows on their way to their places in the switcher.
+    pub fn assemble(&self) -> Option<Spring> {
+        self.spring(15.5, 0.82)
+    }
+    /// Utility: the whole arrangement one place on.
+    pub fn shift(&self) -> Option<Spring> {
+        self.spring(20.0, 0.86)
+    }
+    /// Utility: back to where a window really is. Never past it, as the real one is waiting there.
+    pub fn land(&self) -> Option<Spring> {
+        self.spring(27.0, 1.0)
+    }
     pub fn popover(&self) -> Duration {
         self.time(140.0)
     }
@@ -256,6 +272,13 @@ mod tests {
         let peak = (0..2000).map(|i| s.sample(0.0, 0.0, 1.0, i as f32 / 1000.0).0).fold(0.0, f32::max);
         assert!((peak - 1.0 - s.overshoot()).abs() < 1e-3);
         assert!((s.sample(0.0, 0.0, 1.0, 3.0).0 - 1.0).abs() < 1e-4);
+    }
+    #[test]
+    fn a_calm_spring_has_arrived_when_it_settles() {
+        for eps in [0.01, 0.0005] {
+            let s = Spring::new(15.0, 1.0);
+            assert!((s.sample(1.0, 0.0, 0.0, s.settle(eps)).0 - eps).abs() < eps * 0.05);
+        }
     }
 
     #[test]

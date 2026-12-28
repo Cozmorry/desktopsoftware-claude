@@ -55,6 +55,13 @@ export const CREDITS: Credit[] = [
     license: 'MIT',
   },
   {
+    project: 'Alt+Tab Flip 3D',
+    by: 'caliberda',
+    url: 'https://github.com/ramensoftware/windhawk-mods/blob/main/mods/alt-tab-flip-3d.wh.cpp',
+    note: 'The look and the proportions of Flip 3D and Cover flow in the window switcher follow this mod for Windhawk. Thank you, caliberda.',
+    license: 'MIT',
+  },
+  {
     project: 'Idea: device batteries',
     by: 'piotr-krupa',
     url: 'https://github.com/piotr-krupa',

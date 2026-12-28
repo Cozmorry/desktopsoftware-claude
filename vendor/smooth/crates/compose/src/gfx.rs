@@ -10,6 +10,7 @@ use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::DirectComposition::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::System::WinRT::Composition::*;
@@ -25,7 +26,10 @@ pub struct Gfx {
     pub shared: Rc<Shared>,
     /// Bumped when the graphics device is replaced; every surface must be painted again.
     generation: Cell<u64>,
+    /// Utility: see `space`.
+    space: RefCell<Option<Space>>,
 }
+type Space = (u64, IDCompositionDesktopDevice, IDCompositionSurfaceFactory);
 
 /// Painting happens on the processor: a page is a few milliseconds of work, once, and every
 /// movement after that belongs to the system compositor. A device on the graphics card paints no
@@ -63,12 +67,28 @@ impl Gfx {
             let d3d = d3d_device()?;
             let device = factory.CreateDevice(&d3d.cast::<IDXGIDevice>()?)?;
             let surfaces = compositor.cast::<ICompositorInterop>()?.CreateGraphicsDevice(&device)?;
-            Ok(Rc::new(Gfx { compositor, shared: Rc::new(Shared::new(&factory)?), factory, device: RefCell::new(device), d3d: RefCell::new(d3d), surfaces, generation: Cell::new(1) }))
+            Ok(Rc::new(Gfx { compositor, shared: Rc::new(Shared::new(&factory)?), factory, device: RefCell::new(device), d3d: RefCell::new(d3d), surfaces, generation: Cell::new(1), space: RefCell::new(None) }))
         }
     }
     /// Only what is needed to measure text.
     pub fn fonts() -> Result<Shared> {
         unsafe { Shared::new(&D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?) }
+    }
+    /// Utility: DirectComposition for `stage`, with surfaces from the same painter. Made when it is needed first and then
+    /// kept: with each one Windows sets half a megabyte aside for surfaces, and does not give it back with the device.
+    pub(crate) fn space(&self) -> Result<(IDCompositionDesktopDevice, IDCompositionSurfaceFactory)> {
+        let now = self.generation();
+        if let Some((of, dev, paint)) = self.space.borrow().as_ref() {
+            if *of == now && unsafe { dev.cast::<IDCompositionDevice>()?.CheckDeviceState() }.is_ok_and(|ok| ok.as_bool()) {
+                return Ok((dev.clone(), paint.clone()));
+            }
+        }
+        unsafe {
+            let dev: IDCompositionDesktopDevice = DCompositionCreateDevice2(None)?;
+            let paint = dev.CreateSurfaceFactory(&*self.device.borrow())?;
+            *self.space.borrow_mut() = Some((now, dev.clone(), paint.clone()));
+            Ok((dev, paint))
+        }
     }
     pub fn generation(&self) -> u64 {
         self.generation.get()

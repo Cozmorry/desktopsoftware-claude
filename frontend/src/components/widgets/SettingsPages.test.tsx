@@ -68,6 +68,20 @@ describe('the pages of Advanced control', () => {
     expect(screen.getByRole('slider', { name: 'Strength of the shadow', hidden: true })).toBeDisabled();
   });
 
+  it('let the window switcher be chosen by its picture', () => {
+    open('widgetKeys');
+    const reflections = () => screen.getByRole('switch', { name: 'Reflections on the floor', hidden: true });
+    expect(screen.getByRole('radio', { name: 'Grid' })).toBeChecked();
+    expect(reflections()).toBeDisabled();
+    fireEvent.click(screen.getByRole('radio', { name: 'Cover flow' }));
+    expect(pending()).toEqual({ switcherStyle: 'cover' });
+    expect(reflections()).toBeEnabled();
+    cleanup();
+    open('widgetKeys', { altTab: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Use this one' }));
+    expect(pending()).toEqual({ altTab: true });
+  });
+
   it('take one option or the page back to default', async () => {
     open('widgetLook', { size: 'large', motion: 'calm' });
     fireEvent.click(screen.getByRole('button', { name: 'Back to default: Size of everything' }));

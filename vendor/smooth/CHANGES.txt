@@ -116,3 +116,10 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
   shell/web.rs, app.rs, acts.rs, input.rs, state.rs, views, config.rs, lang).
 - "New private window" (InPrivate, Incognito) in the menu of a browser on the bar and
   in Start (views/menu.rs, platform/browsers.rs).
+- Alt+Tab can show the windows as a stack in space or as a row with the others turned aside
+  and reflections in the floor: switcher.style and switcher.reflections (config.rs, new:
+  space.rs and stage.rs of compose, hall.rs and views/switch3d.rs of shell; gfx.rs,
+  painter.rs, thumbs.rs, motion lib.rs, wins.rs, win.rs, overlay.rs, input.rs, app.rs,
+  state.rs, render.rs, views/settings.rs, lang). Look and proportions after "Alt+Tab
+  Flip 3D" by caliberda (github.com/ramensoftware/windhawk-mods, MIT); no code from there.
+- A calm spring counts as settled when it really is (motion lib.rs).

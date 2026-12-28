@@ -192,7 +192,7 @@ impl Bitmap {
 }
 
 pub struct Painter<'a> {
-    dc: &'a ID2D1DeviceContext,
+    pub(crate) dc: &'a ID2D1DeviceContext,
     gfx: &'a Gfx,
     base: Matrix3x2,
     pub scale: f32,
@@ -219,6 +219,10 @@ impl<'a> Painter<'a> {
             dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         }
         Self { dc, gfx, base, scale, size, seen: rect(0.0, 0.0, size.0, size.1), clips: vec![] }
+    }
+    /// Utility: another surface of the same device.
+    pub(crate) fn like<'b>(&'b self, dc: &'b ID2D1DeviceContext, size: (f32, f32)) -> Painter<'b> {
+        Painter::new(dc, self.gfx, Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 }, 1.0, size)
     }
     pub fn shared(&self) -> &'a Shared {
         &self.gfx.shared
@@ -390,7 +394,7 @@ impl<'a> Painter<'a> {
             self.dc.DrawText(glyph.encode_utf16(&mut buf), &f, &r(grow), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         }
     }
-    fn upload(&self, b: &Bitmap) -> Option<ID2D1Bitmap1> {
+    pub(crate) fn upload(&self, b: &Bitmap) -> Option<ID2D1Bitmap1> {
         let gen = self.gfx.generation();
         if let Some((g, x)) = b.gpu.borrow().as_ref() {
             if *g == gen {
@@ -450,6 +454,19 @@ impl<'a> Painter<'a> {
         draw(&mut p);
         drop(p);
         unsafe { self.dc.SetTransform(&self.base) }
+    }
+    /// Utility: draw inside `r`, given in units of this painter, with units of another size.
+    pub fn zoomed(&mut self, r: Rect, k: f32, draw: impl FnOnce(&mut Painter)) {
+        let base = Matrix3x2 { M11: self.base.M11 * k, M22: self.base.M22 * k, M31: self.base.M31 + r.x * self.scale, M32: self.base.M32 + r.y * self.scale, ..self.base };
+        draw(&mut Painter::new(self.dc, self.gfx, base, self.scale * k, (r.w / k, r.h / k)));
+        unsafe { self.dc.SetTransform(&self.base) }
+    }
+    /// Utility: all that is drawn is this strong.
+    pub fn faded(&mut self, opacity: f32, draw: impl FnOnce(&mut Painter)) {
+        let all = D2D1_LAYER_PARAMETERS1 { contentBounds: r(self.area()), opacity, maskTransform: Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 }, ..Default::default() };
+        unsafe { self.dc.PushLayer(&all, None) };
+        draw(self);
+        unsafe { self.dc.PopLayer() };
     }
     pub fn clip(&mut self, a: Rect) {
         unsafe { self.dc.PushAxisAlignedClip(&r(a), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) }

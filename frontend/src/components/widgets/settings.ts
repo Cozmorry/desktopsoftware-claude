@@ -15,7 +15,7 @@ type KeysOf<V> = { [K in OptionKey]: WidgetOptions[K] extends V ? K : never }[Op
 /** Controls that are more than a switch, a choice or a slider (SettingControl.tsx). */
 export type OwnControl =
   | 'accent' | 'barColour' | 'language' | 'name' | 'font' | 'github' | 'town' | 'calendars' | 'aiSources' | 'hiddenApps' | 'muted'
-  | 'searchBrowser' | 'screens' | 'islands' | 'glassNamed' | 'glassWindows' | 'glassPrograms' | 'autostart';
+  | 'searchBrowser' | 'screens' | 'islands' | 'glassNamed' | 'glassWindows' | 'glassPrograms' | 'autostart' | 'switcherStyle';
 
 export type Control =
   | { kind: 'toggle'; key: KeysOf<boolean> }
@@ -74,6 +74,7 @@ const GLASS: Need = { ok: ({ glass }) => glass !== 'solid', text: 'Only while th
 const SHADOW: Need = { ok: ({ shadow }) => shadow, text: 'The shadow is off.' };
 const NOTE_ISLAND: Need = { ok: ({ noteIsland }) => noteIsland, text: 'Only for notifications at the top of the screen.' };
 const IN_PILL: Need = { ok: ({ alertsInPill, noteIsland }) => alertsInPill || noteIsland, text: 'Notifications are not shown at all now.', fix: { label: 'Show them', patch: { alertsInPill: true } } };
+const ALT_TAB: Need = { ok: ({ altTab }) => altTab, text: 'Windows has its own switcher now.', fix: { label: 'Use this one', patch: { altTab: true } } };
 const AI: Need = { ok: ({ islands }) => islands.includes('ai'), text: 'AI limits are not on the bar. You switch them on under Bar.' };
 
 export const SETTING_PAGES: SettingPage[] = [
@@ -287,6 +288,16 @@ export const SETTING_PAGES: SettingPage[] = [
           toggle('clipboardKey', 'Win + V', {
             hint: 'The new list of what you copied, with pictures and a search.', words: 'clipboard history shortcut',
             needs: { ok: ({ clipboardHistory }) => clipboardHistory, text: 'They don’t remember what you copy now.', fix: { label: 'Remember it', patch: { clipboardHistory: true } } },
+          }),
+        ],
+      },
+      {
+        title: 'Alt + Tab', hint: 'All styles show your windows live. Type to find one, Del closes it, Esc goes back.', wide: true,
+        settings: [
+          own('switcherStyle', ['switcherStyle'], 'Style of the window switcher', { wide: true, needs: ALT_TAB, words: 'alt tab grid flip 3d vista stack cover flow itab carousel animation perspective windows' }),
+          toggle('switcherReflections', 'Reflections on the floor', {
+            hint: 'The windows of Cover flow shine in the floor below them.', words: 'alt tab cover flow mirror gloss shine',
+            needs: { ok: ({ altTab, switcherStyle }) => altTab && switcherStyle === 'cover', text: 'Only with Cover flow.' },
           }),
         ],
       },

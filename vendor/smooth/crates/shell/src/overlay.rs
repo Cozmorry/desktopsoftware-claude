@@ -1,5 +1,6 @@
 //! One screen: its two windows, the islands and whatever is open above them.
 use crate::clips::Flight;
+use crate::hall::Hall;
 use crate::layout;
 use crate::state::*;
 use crate::surface::{px, Cx, Place, Surface};
@@ -11,7 +12,7 @@ use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
 use smooth_core::color::Color;
-use smooth_core::config::{Edge, Island, StartAt, NoteSpeed};
+use smooth_core::config::{Edge, Island, StartAt, NoteSpeed, SwitchStyle};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::taskbar::Strip;
@@ -201,6 +202,11 @@ pub struct Overlay {
     shot_flight: Option<ContainerVisual>,
     /// What is being dragged out of the stash.
     held: Option<Held>,
+    /// Utility: the windows in space while they are switched, or on their way back. `flat`: Windows does not allow it here.
+    pub hall: Option<Hall>,
+    flat: bool,
+    /// Utility: the blurred wallpaper of this screen, for behind them.
+    pub scenery: Option<Rc<Bitmap>>,
     region: Vec<(i32, i32, i32, i32, i32)>,
     pub side: Side,
     /// The pill is out without the others, so it takes the middle of the screen.
@@ -309,6 +315,9 @@ impl Overlay {
             fading_drags: vec![],
             shot_flight: None,
             held: None,
+            hall: None,
+            flat: false,
+            scenery: None,
             region: vec![],
             side: Side::Here,
             alone: false,
@@ -554,8 +563,12 @@ impl Overlay {
         }
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
+        // Utility: Alt+Tab in space has a window of its own instead of a sheet.
+        let switching = panel.as_ref().is_some_and(|p| p.what == What::Switcher) && !self.flat;
+        let staged = Hall::sync(&mut self.hall, &self.gfx, st, motion, (&self.m, self.scale), self.scenery.as_deref(), switching);
+        self.flat |= switching && !staged && st.cfg.switcher.style != SwitchStyle::Grid;
         // What floats: at most one popover, one sheet, one menu, one tooltip.
-        let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && in_the_middle(&p.what) == sheet);
+        let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && in_the_middle(&p.what) == sheet && !(staged && p.what == What::Switcher));
         let apps = places.iter().find(|i| i.0 == Island::Apps && st.cfg.bar.magnify).map(|i| i.1);
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
@@ -727,6 +740,7 @@ impl Overlay {
     }
     /// Drop the thumbnail composition device after a display or graphics reset and refresh any open preview.
     pub fn recover_thumbs(&mut self) {
+        self.hall = None;
         self.thumbs.recover();
         self.thumbs_for.clear();
         let list = self.wanted_pictures();
@@ -795,6 +809,9 @@ impl Overlay {
             let r = px(s.rect, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(&s.what, s.rect.h) * k) as i32));
         }
+        if self.staged() {
+            v = vec![(0, 0, self.m.w, self.m.h, 0)];
+        }
         if v != self.region {
             let bounds = smooth_core::layout::input_bounds(&v, self.m.w, self.m.h);
             if bounds != self.input_bounds {
@@ -804,6 +821,11 @@ impl Overlay {
             win::region(self.input, (bounds.0, bounds.1), &v);
             self.region = v;
         }
+    }
+
+    /// Utility: all of the screen belongs to the switcher now.
+    pub fn staged(&self) -> bool {
+        self.hall.as_ref().is_some_and(|h| !h.leaving())
     }
 
     /// The part between the middle of an island and the edge of the screen. It belongs to the island
@@ -1117,6 +1139,12 @@ impl Overlay {
             win::visible(self.show, false);
         }
         soon(self.hide_at);
+        if let Some(h) = &mut self.hall {
+            match h.tick(now) {
+                Some(t) => soon(t),
+                None => self.hall = None,
+            }
+        }
         next
     }
     pub fn raise(&self) {
@@ -1125,6 +1153,9 @@ impl Overlay {
             win::raise(self.input);
         } else if !self.kept_off {
             win::raise(self.input);
+        }
+        if let Some(h) = &self.hall {
+            win::raise(h.win);
         }
     }
 }

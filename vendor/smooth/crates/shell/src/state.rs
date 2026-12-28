@@ -479,6 +479,8 @@ pub struct State {
     pub screen_day: i64,
     pub wifi_ask: Option<String>,
     pub switch: Vec<isize>,
+    /// Utility: which way the switcher went last: 1 or -1.
+    pub heading: isize,
     pub monitor: isize,
     /// The main one of the screens with a bar.
     pub main: isize,
@@ -577,6 +579,7 @@ impl State {
             screen_day: 0,
             wifi_ask: None,
             switch: vec![],
+            heading: 1,
             monitor: 0,
             main: 0,
             claude_ready: false,

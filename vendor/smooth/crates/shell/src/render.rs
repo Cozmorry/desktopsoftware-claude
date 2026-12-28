@@ -3,10 +3,10 @@
 use crate::state::*;
 use crate::ui::*;
 use crate::{layout, views};
-use smooth_compose::{Bitmap, Gfx, Painter};
+use smooth_compose::{Align, Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, Config, Island};
+use smooth_core::config::{Agents, Config, Island, SwitchStyle};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
@@ -80,6 +80,9 @@ pub fn run(args: &[String]) -> Result<()> {
             };
             return layers(&gfx, staged, icons, &dir, &names, scale);
         }
+        if let Some(style) = [("switcher-flip", SwitchStyle::Flip), ("switcher-cover", SwitchStyle::Cover)].iter().find(|s| s.0 == name).map(|s| s.1) {
+            return in_space(&gfx, &mut st, style, args, scale);
+        }
         let Some(list) = pick(&mut st, name) else {
             eprintln!("unknown view: {name}");
             std::process::exit(2);
@@ -100,6 +103,162 @@ pub fn run(args: &[String]) -> Result<()> {
             eprintln!("does not fit: {s}");
         }
         Ok(())
+    }
+}
+
+/// Utility: the switchers with a depth, as the compositor would show them, with painted windows.
+/// `[n=7] [size=1920x1080] [do=open|next|back|close|cancel|filter] [at=120] [noreflections]`: so many windows, and so many
+/// milliseconds after that has begun.
+fn in_space(gfx: &Rc<Gfx>, st: &mut State, style: SwitchStyle, args: &[String], scale: f32) -> Result<()> {
+    use crate::views::switch3d::{self as look, Home, Plan, Room};
+    use smooth_compose::space::{Cross, Deck, Want};
+    use smooth_compose::stage::{draw_card, draw_fog};
+    let val = |f: &str| args.iter().find_map(|a| a.strip_prefix(f)?.strip_prefix('='));
+    let n = val("n").and_then(|s| s.parse().ok()).unwrap_or(7usize);
+    let (w, h) = val("size").and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).unwrap_or((1920.0f32, 1080.0f32));
+    let motion = smooth_motion::Motion::default();
+    let room = Room::new(w, h, scale);
+    let some = st.wins.clone();
+    st.wins = (0..n).map(|i| os::wins::Win { hwnd: i as isize + 1, minimized: i % 5 == 3, ..some[i % some.len()].clone() }).collect();
+    st.owner = st.wins.iter().map(|x| (x.hwnd, some[(x.hwnd - 1) as usize % some.len()].aumid.clone())).collect();
+    st.switch = st.wins.iter().map(|x| x.hwnd).collect();
+    st.selected = 1.min(n.saturating_sub(1));
+    // Maximised, large, tall and small ones.
+    let shapes = [(0.0, 0.0, 1.0, 0.95), (0.12, 0.10, 0.62, 0.72), (0.0, 0.0, 1.0, 0.95), (0.30, 0.16, 0.55, 0.66), (0.55, 0.06, 0.28, 0.84), (0.08, 0.30, 0.42, 0.52), (0.20, 0.05, 0.70, 0.80)];
+    let homes = st.wins.iter().map(|x| {
+        let (fx, fy, fw, fh) = shapes[(x.hwnd - 1) as usize % shapes.len()];
+        (x.hwnd, Home::new(&room, rect((fx * w).round(), (fy * h).round(), (fw * w).round(), (fh * h).round()), 0.0, x.minimized))
+    });
+    let homes: std::collections::HashMap<isize, Home> = homes.collect();
+    let icons = |st: &State| {
+        for k in st.wanted.borrow_mut().drain().collect::<Vec<_>>() {
+            let i = crate::icons::load(&k, None).map(|p| Bitmap::new(p.w, p.h, p.bgra));
+            st.icons.borrow_mut().insert(k, i);
+        }
+    };
+    for id in st.owner.values() {
+        st.icon(id);
+    }
+    icons(st);
+    let mut faces = std::collections::HashMap::new();
+    for x in &st.wins {
+        let size = homes[&x.hwnd].size;
+        faces.insert(x.hwnd, Bitmap::new(size.0 as u32, size.1 as u32, gfx.offscreen(size.0 as u32, size.1 as u32, scale, |p| sample(p, st, x))?));
+    }
+    let mut plan = Plan::new(style, room, !args.iter().any(|a| a == "noreflections"), homes);
+    let mut deck: Deck<isize> = Deck::default();
+    let t0 = Instant::now();
+    let put = |deck: &mut Deck<isize>, wants: &[Want], exits: &[_], on, cross| deck.arrange::<()>(wants, exits, on, cross, |w| Ok(w.source), || t0);
+    let what = val("do").unwrap_or("rest");
+    let first = if matches!(what, "open") { motion.assemble() } else { None };
+    let go = plan.turn(&st.switch, st.selected, 1, motion.assemble());
+    let order: Vec<isize> = st.switch.iter().filter(|s| plan.visible().contains(s)).copied().collect();
+    let _ = put(&mut deck, &plan.start(&order), &[], None, Cross::Dissolve);
+    let _ = put(&mut deck, &go.wants, &go.exits, first, go.cross);
+    match what {
+        "next" | "back" => {
+            let by = if what == "next" { 1 } else { -1 };
+            st.selected = (st.selected as isize + by).rem_euclid(n.max(1) as isize) as usize;
+            let go = plan.turn(&st.switch, st.selected, by, motion.shift());
+            let _ = put(&mut deck, &go.wants, &go.exits, motion.shift(), go.cross);
+        }
+        "filter" => {
+            st.switch.retain(|x| x % 2 == 0);
+            st.selected = 0;
+            st.drafts.insert(Field::Filter, TextBox::new("no"));
+            let go = plan.turn(&st.switch, 0, 1, motion.shift());
+            let _ = put(&mut deck, &go.wants, &go.exits, motion.shift(), go.cross);
+        }
+        "close" | "cancel" => {
+            let to = st.switch.get(st.selected).copied().filter(|_| what == "close");
+            let _ = put(&mut deck, &plan.home(&order, to), &[], motion.land(), Cross::Dissolve);
+        }
+        _ => {}
+    }
+    let at = val("at").and_then(|s| s.parse().ok()).unwrap_or(3000u64);
+    let t = t0 + Duration::from_millis(at);
+    deck.tidy(t);
+    let wall = st.wallpaper.clone();
+    let share = |after: f32, time: f32| ((at as f32 / 1000.0 - after) / time).clamp(0.0, 1.0);
+    let (open, shut) = (motion.popover().as_secs_f32(), motion.closing().as_secs_f32());
+    let back = match what {
+        "open" => share(0.0, open),
+        "close" | "cancel" => 1.0 - share(shut * 0.25, shut * 0.75),
+        _ => 1.0,
+    };
+    let labels = matches!(what, "rest" | "filter") || at > 400 && matches!(what, "open" | "next" | "back");
+    let shadow = if style == SwitchStyle::Cover { 0.0 } else { 1.0 };
+    let bgra = gfx.offscreen(w as u32, h as u32, 1.0, |p| {
+        // The desktop, for what is not covered yet.
+        p.fill(p.area(), 0.0, rgb(0x3c4454));
+        if back > 0.0 {
+            p.faded(back, |p| look::backdrop(p, wall.as_deref()));
+        }
+        for c in deck.cards.iter().rev() {
+            draw_card(p, &room.camera(), &c.way.pose(t), c.size, &faces[&c.source], shadow);
+        }
+        if plan.shines && back >= 1.0 {
+            let (floor, deep) = room.floor();
+            draw_fog(p, floor, deep, |p| look::backdrop(p, wall.as_deref()));
+        }
+        if !labels {
+            return;
+        }
+        let mut tag = |r: Rect, draw: &mut dyn FnMut(&mut Painter)| p.zoomed(r, scale, |p| draw(p));
+        tag(room.title(style, look::title_width(&gfx.shared, &look::title_text(st))), &mut |p| look::title(p, st));
+        if let Some((_, pose, size)) = plan.front() {
+            tag(room.cross(&pose, size), &mut |p| look::cross(p, false));
+        }
+        if style == SwitchStyle::Cover && st.switch.len() > 1 {
+            let (all, own) = room.bar(st.selected, st.switch.len());
+            tag(all, &mut look::track);
+            tag(own, &mut look::thumb);
+        }
+        let typed = st.draft(Field::Filter).to_string();
+        if !typed.is_empty() {
+            tag(room.typed(gfx.shared.measure(&typed, 15.0, 400, None).0), &mut |p| look::typed(p, &typed));
+        }
+    })?;
+    let out = args.get(1).cloned().unwrap_or("out.png".into());
+    os::image::save_png(std::path::Path::new(&out), &Pixels { w: w as u32, h: h as u32, bgra })
+}
+/// A window that nobody has open: a title, a list at the side and some boxes.
+fn sample(p: &mut Painter, st: &State, x: &os::wins::Win) {
+    let i = x.hwnd as usize;
+    let light = i.is_multiple_of(4);
+    let hue = [rgb(0x4f8cff), rgb(0xb45cff), rgb(0x38c793), rgb(0xff8a4c), rgb(0xf2557a), rgb(0x2fb7d6)][i % 6];
+    let (back, side, box_, text) = if light { (rgb(0xf4f5f7), rgb(0xe6e8ec), rgb(0xffffff), rgb(0x20242c)) } else { (rgb(0x1b1d22), rgb(0x24272e), rgb(0x2d3139), rgb(0xe8eaee)) };
+    let mut a = p.area();
+    p.fill(a, 0.0, back);
+    let mut head = a.cut_top(34.0);
+    p.fill(head, 0.0, side);
+    head.cut_left(12.0);
+    if let Some(b) = st.owner.get(&x.hwnd).and_then(|id| st.icon(id)) {
+        p.image_fit(&b, head.cut_left(18.0).center(18.0, 18.0), 1.0);
+    }
+    head.cut_left(8.0);
+    p.text(&x.title, head, Ui::style(13.0, 500, text, Align::Left));
+    let mut list = a.cut_left((a.w * 0.2).min(230.0));
+    p.fill(list, 0.0, side.alpha(0.6));
+    list = list.inset(14.0, 14.0);
+    for k in 0..(list.h / 30.0) as usize {
+        let mut row = list.cut_top(30.0);
+        p.fill(row.cut_left(16.0).center(14.0, 14.0), 4.0, if k == i % 6 { hue } else { text.alpha(0.25) });
+        row.cut_left(8.0);
+        let long = row.w * (0.45 + 0.5 * ((k * 7 + i * 3) % 10) as f32 / 10.0);
+        p.fill(rect(row.x, row.cy() - 4.0, long, 8.0), 4.0, text.alpha(0.22));
+    }
+    let mut a = a.inset(20.0, 20.0);
+    p.fill_gradient(a.cut_top((a.h * 0.28).max(40.0)), 12.0, &[(0.0, hue), (1.0, hue.alpha(0.45))], true);
+    a.cut_top(16.0);
+    let many = ((a.w / 210.0) as usize).max(1);
+    while a.h > 110.0 {
+        for c in a.cut_top(120.0).columns(many, 14.0) {
+            p.fill(c, 10.0, box_);
+            p.fill(rect(c.x + 14.0, c.y + 16.0, c.w * 0.5, 9.0), 4.5, text.alpha(0.5));
+            p.fill(rect(c.x + 14.0, c.y + 36.0, c.w * 0.7, 7.0), 3.5, text.alpha(0.2));
+        }
+        a.cut_top(14.0);
     }
 }
 

@@ -191,6 +191,19 @@ const FIELDS: &[Field] = &[
     ),
     field("winKey", "general", "win_key", Kind::Switch(true)),
     field("altTab", "general", "alt_tab", Kind::Switch(true)),
+    // Ours: how Alt+Tab shows the windows.
+    field(
+        "switcherStyle",
+        "switcher",
+        "style",
+        Kind::Choice(&["grid", "flip", "cover"]),
+    ),
+    field(
+        "switcherReflections",
+        "switcher",
+        "reflections",
+        Kind::Switch(true),
+    ),
     field("clipboardKey", "general", "clips_key", Kind::Switch(true)),
     field("clipboardHistory", "feeds", "clipboard", Kind::Switch(true)),
     // The rest of what its own settings window has.

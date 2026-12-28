@@ -7,6 +7,8 @@ pub mod painter;
 pub mod pane;
 pub mod parts;
 pub mod play;
+pub mod space;
+pub mod stage;
 pub mod thumbs;
 
 pub use gfx::{Gfx, Layer};
