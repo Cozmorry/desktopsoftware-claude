@@ -38,6 +38,10 @@ export interface WidgetOptions {
   barGlass: 'maximised' | 'open' | 'always' | 'never';
   /** How much of it can be seen, 0.15 to 1. */
   barGlassStrength: number;
+  /** Its colour: `#rrggbb`, `app` for that of the window beside the bar, or empty for the wallpaper. */
+  barColour: string;
+  /** How much of that colour there is, 0 to 1. */
+  barColourStrength: number;
   /** The apps stay in the middle of the screen; the rest grows outwards. */
   appsInMiddle: boolean;
   /** Everything gets a little smaller when the bar is full, instead of leaving something out. */

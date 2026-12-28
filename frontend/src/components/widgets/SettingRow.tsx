@@ -7,6 +7,7 @@ import { Button, IconButton } from '../ui/Button';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Switch } from '../ui/Switch';
 import { AccentPicker } from './AccentPicker';
+import { BarColourPicker } from './BarColourPicker';
 import { cleanCalendar, cleanGithub, cleanPath } from './catalog';
 import { Language, ListControl, TextControl, TownControl } from './controls';
 import { GlassNamed, GlassOfWindowsApps, GlassPrograms } from './GlassWindows';
@@ -29,6 +30,7 @@ export function AutostartSwitch() {
 function Own({ id, options, disabled }: { id: OwnControl; options: WidgetOptions; disabled: boolean }): ReactNode {
   switch (id) {
     case 'accent': return <AccentPicker value={options.accent} />;
+    case 'barColour': return <BarColourPicker value={options.barColour} />;
     case 'language': return <Language value={options.language} />;
     case 'name': return <TextControl options={options} name="name" label="What to call you" placeholder="Name of your account" />;
     case 'font': return <TextControl options={options} name="font" label="Typeface" placeholder="Segoe UI" />;

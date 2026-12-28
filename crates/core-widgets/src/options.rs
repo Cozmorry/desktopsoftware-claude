@@ -21,6 +21,8 @@ enum Kind {
     Choice(&'static [&'static str]),
     /// `#rrggbb`, `windows`, or empty for the colours of the wallpaper.
     Accent,
+    /// `#rrggbb`, `app`, or empty.
+    BarColour,
     IconSize,
     Islands,
     GlassApps,
@@ -147,6 +149,14 @@ const FIELDS: &[Field] = &[
         "bar",
         "shelf_strength",
         Kind::Share(1.0, 0.15, 1.0),
+    ),
+    // Ours: empty for the wallpaper, `app` for the window beside the bar.
+    field("barColour", "bar", "shelf_colour", Kind::BarColour),
+    field(
+        "barColourStrength",
+        "bar",
+        "shelf_tint",
+        Kind::Share(0.85, 0.0, 1.0),
     ),
     field("appsInMiddle", "bar", "apps_in_middle", Kind::Switch(true)),
     field("shrink", "bar", "shrink", Kind::Switch(false)),
@@ -380,12 +390,17 @@ fn is_accent(text: &str) -> bool {
         })
 }
 
+fn is_bar_colour(text: &str) -> bool {
+    text == "app" || (text != "windows" && is_accent(text))
+}
+
 impl Kind {
     fn default(&self) -> Json {
         match self {
             Kind::Switch(on) => json!(on),
             Kind::Choice(choices) => json!(choices[0]),
             Kind::Accent => json!(""),
+            Kind::BarColour => json!("app"),
             Kind::IconSize => json!(DEFAULT_ICON_SIZE),
             Kind::Islands => json!(DEFAULT_ISLANDS),
             Kind::GlassApps => json!(GLASS_APPS),
@@ -406,6 +421,10 @@ impl Kind {
                 .filter(|text| choices.contains(text))
                 .map(Json::from),
             Kind::Accent => item.as_str().filter(|text| is_accent(text)).map(Json::from),
+            Kind::BarColour => item
+                .as_str()
+                .filter(|text| is_bar_colour(text))
+                .map(Json::from),
             Kind::IconSize => item
                 .as_float()
                 .or_else(|| item.as_integer().map(|size| size as f64))
@@ -451,6 +470,7 @@ impl Kind {
             Kind::Switch(_) => value(new.as_bool()?),
             Kind::Choice(choices) => value(new.as_str().filter(|text| choices.contains(text))?),
             Kind::Accent => value(new.as_str().filter(|text| is_accent(text))?),
+            Kind::BarColour => value(new.as_str().filter(|text| is_bar_colour(text))?),
             Kind::IconSize => value(
                 new.as_f64()
                     .filter(|size| ICON_SIZES.contains(size))?
@@ -761,6 +781,8 @@ mod tests {
             json!({"edge": "bottom", "theme": "pink"}),
             json!({"edge": "bottom", "unknown": true}),
             json!({"accent": "red"}),
+            json!({"barColour": "windows"}),
+            json!({"barColour": "#12"}),
             json!({"accent": "#12345"}),
             json!({"iconSize": 99}),
             json!({"winKey": "yes"}),

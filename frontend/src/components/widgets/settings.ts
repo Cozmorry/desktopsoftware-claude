@@ -14,7 +14,7 @@ type KeysOf<V> = { [K in OptionKey]: WidgetOptions[K] extends V ? K : never }[Op
 
 /** Controls that are more than a switch, a choice or a slider (SettingControl.tsx). */
 export type OwnControl =
-  | 'accent' | 'language' | 'name' | 'font' | 'github' | 'town' | 'calendars' | 'aiSources' | 'hiddenApps' | 'muted'
+  | 'accent' | 'barColour' | 'language' | 'name' | 'font' | 'github' | 'town' | 'calendars' | 'aiSources' | 'hiddenApps' | 'muted'
   | 'screens' | 'islands' | 'glassNamed' | 'glassWindows' | 'glassPrograms' | 'autostart';
 
 export type Control =
@@ -127,6 +127,14 @@ export const SETTING_PAGES: SettingPage[] = [
           slide('barGlassStrength', 'How strong it is', [0.15, 1, 0.01], 'percent', {
             hint: 'Less lets more of the wallpaper through.', words: 'glass behind the bar opacity transparency',
             needs: { ok: ({ barGlass }) => barGlass !== 'never', text: 'There is no glass behind the bar now.' },
+          }),
+          own('barColour', ['barColour'], 'Colour of the bar', {
+            wide: true, hint: 'Like the app takes the colour the window has right beside the bar, so both look like one.', words: 'taskbar color picker match app dark light own background',
+            needs: { ok: ({ barGlass }) => barGlass !== 'never', text: 'There is no glass behind the bar now.' },
+          }),
+          slide('barColourStrength', 'How much colour', [0, 1, 0.01], 'percent', {
+            hint: 'Less is clearer and lets the blurred wallpaper through.', words: 'bar taskbar color opacity transparency clear blur',
+            needs: { ok: ({ barGlass, barColour }) => barGlass !== 'never' && barColour !== '', text: 'Only for a colour of the app or your own.' },
           }),
         ],
       },

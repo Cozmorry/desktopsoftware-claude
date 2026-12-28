@@ -135,6 +135,8 @@ pub enum Field {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Slide {
+    /// Utility: how much colour the glass behind the whole bar has.
+    ShelfTint,
     Volume,
     Brightness(isize),
     App(String),

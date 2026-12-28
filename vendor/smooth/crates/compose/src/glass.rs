@@ -119,6 +119,12 @@ pub struct Glass {
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
+    /// Utility: a colour laid over what is behind, below the tint. Only glass that was ever given one has it.
+    washed: RefCell<Option<Wash>>,
+}
+struct Wash {
+    brush: CompositionColorBrush,
+    now: (Color, f32),
 }
 
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
@@ -195,6 +201,7 @@ impl Glass {
             shaded: Cell::new(((None, None), 0.0)),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
+            washed: RefCell::new(None),
         })
     }
 
@@ -207,6 +214,34 @@ impl Glass {
         self.backdrop.Parent()?.Children()?.InsertAbove(&v, &self.backdrop)?;
         self.frost.replace(Some(v));
         Ok(())
+    }
+    /// Utility: lay a colour over what is behind the glass, as strong as its alpha says; none at all is alpha 0. `own` is how
+    /// much of the glass's own tint stays above it.
+    pub fn wash(&self, colour: Color, own: f32, time: Duration) -> Result<()> {
+        let c = &self.gfx.compositor;
+        let mut washed = self.washed.borrow_mut();
+        if washed.is_none() {
+            if colour.a <= 0.0 && own >= 1.0 {
+                return Ok(());
+            }
+            let v = c.CreateSpriteVisual()?;
+            v.StartAnimation(h!("Offset"), &self.expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
+            v.StartAnimation(h!("Size"), &self.expr(h!("Vector2(g.w, g.h)"))?)?;
+            // It comes in its own colour, not out of black.
+            let brush = c.CreateColorBrushWithColor(ui_color(colour.alpha(0.0)))?;
+            v.SetBrush(&brush)?;
+            self.tint.Parent()?.Children()?.InsertBelow(&v, &self.tint)?;
+            *washed = Some(Wash { brush, now: (colour.alpha(0.0), 1.0) });
+        }
+        let Some(w) = washed.as_mut().filter(|w| w.now != (colour, own)) else { return Ok(()) };
+        // Leaving, it keeps its colour and only fades.
+        let to = if colour.a <= 0.0 { w.now.0.alpha(0.0) } else { colour };
+        w.now = (colour, own);
+        let a = c.CreateColorKeyFrameAnimation()?;
+        a.InsertKeyFrame(1.0, ui_color(to))?;
+        a.SetDuration(span(time.max(Duration::from_millis(1))))?;
+        w.brush.StartAnimation(h!("Color"), &a)?;
+        fade(&self.tint, None, own, time, Duration::ZERO)
     }
     /// A formula in which `g` is the shape.
     fn expr(&self, e: &HSTRING) -> Result<ExpressionAnimation> {
@@ -611,6 +646,11 @@ mod tests {
         let glass = Glass::new(&gfx, (800.0, 600.0)).unwrap();
         glass.show().unwrap();
         let time = Duration::from_millis(200);
+        // A colour comes, changes and goes.
+        for (hex, own) in [(0x204060u32, 0.2), (0x802010, 0.2)] {
+            glass.wash(smooth_shapes::color::rgb(hex).alpha(0.8), own, time).unwrap();
+        }
+        glass.wash(Color::BLACK.alpha(0.0), 1.0, Duration::ZERO).unwrap();
         let home = Home::new(rect(100.0, 50.0, 500.0, 300.0), rect(400.0, 560.0, 40.0, 40.0));
         glass.unfold(home, time).unwrap();
         assert!(glass.visible() && !glass.leaving());

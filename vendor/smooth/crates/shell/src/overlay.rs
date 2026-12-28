@@ -10,6 +10,7 @@ use smooth_compose::glass::{Glass, Home, Shape};
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
+use smooth_core::color::Color;
 use smooth_core::config::{Edge, Island, StartAt, NoteSpeed};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
@@ -167,6 +168,8 @@ pub struct Overlay {
     shelf: Option<Glass>,
     /// How much of it can be seen; 0 while it is away.
     shelf_on: f32,
+    /// Utility: the window beside the bar, its colour there, and when somebody looked last.
+    pub beside: Beside,
     touch: Touch,
     style: GlassStyle,
     wall: Option<Layer>,
@@ -210,6 +213,25 @@ pub struct Overlay {
 }
 
 /// Pixels for a unit of the interface.
+/// Utility: what is beside the bar of a screen, for a bar in the colour of the app.
+#[derive(Default, Clone, Copy)]
+pub struct Beside {
+    pub window: isize,
+    pub colour: Option<Color>,
+    pub looked: Option<Instant>,
+}
+/// Utility: the colour of the islands on a strip of that colour. Their text is made for the theme, so on a strip that is
+/// light in a dark theme, or the other way round, they stay as the theme has them.
+fn beside(strip: Color, pal: &smooth_core::color::Palette) -> Color {
+    // The glass has its own tint above it.
+    let seen = strip.mix(pal.tint.0.alpha(1.0), pal.tint.0.a);
+    if pal.text.contrast(seen) >= 5.0 {
+        strip
+    } else {
+        strip.mix(pal.solid, 0.82)
+    }
+}
+
 /// Utility: how many pixels are free to the left and to the right of an island, where that is less than `reach`.
 fn room(places: &[(Island, Rect)], i: Island, scale: f32, reach: f32) -> (Option<f32>, Option<f32>) {
     let Some((_, own)) = places.iter().find(|p| p.0 == i) else { return (None, None) };
@@ -252,6 +274,7 @@ impl Overlay {
             under,
             shelf: None,
             shelf_on: 0.0,
+            beside: Beside::default(),
             ctx: Ctx { apps: 0, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
             m: m.clone(),
             scale,
@@ -352,6 +375,32 @@ impl Overlay {
             self.shelf = Some(g);
         }
         self.shelf.as_ref().map_or(Ok(()), |g| g.dim(to, motion.popover()))
+    }
+    /// Utility: give the glass behind the bar its colour, and the islands on it one that goes with it.
+    pub fn colour_shelf(&self, st: &State, motion: Motion) -> Result<()> {
+        let bar = &st.cfg.bar;
+        let colour = match bar.shelf_colour.as_str() {
+            "" => None,
+            "app" => self.beside.colour,
+            own => Color::parse(own),
+        };
+        let (strip, islands) = match colour.filter(|_| self.shelf_on > 0.0) {
+            Some(c) => (Some(c), Some(beside(c, &st.pal))),
+            None => (None, None),
+        };
+        let none = (Color::BLACK.alpha(0.0), 1.0);
+        let time = if motion.reduced { Duration::ZERO } else { Duration::from_millis(380) };
+        if let Some(g) = &self.shelf {
+            // The more colour, the less of the glass's own tint: at the end it is exactly that colour.
+            let (c, own) = strip.map_or(none, |c| (c.alpha(bar.shelf_tint), 1.0 - bar.shelf_tint));
+            g.wash(c, own, time)?;
+        }
+        for (_, s) in &self.bar {
+            // A panel that has grown out of its island is not on the strip any more.
+            let (c, own) = islands.filter(|_| matches!(s.what, What::Island(_))).map_or(none, |c| (c.alpha(bar.shelf_tint.max(0.35)), 1.0));
+            s.glass.wash(c, own, time)?;
+        }
+        Ok(())
     }
 
     /// Keep maximised windows off the bar.
@@ -492,6 +541,7 @@ impl Overlay {
             let c = self.carriers.iter().position(|c| c.0 == i).map(|k| self.carriers.remove(k).1);
             self.leaving.push((s, c));
         }
+        self.colour_shelf(st, motion)?;
         // Utility: islands stand closer together than their shadows reach.
         let reach = self.style.shadow_reach;
         for (i, s) in &self.bar {
@@ -1188,5 +1238,21 @@ mod tests {
         assert_eq!(room(&p, Island::Pill, 1.5, 51.0), (None, Some(12.0)));
         assert_eq!(room(&p, Island::Status, 1.5, 51.0), (None, None));
         assert_eq!(room(&p, Island::Disk, 1.5, 51.0), (None, None));
+    }
+    #[test]
+    fn islands_stay_readable_on_a_strip_of_any_colour() {
+        use smooth_core::color::{rgb, Palette};
+        for dark in [true, false] {
+            for tint in [0.3, 0.62, 0.95] {
+                let pal = Palette::new(dark, rgb(0x7aa2f7), tint);
+                for strip in [0xffffff, 0xc8c8d8, 0x808080, 0x7a2030, 0x181818, 0x000000] {
+                    let c = beside(rgb(strip), &pal);
+                    let seen = c.mix(pal.tint.0.alpha(1.0), pal.tint.0.a);
+                    assert!(pal.text.contrast(seen) >= 4.5, "dark {dark} tint {tint} strip {strip:06x}: {}", pal.text.contrast(seen));
+                }
+            }
+        }
+        let pal = Palette::new(true, rgb(0x7aa2f7), 0.62);
+        assert_eq!(beside(rgb(0x181818), &pal), rgb(0x181818), "a dark app and a dark theme go together");
     }
 }

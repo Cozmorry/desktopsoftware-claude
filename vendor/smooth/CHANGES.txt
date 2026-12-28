@@ -100,6 +100,9 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
   Ottosson, public domain); that of Windows is the shade Windows shows. The blurred
   wallpaper keeps its colours and lies as Windows shows it (shapes/color.rs, util.rs,
   wallpaper.rs, image.rs, jobs.rs, state.rs, app.rs, views/settings.rs).
+- The glass behind the whole bar can have the colour of the window beside it, or one of
+  the user's own, and the islands on it go with that (glass.rs, glassed.rs, overlay.rs,
+  app.rs, jobs.rs, config.rs, views/settings.rs, lang).
 - A notification in the home panel has a right-click menu, with muting its program
   (state.rs, views/home.rs, views/menu.rs).
 - The task manager names the guard as a helper (views/taskman.rs, lang).

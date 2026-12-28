@@ -97,7 +97,7 @@ function Desktop({ rendering, options, panels }: { rendering: Rendering; options
       >
         {options.barGlass === 'always' && (
           <RealGlass rendering={rendering} options={{ ...options, shadow: false }} radius={0} style={{ position: 'absolute', inset: 0, opacity: options.barGlassStrength, borderWidth: top ? '0 0 1px' : '1px 0 0' }}>
-            {null}
+            {options.barColour.startsWith('#') ? <span className="absolute inset-0" style={{ background: options.barColour, opacity: options.barColourStrength }} aria-hidden /> : null}
           </RealGlass>
         )}
         <Islands options={options} order={order} rendering={rendering} />

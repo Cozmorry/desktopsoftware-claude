@@ -6,6 +6,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Colour of the bar**: behind a maximised app the whole bar takes the colour the app
+  has right beside it, so both look like one. Or keep the wallpaper, or pick your own
+  colour, and choose how much colour there is. Under Widgets > Bar.
+
 ## [1.5.5] - 2026-12-28
 
 ### Added

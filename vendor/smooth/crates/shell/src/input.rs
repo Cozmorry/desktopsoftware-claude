@@ -579,6 +579,7 @@ impl App {
             }
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
             Slide::Shadow => self.set(|c| c.look.shadow_strength = 1.5 * v),
+            Slide::ShelfTint => self.set(|c| c.bar.shelf_tint = v),
             Slide::Shelf => self.set(|c| c.bar.shelf_strength = 0.15 + 0.85 * v),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }

@@ -256,6 +256,10 @@ pub struct Bar {
     pub shelf: Shelf,
     /// Utility: how much of that glass can be seen, 0.15 – 1.
     pub shelf_strength: f32,
+    /// Utility: its colour: empty for that of the wallpaper, `app` for that of the window above it, or `#rrggbb`.
+    pub shelf_colour: String,
+    /// Utility: how much of that colour there is, 0 (clear glass) – 1 (nothing shines through).
+    pub shelf_tint: f32,
     pub hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
@@ -527,6 +531,8 @@ impl Default for Bar {
             shrink: false,
             shelf: Shelf::Maximised,
             shelf_strength: 1.0,
+            shelf_colour: "app".into(),
+            shelf_tint: 0.85,
             hide: Hide::Never,
             reserve_space: true,
             icon_size: 26.0,
@@ -643,6 +649,10 @@ impl Config {
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
+        if !matches!(self.bar.shelf_colour.as_str(), "" | "app") && Color::parse(&self.bar.shelf_colour).is_none() {
+            self.bar.shelf_colour.clear();
+        }
+        self.bar.shelf_tint = if self.bar.shelf_tint.is_finite() { self.bar.shelf_tint.clamp(0.0, 1.0) } else { 0.85 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }

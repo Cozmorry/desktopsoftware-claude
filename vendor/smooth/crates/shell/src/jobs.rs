@@ -72,6 +72,8 @@ pub enum Msg {
     Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
+    /// Utility: what the window beside the bar of a screen looks like there.
+    Edge(isize, Option<Color>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
@@ -564,6 +566,14 @@ fn codex(root: PathBuf, since: Option<i64>) -> Option<Plan> {
 }
 
 /// `screens`: the ones that need a blurred picture, as id, x, y, width, height.
+/// Utility: the colour of a window along the line `x, y, w`, right beside the bar of that screen.
+pub fn edge_colour(link: &Link, monitor: isize, window: isize, line: (i32, i32, i32)) {
+    let link = link.clone();
+    thread("edge", move || {
+        let colour = os::glassed::colour_along(window, line);
+        link.send(Msg::Edge(monitor, colour.map(|[r, g, b]| smooth_core::color::rgb((r as u32) << 16 | (g as u32) << 8 | b as u32))));
+    });
+}
 pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>) {
     let link = link.clone();
     thread("wallpaper", move || {

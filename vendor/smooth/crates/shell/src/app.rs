@@ -1265,6 +1265,16 @@ impl App {
                     self.dirty |= topic::POWER;
                 }
             }
+            Msg::Edge(id, colour) => {
+                if let (Some(s), Some(c)) = (self.screens.iter_mut().find(|s| s.m.id == id), colour) {
+                    let near = |a: f32, b: f32| (a - b).abs() < 0.03;
+                    let same = s.beside.colour.is_some_and(|o| near(o.r, c.r) && near(o.g, c.g) && near(o.b, c.b));
+                    if !same && s.beside.window != 0 {
+                        s.beside.colour = Some(c);
+                        let _ = s.colour_shelf(&self.st, self.motion);
+                    }
+                }
+            }
             Msg::Wallpapers(v) => {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
@@ -1714,7 +1724,41 @@ impl App {
             let s = &mut self.screens[n];
             let on = wanted && !full && s.side == Side::Here;
             let _ = s.lay_shelf(&self.st, self.motion, on);
+            self.look_beside(n, on);
+            let _ = self.screens[n].colour_shelf(&self.st, self.motion);
         }
+    }
+    /// Utility: have a look at the colour of the window beside the bar: soon after it is another one, and every now and
+    /// then, because pages scroll. Not while something of ours is open over it.
+    fn look_beside(&mut self, n: usize, on: bool) {
+        const AGAIN: Duration = Duration::from_millis(1900);
+        let (id, m) = (self.screens[n].m.id, self.screens[n].m.clone());
+        if !on || self.st.cfg.bar.shelf_colour != "app" || self.run.hands_off {
+            self.screens[n].beside = Default::default();
+            return;
+        }
+        let (_, top, _, bottom) = self.screens[n].area(&self.st);
+        let line = if self.st.cfg.bar.edge == Edge::Bottom { top.min(m.y + m.h) - 6 } else { bottom + 4 };
+        let window = self.st.wins.iter().find(|w| w.monitor == id && !w.minimized && wins::reaches(w.hwnd, id, (m.x, line, m.x + m.w, line + 2))).map_or(0, |w| w.hwnd);
+        let b = &mut self.screens[n].beside;
+        if window == 0 {
+            *b = Default::default();
+            return;
+        }
+        let other = std::mem::replace(&mut b.window, window) != window;
+        if other {
+            // Windows still moves it into place.
+            b.looked = Some(Instant::now());
+            self.after(Tick::Look, 320);
+            self.after(Tick::Look, 900);
+            return;
+        }
+        let early = b.looked.is_some_and(|t| t.elapsed() < if b.colour.is_some() { AGAIN } else { Duration::from_millis(280) });
+        if early || self.shown.panel.as_ref().is_some_and(|p| p.monitor == id) || self.shown.menu.is_some() {
+            return;
+        }
+        self.screens[n].beside.looked = Some(Instant::now());
+        jobs::edge_colour(&self.link, id, window, (m.x, line, m.w));
     }
     /// Has the pill something to say that is worth coming out for? Over a video only the volume is.
     fn news(&self, full: bool) -> bool {
@@ -2366,6 +2410,9 @@ impl App {
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
+        }
+        if (&was.bar.shelf_colour, was.bar.shelf_tint, was.bar.shelf_strength) != (&now.bar.shelf_colour, now.bar.shelf_tint, now.bar.shelf_strength) {
+            self.aside();
         }
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();

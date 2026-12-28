@@ -146,10 +146,47 @@ pub fn is_dark(h: isize) -> Option<bool> {
         if w < N || t < N || ![(1, 1), (3, 1), (2, 2), (1, 3), (3, 3)].into_iter().all(|(a, b)| mine(a, b)) {
             return None;
         }
+    }
+    shot((x, y, w, t), (N, N)).map(|s| dark_on_the_whole(&s))
+}
+/// By most of its area, so that a bright picture on a dark page does not count for more than it is. Pixels are BGRA.
+fn dark_on_the_whole(pixels: &[[u8; 4]]) -> bool {
+    let mut light: Vec<u32> = pixels.iter().map(|p| (p[0] as u32 * 11 + p[1] as u32 * 59 + p[2] as u32 * 30) / 100).collect();
+    light.sort_unstable();
+    light.get(light.len() / 2).is_some_and(|l| *l < 118)
+}
+
+/// The colour along a line of the screen, such as the lower edge of a window. `None` if the line belongs to another window
+/// than `h`. Takes a moment, so not for the thread of the interface.
+pub fn colour_along(h: isize, (x, y, w): (i32, i32, i32)) -> Option<[u8; 3]> {
+    const N: i32 = 48;
+    if w < N * 4 {
+        return None;
+    }
+    unsafe {
+        let mine = |n: i32| id(GetAncestor(WindowFromPoint(POINT { x: x + w * n / 8, y }), GA_ROOT)) == h;
+        // Something small may lie over it.
+        if (1..8).filter(|n| mine(*n)).count() < 5 {
+            return None;
+        }
+    }
+    shot((x, y, w, 2), (N, 1)).map(|s| most_common(&s))
+}
+/// The colour most of the pixels have, and not a mean of all, which none of them may have. Pixels are BGRA.
+fn most_common(pixels: &[[u8; 4]]) -> [u8; 3] {
+    let near = |a: &[u8; 4], b: &[u8; 4]| (0..3).all(|i| a[i].abs_diff(b[i]) < 14);
+    let Some(p) = pixels.iter().max_by_key(|p| pixels.iter().filter(|q| near(p, q)).count()) else { return [0; 3] };
+    let like: Vec<_> = pixels.iter().filter(|q| near(p, q)).collect();
+    let mean = |i: usize| (like.iter().map(|q| q[i] as usize).sum::<usize>() / like.len().max(1)) as u8;
+    [mean(2), mean(1), mean(0)]
+}
+/// A part of the screen, `x, y, w, h`, made `to` pixels large, in BGRA.
+fn shot((x, y, w, h): (i32, i32, i32, i32), to: (i32, i32)) -> Option<Vec<[u8; 4]>> {
+    unsafe {
         let screen = GetDC(None);
         let dc = CreateCompatibleDC(Some(screen));
         let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: N, biHeight: -N, biPlanes: 1, biBitCount: 32, ..Default::default() },
+            bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: to.0, biHeight: -to.1, biPlanes: 1, biBitCount: 32, ..Default::default() },
             ..Default::default()
         };
         let mut bits = std::ptr::null_mut();
@@ -158,23 +195,17 @@ pub fn is_dark(h: isize) -> Option<bool> {
         if let Ok(b) = &picture {
             let old = SelectObject(dc, (*b).into());
             SetStretchBltMode(dc, HALFTONE);
-            if StretchBlt(dc, 0, 0, N, N, Some(screen), x, y, w, t, SRCCOPY).as_bool() {
+            if StretchBlt(dc, 0, 0, to.0, to.1, Some(screen), x, y, w, h, SRCCOPY).as_bool() {
                 let _ = GdiFlush();
-                seen = Some(std::slice::from_raw_parts(bits as *const [u8; 4], (N * N) as usize).to_vec());
+                seen = Some(std::slice::from_raw_parts(bits as *const [u8; 4], (to.0 * to.1) as usize).to_vec());
             }
             SelectObject(dc, old);
             let _ = DeleteObject((*b).into());
         }
         let _ = DeleteDC(dc);
         ReleaseDC(None, screen);
-        seen.map(|s| dark_on_the_whole(&s))
+        seen
     }
-}
-/// By most of its area, so that a bright picture on a dark page does not count for more than it is. Pixels are BGRA.
-fn dark_on_the_whole(pixels: &[[u8; 4]]) -> bool {
-    let mut light: Vec<u32> = pixels.iter().map(|p| (p[0] as u32 * 11 + p[1] as u32 * 59 + p[2] as u32 * 30) / 100).collect();
-    light.sort_unstable();
-    light.get(light.len() / 2).is_some_and(|l| *l < 118)
 }
 
 pub fn is_menu(h: isize) -> bool {
@@ -705,5 +736,24 @@ mod tests {
             assert!(!marked(h));
             let _ = DestroyWindow(h);
         }
+    }
+    #[test]
+    #[ignore = "looks at the window in front on the real screen"]
+    fn how_long_a_look_takes() {
+        let h = crate::wins::foreground();
+        let p = place(h).unwrap();
+        let since = std::time::Instant::now();
+        let seen: Vec<_> = (0..20).map(|_| colour_along(h, (p.x, p.y + p.h - 12, p.w))).collect();
+        println!("{:?} each, {:?} at {} {} {} {}", since.elapsed() / 20, seen[0], p.x, p.y, p.w, p.h);
+    }
+    #[test]
+    fn the_colour_of_a_line_is_one_that_is_there() {
+        let dark = [24, 20, 18, 255];
+        let mut line = vec![dark; 30];
+        line.extend([[250, 250, 250, 255]; 18]);
+        assert_eq!(most_common(&line), [18, 20, 24], "not a grey between the two");
+        // Nearly the same counts as the same.
+        assert_eq!(most_common(&[[10, 10, 10, 255], [14, 12, 10, 255], [200, 0, 0, 255]]), [10, 11, 12]);
+        assert_eq!(most_common(&[]), [0; 3]);
     }
 }

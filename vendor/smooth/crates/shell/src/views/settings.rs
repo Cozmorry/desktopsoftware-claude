@@ -368,6 +368,17 @@ fn rows(l: &mut List, p: Page) {
                     let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                     l.ui.slider(r, (cfg.bar.shelf_strength - 0.15) / 0.85, None, tr("Strength of that glass"), Slide::Shelf);
                 }
+                l.pick(
+                    tr("Colour of that glass"),
+                    tr("Like the app: the colour the window has right beside the bar"),
+                    picks!(cfg.bar.shelf_colour, bar.shelf_colour; tr("Wallpaper") => String::new(), tr("Like the app") => "app".to_string()),
+                );
+                if !cfg.bar.shelf_colour.is_empty() {
+                    if let Some(q) = l.row(tr("How much colour"), tr("Less lets more of the wallpaper through"), 230.0) {
+                        let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
+                        l.ui.slider(r, cfg.bar.shelf_tint, None, tr("How much colour"), Slide::ShelfTint);
+                    }
+                }
             }
             l.pick(
                 tr("Start opens"),
