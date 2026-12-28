@@ -22,7 +22,7 @@ export type OwnControl =
 export type Control =
   | { kind: 'toggle'; key: KeysOf<boolean> }
   | { kind: 'choice'; key: KeysOf<string | number>; choices: [value: string | number, label: string][] }
-  | { kind: 'slider'; key: KeysOf<number>; min: number; max: number; step: number; unit: 'percent' | 'pixels' | 'share' }
+  | { kind: 'slider'; key: KeysOf<number>; min: number; max: number; step: number; unit: 'percent' | 'pixels' | 'share' | 'seconds' }
   | { kind: 'own'; id: OwnControl };
 
 /** What an option depends on. Without it the control is shown, but can't be used. */
@@ -67,7 +67,7 @@ const toggle = (key: KeysOf<boolean>, title: string, more: More = {}): Setting =
 const choose = <K extends KeysOf<string | number>>(key: K, title: string, choices: [WidgetOptions[K] & (string | number), string][], more: More = {}): Setting => ({
   title, keys: [key], control: { kind: 'choice', key, choices }, ...more,
 });
-const slide = (key: KeysOf<number>, title: string, [min, max, step]: [number, number, number], unit: 'percent' | 'pixels' | 'share', more: More = {}): Setting => ({
+const slide = (key: KeysOf<number>, title: string, [min, max, step]: [number, number, number], unit: 'percent' | 'pixels' | 'share' | 'seconds', more: More = {}): Setting => ({
   title, keys: [key], control: { kind: 'slider', key, min, max, step, unit }, ...more,
 });
 const own = (id: OwnControl, keys: OptionKey[], title: string, more: Omit<Setting, 'title' | 'keys' | 'control'> = {}): Setting => ({ title, keys, control: { kind: 'own', id }, ...more });
@@ -270,11 +270,19 @@ export const SETTING_PAGES: SettingPage[] = [
         ],
       },
       {
-        title: 'Where and when',
+        title: 'When and where',
         settings: [
+          choose('notchWhen', 'When it is there', [['running', 'While something runs'], ['always', 'Always'], ['news', 'Only for news']], {
+            hints: {
+              running: 'It is there as long as something goes on, and gone when there is nothing.',
+              always: 'It never leaves. With nothing going on it is a small pill with the time.',
+              news: 'It comes when something begins or changes, such as a new song, a download, a message or headphones, then slides up behind the edge. Rest the pointer at the middle of the upper edge to see what still goes on.',
+            },
+            words: 'dynamic island hide auto stay permanent clock time notification', needs: NOTCH,
+          }),
+          slide('notchSeconds', 'How long it stays', [3, 60, 1], 'seconds', { hint: 'For news, and when it says something, such as a message.', words: 'dynamic island seconds duration timeout hide after', needs: NOTCH }),
           choose('notchScreens', 'Screens with the island', [['main', 'Main screen'], ['active', 'Screen in use'], ['every', 'Every screen']], { words: 'dynamic island monitor display', needs: NOTCH }),
-          toggle('notchHover', 'Come down for the pointer', { hint: 'Rest the pointer at the middle of the upper edge for a moment. It shows your music, or the day.', words: 'dynamic island hover mouse edge', needs: NOTCH }),
-          toggle('notchAlways', 'Always there', { hint: 'With nothing to show it is a small pill with the time. It makes room for windows at the upper edge.', words: 'dynamic island clock permanent', needs: NOTCH }),
+          toggle('notchHover', 'Come down for the pointer', { hint: 'Rest the pointer at the middle of the upper edge for a moment. It shows what goes on, your music, or the day.', words: 'dynamic island hover mouse edge', needs: NOTCH }),
           toggle('notchGames', 'Calls over full screen', { hint: 'Games and videos have the screen to themselves. With this on, incoming calls still show.', words: 'dynamic island fullscreen game video', needs: NOTCH }),
         ],
       },
@@ -432,6 +440,7 @@ export function toDefaults(options: WidgetOptions, defaults: WidgetOptions, keys
 /** "62 %", "26 px"; `share` counts from the least to the most. */
 export function shownValue(value: number, { unit, min, max }: Pick<Extract<Control, { kind: 'slider' }>, 'unit' | 'min' | 'max'>): string {
   if (unit === 'pixels') return `${Math.round(value)} px`;
+  if (unit === 'seconds') return `${Math.round(value)} s`;
   return `${Math.round((unit === 'share' ? (value - min) / (max - min) : value) * 100)} %`;
 }
 

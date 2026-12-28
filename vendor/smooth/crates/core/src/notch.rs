@@ -63,6 +63,18 @@ pub enum Screens {
     Active,
     Every,
 }
+/// When it is there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum When {
+    /// While something goes on.
+    #[default]
+    Running,
+    /// Also without anything: then it shows the time.
+    Always,
+    /// For `seconds` after something has begun or changed.
+    News,
+}
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Look {
@@ -79,8 +91,9 @@ pub struct Notch {
     #[serde(deserialize_with = "known")]
     pub show: Vec<Activity>,
     pub screens: Screens,
-    /// The time, while nothing goes on.
-    pub always: bool,
+    pub when: When,
+    /// How long it stays for news, and how long it says something.
+    pub seconds: u32,
     /// Resting at the middle of the upper edge brings it down.
     pub hover: bool,
     /// What is shown in it stays on the bar as well.
@@ -92,7 +105,7 @@ pub struct Notch {
 }
 impl Default for Notch {
     fn default() -> Self {
-        Self { on: false, show: Activity::ALL.to_vec(), screens: Screens::Main, always: false, hover: true, bar_too: false, games: false, look: Look::Black, size: 1.0 }
+        Self { on: false, show: Activity::ALL.to_vec(), screens: Screens::Main, when: When::Running, seconds: 10, hover: true, bar_too: false, games: false, look: Look::Black, size: 1.0 }
     }
 }
 /// A newer version may know more of them. What this one does not know is left out, and the rest stays.
@@ -112,7 +125,9 @@ fn known<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Activity>, D::Error> {
 }
 impl Notch {
     pub const SIZE: (f32, f32) = (0.8, 1.4);
+    pub const SECONDS: (u32, u32) = (3, 60);
     pub fn repair(&mut self) {
+        self.seconds = self.seconds.clamp(Self::SECONDS.0, Self::SECONDS.1);
         let mut seen = std::collections::HashSet::new();
         self.show.retain(|a| seen.insert(*a));
         self.show.sort();
@@ -212,14 +227,14 @@ pub struct Scene {
     pub open: bool,
     pub moment: Option<Activity>,
     pub running: bool,
+    /// Something of that is new, or the pointer is on it.
+    pub news: bool,
     /// The options.
-    pub always: bool,
+    pub when: When,
     pub games: bool,
     /// Something is full screen there, and whether that is a game.
     pub full: bool,
     pub game: bool,
-    /// A window reaches the upper edge.
-    pub reached: bool,
     /// Something of ours is open in the same place.
     pub taken: bool,
 }
@@ -238,8 +253,8 @@ impl View {
             _ if s.taken => View::Away,
             _ if s.open => View::Open,
             _ if s.moment.is_some() => View::Moment,
-            _ if s.running => View::Pill,
-            _ if s.always && !s.reached => View::Rest,
+            _ if s.running && (s.when != When::News || s.news) => View::Pill,
+            _ if s.when == When::Always => View::Rest,
             _ => View::Away,
         }
     }
@@ -285,18 +300,14 @@ pub fn doorstep(w: i32, scale: f32) -> (i32, i32) {
     (w / 2 - half, w / 2 + half)
 }
 
-/// How long it says something, in seconds.
-pub fn says_for(a: Activity) -> u64 {
-    match a {
-        Activity::Devices => 5,
-        Activity::Charging => 4,
-        _ => 6,
-    }
+/// What goes on, each by a name of its own, now and the last time. Is there anything that was not there? Something that is
+/// over is no news.
+pub fn news(was: &[String], is: &[String]) -> bool {
+    is.iter().any(|i| !was.contains(i))
 }
-/// How long something stays in the pill that is over, but that nobody may have seen yet.
+/// How long something stays in the pill that is over, but that nobody may have seen yet, in seconds.
 pub fn stays_for(a: Activity) -> u64 {
     match a {
-        Activity::Messages => 120,
         Activity::Music => 30,
         Activity::Devices | Activity::Charging => 600,
         _ => 0,
@@ -368,9 +379,15 @@ mod tests {
     fn what_is_seen_on_a_screen() {
         let quiet = Scene::default();
         assert_eq!(View::of(quiet), View::Away);
-        assert_eq!(View::of(Scene { always: true, ..quiet }), View::Rest);
-        assert_eq!(View::of(Scene { always: true, reached: true, ..quiet }), View::Away, "the time is not worth the place over a window");
-        assert_eq!(View::of(Scene { running: true, reached: true, ..quiet }), View::Pill, "but what goes on is");
+        assert_eq!(View::of(Scene { running: true, ..quiet }), View::Pill);
+        let always = Scene { when: When::Always, ..quiet };
+        assert_eq!((View::of(always), View::of(Scene { running: true, ..always })), (View::Rest, View::Pill), "never without anything");
+        let news = Scene { when: When::News, ..quiet };
+        assert_eq!((View::of(news), View::of(Scene { running: true, ..news })), (View::Away, View::Away), "seen already");
+        assert_eq!(View::of(Scene { running: true, news: true, ..news }), View::Pill);
+        assert_eq!(View::of(Scene { news: true, ..news }), View::Away, "there is nothing any more");
+        assert_eq!(View::of(Scene { moment: Some(Messages), ..news }), View::Moment);
+        assert_eq!(View::of(Scene { open: true, ..news }), View::Open);
         assert_eq!(View::of(Scene { running: true, moment: Some(Messages), ..quiet }), View::Moment);
         assert_eq!(View::of(Scene { running: true, moment: Some(Messages), open: true, ..quiet }), View::Open, "nobody takes away what is being used");
         assert_eq!(View::of(Scene { running: true, open: true, ringing: true, ..quiet }), View::Ringing);
@@ -379,7 +396,7 @@ mod tests {
     }
     #[test]
     fn nothing_lies_over_a_game() {
-        let busy = Scene { running: true, open: true, moment: Some(Messages), ringing: true, always: true, full: true, ..Default::default() };
+        let busy = Scene { running: true, open: true, moment: Some(Messages), ringing: true, when: When::Always, news: true, full: true, ..Default::default() };
         for game in [true, false] {
             assert_eq!(View::of(Scene { game, ..busy }), View::Away);
             assert_eq!(View::of(Scene { game, games: true, ..busy }), View::Ringing);
@@ -443,6 +460,15 @@ mod tests {
         assert!(!n.shows(Music));
     }
     #[test]
+    fn only_what_begins_or_changes_is_news() {
+        let v = |all: &[&str]| all.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(news(&v(&[]), &v(&["song a"])));
+        assert!(!news(&v(&["song a"]), &v(&["song a"])), "it only goes on");
+        assert!(news(&v(&["song a"]), &v(&["song b"])) && news(&v(&["song a"]), &v(&["load 1", "song a"])));
+        assert!(!news(&v(&["load 1", "song a"]), &v(&["song a"])), "one is over");
+        assert!(!news(&v(&["load 1", "song a"]), &v(&["song a", "load 1"])), "in another order");
+    }
+    #[test]
     fn a_strange_file_does_no_harm() {
         let read = |t: &str| {
             let mut n: Notch = toml::from_str(t).unwrap();
@@ -453,6 +479,8 @@ mod tests {
         assert_eq!(read("show = [\"music\", \"holograms\", \"calls\", \"music\", 7]").show, [Calls, Music]);
         assert_eq!(read("show = []").show, []);
         assert_eq!((read("size = 9.0").size, read("size = 0.1").size, read("size = nan").size), (1.4, 0.8, 1.0));
+        assert_eq!((read("seconds = 0").seconds, read("seconds = 900").seconds, read("").seconds), (3, 60, 10));
+        assert_eq!((read("when = \"news\"").when, read("when = \"always\"").when, read("").when), (When::News, When::Always, When::Running));
         let n = read("on = true\nscreens = \"every\"\nlook = \"glass\"");
         assert_eq!((n.on, n.screens, n.look, n.hover), (true, Screens::Every, Look::Glass, true));
         assert_eq!(read(&toml::to_string(&n).unwrap()), n);

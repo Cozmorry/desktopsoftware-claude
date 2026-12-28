@@ -2284,7 +2284,9 @@ impl App {
     fn place_note(&mut self) {
         let a = &self.st.cfg.alerts;
         if self.st.toast.as_ref().is_some_and(|t| self.st.cfg.notch.shows(crate::views::notch::kind_of(t))) {
-            // The island at the top says it.
+            // The island at the top says it, for as long as is set there.
+            let until = Instant::now() + Duration::from_secs(self.st.cfg.notch.seconds as u64);
+            self.st.toast.iter_mut().for_each(|t| t.until = until);
             self.shown.notes.clear();
             return;
         }

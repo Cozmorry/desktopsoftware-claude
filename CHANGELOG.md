@@ -14,7 +14,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
   Two of them share the pill, two more hang beside it, and with nothing to show it is
   gone. Click it or rest the pointer on it and it opens: the cover and the buttons of
   your player next to the week and the next appointment, or a card for the call, the
-  download or the message. What it shows moves up from the bar and comes back when you
+  download or the message. You choose whether it is there while something runs, always, or
+  only for some seconds when something is new, and then slides up behind the edge. What it shows moves up from the bar and comes back when you
   switch the island off. It is off until you switch it on, in Minimal control or under
   Widgets > Dynamic island, where each kind of news has its own switch and samples show
   you what it looks like. Games and videos in full screen are left alone.

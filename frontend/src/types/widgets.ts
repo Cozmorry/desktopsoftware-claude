@@ -27,8 +27,10 @@ export interface WidgetOptions {
   notchOn: boolean;
   notchShow: string[];
   notchScreens: 'main' | 'active' | 'every';
-  /** A small pill with the time while there is nothing to show. */
-  notchAlways: boolean;
+  /** `running`: while something goes on. `always`: also without anything, with the time. `news`: for a while after something has begun or changed. */
+  notchWhen: 'running' | 'always' | 'news';
+  /** How long it stays for news, and how long it says something: 3 to 60. */
+  notchSeconds: number;
   /** It comes when the pointer rests at the middle of the upper edge. */
   notchHover: boolean;
   /** What it shows stays on the bar and in the pill as well. */

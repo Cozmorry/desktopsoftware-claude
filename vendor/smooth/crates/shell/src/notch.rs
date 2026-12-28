@@ -145,6 +145,9 @@ pub struct NotchState {
     call: Option<Call>,
     /// Messages nobody has looked at, by their numbers, and when they came.
     pub fresh: Vec<(u32, Instant)>,
+    /// What went on the last time, and until when something of it is new.
+    known: Vec<String>,
+    news: Option<Instant>,
     /// When the music stopped.
     pub paused: Option<Instant>,
     /// When the battery of a device, or that of this computer, became low.
@@ -230,7 +233,6 @@ struct Pane {
     /// Listening for the pointer at the edge.
     listens: bool,
     full: bool,
-    reached: bool,
 }
 
 /// Of the glass, for one screen. `wall`: the blurred wallpaper of that screen, if the glass is made of it.
@@ -291,7 +293,6 @@ impl Pane {
                 bounds: (0, 0, 1, 1),
                 listens: false,
                 full: false,
-                reached: false,
             })
         };
         made().inspect_err(|_| {
@@ -728,12 +729,7 @@ impl App {
             let there = || self.st.wins.iter().filter(|w| w.monitor == p.m.id && !w.minimized).map(|w| w.hwnd);
             // What is in front there decides, not only what has the keyboard.
             let full = [Some(front), there().next()].into_iter().flatten().any(|h| wins::fullscreen(h) == Some(p.m.id));
-            let (x, y, w, _) = p.at;
-            let half = (90.0 * p.k) as i32;
-            let place = (x + w / 2 - half, y, x + w / 2 + half, y + (26.0 * p.k) as i32);
-            let reached = self.st.cfg.notch.always && there().any(|h| wins::reaches(h, p.m.id, place));
-            changed |= (p.full, p.reached) != (full, reached);
-            (p.full, p.reached) = (full, reached);
+            changed |= std::mem::replace(&mut p.full, full) != full;
         }
         if changed {
             self.dirty |= topic::VIEW;
@@ -758,7 +754,17 @@ impl App {
         let now = Instant::now();
         self.notch_news(now);
         self.st.notch.places = Places::of(&view::running(&self.st, now));
+        // New things, and those somebody points at, are there for a while.
+        let known = view::known(&self.st, now);
+        let stays = Duration::from_secs(self.st.cfg.notch.seconds as u64);
         let n = &mut self.st.notch;
+        if core::news(&n.known, &known) {
+            n.news = Some(now + stays);
+        }
+        n.known = known;
+        if self.notch.hover.is_some() || n.open.is_some() {
+            n.news = n.news.max(Some(now + CHECK * 2));
+        }
         if n.open.and_then(Tab::activity).is_some_and(|a| !view::has(&self.st, a)) {
             self.st.notch.open = None;
         }
@@ -774,17 +780,17 @@ impl App {
             for i in 0..a.notch.panes.len() {
                 let id = a.notch.panes[i].m.id;
                 let panel = a.shown.panel.as_ref().filter(|p| p.monitor == id);
-                let (full, reached, floats) = (a.notch.panes[i].full, a.notch.panes[i].reached, a.notch.panes[i].floats);
+                let (full, floats) = (a.notch.panes[i].full, a.notch.panes[i].floats);
                 let mut scene = Scene {
                     ringing: a.st.notch.ringing().is_some(),
                     open: a.st.notch.open.is_some() && a.st.notch.on == id,
                     moment,
                     running: !a.st.notch.places.is_empty(),
-                    always: cfg.always,
+                    news: a.st.notch.sample.is_some() || a.st.notch.news.is_some_and(|t| t > now),
+                    when: cfg.when,
                     games: cfg.games,
                     full,
                     game: game && full,
-                    reached,
                     // The panels of a bar at the top grow down from there.
                     taken: panel.is_some_and(|p| top || p.what == What::Switcher) || a.screen(id).is_some_and(|s| s.staged()),
                 };
@@ -827,7 +833,7 @@ impl App {
                 self.notch_say(Say::Battery, now);
             }
         }
-        let kept = Duration::from_secs(core::stays_for(Activity::Messages));
+        let kept = Duration::from_secs(self.st.cfg.notch.seconds as u64);
         self.st.notch.fresh.retain(|f| now < f.1 + kept);
         if self.st.notch.sample.as_ref().is_some_and(|s| s.until.is_some_and(|t| t <= now)) {
             self.st.notch.sample = None;
@@ -836,8 +842,7 @@ impl App {
     }
     fn notch_say(&mut self, s: Say, now: Instant) {
         if self.st.cfg.notch.shows(s.activity()) {
-            let time = core::says_for(s.activity());
-            self.st.notch.says = Some((s, now + Duration::from_secs(time)));
+            self.st.notch.says = Some((s, now + Duration::from_secs(self.st.cfg.notch.seconds as u64)));
             self.dirty |= topic::VIEW;
         }
     }
@@ -1033,7 +1038,8 @@ impl App {
             after(n.paused, Activity::Music),
             after(n.low, Activity::Devices),
             after(n.empty, Activity::Charging),
-            after(n.fresh.first().map(|f| f.1), Activity::Messages),
+            n.fresh.first().map(|f| f.1 + Duration::from_secs(self.st.cfg.notch.seconds as u64)),
+            n.news,
             self.notch.from,
         ];
         let soon = all.into_iter().flatten().filter(|t| *t > now);
@@ -1060,9 +1066,14 @@ impl App {
                 self.notch.peeks = Some((now + AGAIN, id));
             } else {
                 self.notch.peeks = None;
-                self.notch_open(self.notch_first(), id);
-                // It leaves again unless the pointer comes to it.
-                self.notch.closes = Some(now + LEAVE * 3);
+                if self.st.cfg.notch.when == core::When::News && !self.st.notch.places.is_empty() {
+                    // What still goes on comes back.
+                    self.st.notch.news = Some(now + CHECK * 2);
+                } else {
+                    self.notch_open(self.notch_first(), id);
+                    // It leaves again unless the pointer comes to it.
+                    self.notch.closes = Some(now + LEAVE * 3);
+                }
             }
         }
         if let Some((_, id, wish)) = self.notch.opens.filter(|o| o.0 <= now) {

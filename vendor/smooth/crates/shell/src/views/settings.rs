@@ -467,7 +467,7 @@ fn rows(l: &mut List, p: Page) {
         }
         // Utility: the island at the top of the screen.
         Page::Notch => {
-            use smooth_core::notch::{Activity, Look as Kind, Notch, Screens};
+            use smooth_core::notch::{Activity, Look as Kind, Notch, Screens, When};
             l.toggle(tr("Dynamic island"), tr("At the top of the screen, for what goes on right now"), cfg.notch.on, |c| c.notch.on ^= true);
             if cfg.notch.on || l.find.is_some() {
                 l.section(tr("What it shows"));
@@ -478,7 +478,13 @@ fn rows(l: &mut List, p: Page) {
                 l.section(tr("Where and when"));
                 l.pick(tr("Show it on"), "", picks!(cfg.notch.screens, notch.screens; tr("Main screen") => Screens::Main, tr("Screen in use") => Screens::Active, tr("Every screen") => Screens::Every));
                 l.toggle(tr("Come down for the pointer"), tr("Rest it at the middle of the upper edge"), cfg.notch.hover, |c| c.notch.hover ^= true);
-                l.toggle(tr("Always there"), tr("Shows the time while nothing goes on"), cfg.notch.always, |c| c.notch.always ^= true);
+                let hint = match cfg.notch.when {
+                    When::Running => tr("While something runs, else nothing"),
+                    When::Always => tr("With nothing running it shows the time"),
+                    When::News => tr("It comes when something begins or changes, then hides behind the edge"),
+                };
+                l.pick(tr("When it is there"), hint, picks!(cfg.notch.when, notch.when; tr("While something runs") => When::Running, tr("Always") => When::Always, tr("Only for news") => When::News));
+                l.pick(tr("How long it stays"), tr("For news, and when it says something"), picks!(cfg.notch.seconds, notch.seconds; tr("5 s") => 5, tr("10 s") => 10, tr("20 s") => 20, tr("30 s") => 30));
                 l.toggle(tr("Calls over full screen"), tr("Everything else waits until a game or a video is over"), cfg.notch.games, |c| c.notch.games ^= true);
                 l.section(tr("Appearance"));
                 l.pick(tr("Background"), "", picks!(cfg.notch.look, notch.look; tr("Black") => Kind::Black, tr("Glass") => Kind::Glass));

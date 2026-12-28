@@ -143,6 +143,28 @@ pub fn running(st: &State, now: Instant) -> Vec<Now> {
     put(Activity::Charging, st.battery.is_some_and(|b| !b.plugged && b.percent <= core::LOW) && within(st.notch.empty, Activity::Charging), false);
     v
 }
+/// The same, each by a name that changes when it is news: another song, another download.
+pub fn known(st: &State, now: Instant) -> Vec<String> {
+    let mut out = vec![];
+    for n in running(st, now) {
+        let mut put = |what: String| out.push(format!("{:?} {what}", n.what));
+        match n.what {
+            Activity::Calls | Activity::Volume => {}
+            Activity::Voice => put(st.voice.as_ref().map_or(String::new(), |v| v.name.into())),
+            Activity::Timer => put(st.timer.as_ref().map_or(String::new(), |t| format!("{} {}", t.total, t.focus))),
+            Activity::Agents => waiting(st).into_iter().for_each(|a| put(format!("{} {:?}", a.id, a.phase))),
+            Activity::Camera => st.in_use.camera.iter().for_each(|c| put(c.clone())),
+            Activity::Downloads => downloads(st).iter().for_each(|d| put(d.key.clone())),
+            // One that has been stopped is none.
+            Activity::Music => track(st).filter(|t| t.playing).into_iter().for_each(|t| put(format!("{} {}", t.title, t.artist))),
+            Activity::Events => next_event(st).into_iter().for_each(|e| put(format!("{} {} {}", e.0, e.1, n.soon))),
+            Activity::Messages => code(st).into_iter().for_each(|c| put(c.digits.clone())),
+            // These are said when they happen, as messages are, and that is long enough.
+            Activity::Devices | Activity::Charging => {}
+        }
+    }
+    out
+}
 /// What it says for a moment.
 pub fn moment(st: &State, now: Instant) -> Option<Activity> {
     let shows = |a: &Activity| st.cfg.notch.shows(*a);
@@ -171,6 +193,8 @@ enum Sign {
     Glyph(char, Color),
     /// So many of them.
     Count(usize),
+    /// Of a call: whether the microphone is off, and whether somebody speaks into it.
+    Voice(bool, bool),
     Close(Act),
 }
 struct Item<'a> {
@@ -232,8 +256,7 @@ fn item<'a>(st: &'a State, c: &Palette, a: Activity, says: bool) -> Option<Item<
         Activity::Voice => {
             let v = st.voice.as_ref()?;
             let (muted, talking) = st.voice_state();
-            let sign = if muted { Sign::Glyph(g::MIC_OFF, c.bad) } else { Sign::Glyph(g::MIC, if talking { c.good } else { c.dim }) };
-            Item { sign, tone: Some(c.good), ..of(Pic::App(v.exe.clone()), v.name.into(), elapsed(v.since)) }
+            Item { sign: Sign::Voice(muted, talking), tone: Some(c.good), ..of(Pic::App(v.exe.clone()), v.name.into(), elapsed(v.since)) }
         }
         Activity::Timer => {
             let t = st.timer.as_ref()?;
@@ -533,6 +556,14 @@ fn one(ui: &mut Ui, i: &Item, x: f32, w: f32, h: f32) {
                 Sign::Wave(_) => still(ui, r.center(23.0, 16.0), tune(ui.st, &c)),
                 Sign::Ring(p, col) => gauge(ui, r, *p, *col),
                 Sign::Glyph(gl, col) => ui.p.icon(*gl, r, 14.0, *col),
+                Sign::Voice(true, _) => ui.p.icon(g::MIC_OFF, r, 14.0, c.bad),
+                // Open but silent it is a darker disc with a rim, and full while somebody speaks.
+                Sign::Voice(_, talking) => {
+                    ui.p.circle(r.cx(), r.cy(), 6.5, if *talking { c.good } else { c.good.alpha(0.4) });
+                    if !talking {
+                        ui.p.ring(r.cx(), r.cy(), 5.9, 1.2, 1.0, c.good.alpha(0.8), c.good.alpha(0.0));
+                    }
+                }
                 Sign::Count(n) => {
                     ui.p.fill(r.center(SIGN, 18.0), 9.0, c.track);
                     ui.center(&n.to_string(), r, 11.0, 600, c.text);
@@ -1120,6 +1151,7 @@ pub fn facts(st: &State, f: &Face) -> String {
                 Sign::Ring(p, col) => format!("r{p}{col:?}"),
                 Sign::Glyph(gl, col) => format!("g{gl}{col:?}"),
                 Sign::Count(n) => format!("n{n}"),
+                Sign::Voice(muted, talking) => format!("v{muted}{talking}"),
                 Sign::Close(_) => "x".into(),
             };
             let pic = match &i.pic {

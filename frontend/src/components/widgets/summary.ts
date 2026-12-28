@@ -31,7 +31,7 @@ export function summaryOf(view: ViewId, options: WidgetOptions): string {
     }
     case 'widgetNotch':
       if (!options.notchOn) return 'Off';
-      return `${options.notchShow.length} of ${ACTIVITIES.length} kinds of news, ${{ main: 'on the main screen', active: 'on the screen in use', every: 'on every screen' }[options.notchScreens]}`;
+      return `${options.notchShow.length} of ${ACTIVITIES.length} kinds of news, ${{ main: 'on the main screen', active: 'on the screen in use', every: 'on every screen' }[options.notchScreens]}${{ running: '', always: ', always there', news: `, for ${options.notchSeconds} seconds` }[options.notchWhen]}`;
     case 'widgetPanels':
       return `${PANELS.filter(({ key }) => options[key]).length} of ${PANELS.length} parts in the home panel`;
     case 'widgetAlerts':

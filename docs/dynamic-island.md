@@ -11,9 +11,9 @@ In the code it is called the *notch*, because an *island* is already a widget on
 
 | Form | When |
 |---|---|
-| Away | Nothing goes on. No window is shown and nothing is timed |
+| Away | Nothing goes on, or it has hidden (see `when` below). No window is shown and nothing is timed |
 | Pill | Up to two things share it, with a thin line between them. Two more hang beside it as bubbles. Others wait |
-| Something said | A message, a device that connects, a download that is ready, the volume: a few seconds, then back. A message grows when you point at it |
+| Something said | A message, a device that connects, a download that is ready: ten seconds, or as long as is set. The volume: while it changes. A message grows when you point at it |
 | Open | A click, or resting the pointer on it for about half a second. Small tabs lead to the other things that go on, and to the day |
 | Call | Until it is answered, declined or over |
 
@@ -35,7 +35,7 @@ The most important first. That is also the order in the pill.
 | Downloads | something downloads, and a word when it is ready | percent, speed, time left, pause where the program allows it |
 | Music | it plays, and for half a minute after | cover, position, the buttons the player offers, the week and the next appointment |
 | Next appointment | within the hour. From ten minutes before it comes ahead of downloads and music | the day. *Join* for a meeting with an address of Google Meet, Teams, Zoom, Webex and a few others |
-| Notifications | for a few seconds, then two minutes in the pill unless you have looked | the text in up to four lines, open, dismiss, mute the program. Login codes: a click copies them |
+| Notifications | for the seconds that are set | the text in up to four lines, open, dismiss, mute the program. Login codes: a click copies them |
 | Device batteries | one connects, or falls to 15 % | all of them. Left, right and case are not told apart: Windows gives one number |
 | Battery | the computer is plugged in, or falls to 15 % | percent and time left |
 | Volume | it changes | |
@@ -57,7 +57,8 @@ Calls still ring.
 | `on` | `false` | |
 | `show` | list | `calls`, `voice`, `timer`, `agents`, `camera`, `downloads`, `music`, `events`, `messages`, `devices`, `charging`, `volume` |
 | `screens` | `main`, `active`, `every` | `active` follows the window in use |
-| `always` | `false` | a small pill with the time while nothing goes on; not over a window at the upper edge |
+| `when` | `running`, `always`, `news` | while something goes on; always, with the time while nothing does; or for `seconds` after something has begun or changed |
+| `seconds` | 3 to 60, 10 | how long it stays for news, and how long it says something |
 | `hover` | `true` | resting the pointer at the middle of the upper edge brings it down |
 | `bar_too` | `false` | see above |
 | `games` | `false` | calls also over full screen |
@@ -67,6 +68,11 @@ Calls still ring.
 `utility-widgets.exe --notch` opens or closes it with the keyboard: Tab and the arrows move,
 Enter presses, Esc closes. `--notch-test call|music|download|message` shows a sample for eight
 seconds, also while it is off; its buttons do nothing but end it.
+
+News is something that was not there before: another song or music that goes on again, a new download,
+timer, call, message, agent or appointment. That something is over is none, and neither is progress.
+After its time the island slides up behind the edge, and the pointer at the middle of the edge brings
+back what still goes on.
 
 ## How it is made
 
@@ -119,4 +125,6 @@ These need a real desktop and have only been checked off the screen or on an inv
 4. A game and a video in full screen: nothing of it, except the volume over the video.
 5. Connect Bluetooth headphones: they are shown within a few seconds.
 6. Two screens with different scales, *Screen in use*: it follows the window.
-7. The samples of the page, a real call for each program in `calls.md`.
+7. *Only for news* with music: it hides after ten seconds, comes for the next song, and for the
+   pointer at the middle of the upper edge.
+8. The samples of the page, a real call for each program in `calls.md`.

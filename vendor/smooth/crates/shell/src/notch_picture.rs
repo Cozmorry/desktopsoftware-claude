@@ -338,4 +338,29 @@ mod tests {
         assert!(changed("download", &|st| st.downloads[0].done += 1 << 30));
         assert!(!changed("music", &|st| st.stats.cpu = 0.9));
     }
+    #[test]
+    fn a_new_song_is_news_and_the_same_one_is_not() {
+        let mut st = render::demo(true, None, None);
+        scene(&mut st, "downloads").unwrap();
+        let now = Instant::now();
+        let mut was = look::known(&st, now);
+        let mut news = |st: &State| {
+            let is = look::known(st, now);
+            smooth_core::notch::news(&std::mem::replace(&mut was, is.clone()), &is)
+        };
+        let song = |st: &mut State, f: &dyn Fn(&mut os::media::Track)| f(st.track.as_mut().unwrap());
+        song(&mut st, &|t| t.position += 9.0);
+        st.downloads[0].done += 1 << 28;
+        assert!(!news(&st), "it only goes on");
+        song(&mut st, &|t| t.title = "Slow Trains".into());
+        assert!(news(&st));
+        song(&mut st, &|t| t.playing = false);
+        assert!(!news(&st), "stopped");
+        song(&mut st, &|t| t.playing = true);
+        assert!(news(&st), "and on again");
+        st.downloads.remove(0);
+        assert!(!news(&st), "one is over");
+        render::downloads(&mut st, 3);
+        assert!(news(&st));
+    }
 }
