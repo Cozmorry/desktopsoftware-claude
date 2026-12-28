@@ -22,6 +22,12 @@ const FORMS: { view: string; label: string; shows: string[] }[] = [
 /** How much of a screen can be seen, in its pixels. */
 const WIDTH = 720;
 
+/** The picture has clear glass; what is behind it is blurred here. Beside the island there is a little nothing. */
+const frosted = (radius: number) => ({
+  backdropFilter: `blur(${u(16)}) saturate(1.3)`,
+  clipPath: `inset(0 ${u(6)} 0 ${u(6)} round 0 0 ${u(radius)} ${u(radius)})`,
+});
+
 /** The dynamic island at the top of a piece of your desktop, painted by the widgets program. */
 export function NotchPreview({ options }: { options: WidgetOptions }) {
   const wallpaper = useWallpaper();
@@ -45,7 +51,7 @@ export function NotchPreview({ options }: { options: WidgetOptions }) {
             {layer && (
               <motion.img
                 key={name} src={rendering.images[layer.file]} alt="" draggable={false} transition={springSoft}
-                initial={{ y: '-100%' }} animate={{ y: 0 }} exit={{ opacity: 0, y: '-60%' }} style={{ width: u(layer.at[2]), height: u(layer.at[3]) }}
+                initial={{ y: '-100%' }} animate={{ y: 0 }} exit={{ opacity: 0, y: '-60%' }} style={{ width: u(layer.at[2]), height: u(layer.at[3]), ...(options.notchLook === 'glass' && chosen.view !== 'notch-four' ? frosted(layer.radius) : {}) }}
               />
             )}
           </AnimatePresence>

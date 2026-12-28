@@ -84,7 +84,7 @@ hidden.
 **At the edge.** To hear the pointer while it is away, the second window keeps a line of one
 pixel at the middle of the upper edge. It hides with the first movement of the pointer there,
 before anything can be clicked, looks a third of a second later whether the pointer is still
-there with no button down, and comes back once it has left. The tabs of a browser below it work
+there and nothing was clicked, and comes back once it has left. The tabs of a browser below it work
 up to the edge.
 
 **With the bar at the top** it floats just below the bar and is not called by the edge, which

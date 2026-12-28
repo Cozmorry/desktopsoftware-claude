@@ -281,12 +281,12 @@ pub fn run(gfx: &Rc<Gfx>, st: &mut State, name: &str, args: &[String], scale: f3
     os::image::save_png(std::path::Path::new(args.get(1).map_or("out.png", |s| s.as_str())), &p)?;
     Ok(true)
 }
-/// One of them without a ground, for the page of the app. How large it is, in units of the interface.
-pub fn layer(gfx: &Rc<Gfx>, st: &mut State, name: &str, scale: f32, out: &std::path::Path) -> Result<Option<(f32, f32)>> {
+/// One of them without a ground, for the page of the app. How large it is and how round, in units of the interface.
+pub fn layer(gfx: &Rc<Gfx>, st: &mut State, name: &str, scale: f32, out: &std::path::Path) -> Result<Option<(f32, f32, f32)>> {
     let Some(face) = scene(st, name) else { return Ok(None) };
     let (p, size) = finished(gfx, st, face, scale, false)?;
     os::image::save_png(out, &p)?;
-    Ok(Some(size))
+    Ok(Some((size.0, size.1, look::radius(&face))))
 }
 
 #[cfg(test)]

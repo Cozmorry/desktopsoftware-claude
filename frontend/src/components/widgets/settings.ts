@@ -75,7 +75,7 @@ const own = (id: OwnControl, keys: OptionKey[], title: string, more: Omit<Settin
 const GLASS: Need = { ok: ({ glass }) => glass !== 'solid', text: 'Only while the widgets have glass.' };
 const SHADOW: Need = { ok: ({ shadow }) => shadow, text: 'The shadow is off.' };
 const NOTE_ISLAND: Need = { ok: ({ noteIsland }) => noteIsland, text: 'Only for notifications at the top of the screen.' };
-const NOTCH: Need = { ok: ({ notchOn }) => notchOn, text: 'The dynamic island is off.', fix: { label: 'Turn it on', patch: { notchOn: true } } };
+const NOTCH: Need = { ok: ({ notchOn }) => notchOn, text: 'The dynamic island is off. Its switch is at the top of this page.' };
 const IN_PILL: Need = { ok: ({ alertsInPill, noteIsland }) => alertsInPill || noteIsland, text: 'Notifications are not shown at all now.', fix: { label: 'Show them', patch: { alertsInPill: true } } };
 const ALT_TAB: Need = { ok: ({ altTab }) => altTab, text: 'Windows has its own switcher now.', fix: { label: 'Use this one', patch: { altTab: true } } };
 const AI: Need = { ok: ({ islands }) => islands.includes('ai'), text: 'AI limits are not on the bar. You switch them on under Bar.' };
@@ -256,7 +256,7 @@ export const SETTING_PAGES: SettingPage[] = [
     view: 'widgetNotch',
     groups: [
       {
-        title: 'Dynamic island',
+        title: 'On or off',
         settings: [
           toggle('notchOn', 'Dynamic island', { hint: 'A small black pill at the top of the screen for what goes on right now. Two things share it, two more hang beside it, and with nothing to show it is gone. Click it, or rest the pointer on it, to open it.', words: 'notch iphone mac nook top live activities pill' }),
           own('tryNotch', [], 'Try it', { wide: true, hint: 'Shows a sample on your screen for a few seconds, also while the island is off.', words: 'dynamic island test sample preview call music download message' }),
@@ -265,7 +265,7 @@ export const SETTING_PAGES: SettingPage[] = [
       {
         title: 'What it shows', hint: 'What you switch off here stays where it was before, on the bar or in the pill.',
         settings: [
-          own('activities', ['notchShow'], 'What it shows', { wide: true, needs: NOTCH, words: 'dynamic island calls discord music downloads messages airpods battery timer agents' }),
+          own('activities', ['notchShow'], 'Kinds of news', { wide: true, needs: NOTCH, words: 'dynamic island calls discord music downloads messages airpods battery timer agents' }),
           toggle('notchBarToo', 'Keep it all on the bar, too', { hint: 'Otherwise it moves up from the bar and the pill while the island is on.', words: 'dynamic island both double', needs: NOTCH }),
         ],
       },

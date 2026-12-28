@@ -546,6 +546,8 @@ pub struct Notch {
     closes: Option<Instant>,
     /// Somebody is at the upper edge of this screen.
     peeks: Option<(Instant, isize)>,
+    /// But means something else there, or has just closed it: nothing opens until the pointer has left the edge.
+    shy: bool,
     /// It has the keyboard: whose that was before, and what is chosen.
     keyed: Option<isize>,
     focus: Option<(Part, Place)>,
@@ -583,7 +585,9 @@ const REST: Duration = Duration::from_millis(450);
 const POINT: Duration = Duration::from_millis(160);
 const PEEK: Duration = Duration::from_millis(330);
 const LEAVE: Duration = Duration::from_millis(420);
-const AGAIN: Duration = Duration::from_millis(500);
+const AGAIN: Duration = Duration::from_millis(1000);
+/// Windows does not always say that the pointer has left, such as when a window goes from under it.
+const CHECK: Duration = Duration::from_millis(1000);
 /// What leaves the bar has as long as this before it comes down.
 const DROP: Duration = Duration::from_millis(200);
 
@@ -619,6 +623,11 @@ impl Notch {
             focus: self.focus.filter(|_| self.keyed.is_some() && p.view == View::Open).map(|(part, place)| (part.slot(), place)),
         })
     }
+}
+
+/// Was a button of the mouse pressed since this was asked last? Whoever clicks at the edge means what lies there.
+fn clicked() -> bool {
+    [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].into_iter().filter(|k| util::pressed(*k)).count() > 0
 }
 
 impl App {
@@ -1013,6 +1022,9 @@ impl App {
 
     /// Ask to be woken for whatever comes first.
     fn notch_timers(&mut self, now: Instant) {
+        if self.notch.closes.is_none() && self.notch.keyed.is_none() && (self.st.notch.open.is_some() || self.notch.hover.is_some()) {
+            self.notch.closes = Some(now + CHECK);
+        }
         let n = &self.st.notch;
         let after = |t: Option<Instant>, a: Activity| t.map(|t| t + Duration::from_secs(core::stays_for(a)));
         let all = [
@@ -1041,11 +1053,10 @@ impl App {
                 let (l, r) = core::doorstep(p.at.2, p.k);
                 (p.at.0 + l..p.at.0 + r).contains(&x) && (p.m.y..p.m.y + 2).contains(&y)
             });
-            // Whoever clicks something at the edge does not mean us.
-            let busy = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].into_iter().any(util::pressed) || self.notch.keyed.is_some();
+            self.notch.shy |= clicked() || self.notch.keyed.is_some();
             if !there {
-                self.notch.peeks = None;
-            } else if busy {
+                (self.notch.peeks, self.notch.shy) = (None, false);
+            } else if self.notch.shy {
                 self.notch.peeks = Some((now + AGAIN, id));
             } else {
                 self.notch.peeks = None;
@@ -1064,6 +1075,7 @@ impl App {
         if self.notch.closes.is_some_and(|t| t <= now) {
             self.notch.closes = None;
             if !self.notch_pointed() && self.notch.keyed.is_none() && self.notch.held.is_none() {
+                self.notch_hover(None);
                 self.notch_close();
                 self.notch_let_speak(false);
             }
@@ -1105,7 +1117,10 @@ impl App {
                 }
             }
             Ev::Lost if self.notch.held.is_some() && !win::captured() => self.notch_drop(),
-            Ev::Escape(h) if ours(h) => self.notch_close(),
+            Ev::Escape(h) if ours(h) => {
+                self.notch_close();
+                (self.notch.shy, self.notch.peeks) = (true, Some((Instant::now() + AGAIN, self.st.notch.on)));
+            }
             Ev::Active(h, on) if ours(h) => {
                 if !on && self.notch.keyed.take().is_some() {
                     self.notch_close();
@@ -1125,6 +1140,8 @@ impl App {
         if self.notch.panes[n].main.is_none() || self.notch.panes[n].gone.is_some() {
             // At the edge: out of the way at once, and see whether the pointer stays.
             if self.notch.peeks.is_none() {
+                // Clicks from before do not count.
+                clicked();
                 self.notch.peeks = Some((Instant::now() + PEEK, id));
                 self.dirty |= topic::VIEW;
             }
@@ -1511,9 +1528,31 @@ mod tests {
         rest(&mut p, second);
         assert!(p.main.is_none() && p.bubbles.is_empty() && !visible(p.show), "all of it is gone");
 
+        // White, so that its outline can be seen on a picture, and on its way.
+        if std::env::var_os("SMOOTH_NOTCH_PICTURES").is_some() {
+            let mut st = render::demo(false, None, None);
+            (st.cfg.notch.on, st.cfg.notch.look) = (true, Look::Glass);
+            (st.code, st.agents) = (None, None);
+            render::downloads(&mut st, 1);
+            let mut p = Pane::new(&gfx, &st, &m, false, true, None).unwrap();
+            go(&mut p, &mut st, Scene::default());
+            p.main.as_ref().unwrap().s.glass.flare(6.0, Color::WHITE).unwrap();
+            for (n, ms) in [30, 40, 60, 500].into_iter().enumerate() {
+                rest(&mut p, Duration::from_millis(ms));
+                picture(&p, &format!("white-{n}"));
+            }
+            st.notch.open = Some(Tab::One(Activity::Music));
+            go(&mut p, &mut st, Scene { open: true, ..Default::default() });
+            for (n, ms) in [30, 40, 60, 60, 500].into_iter().enumerate() {
+                rest(&mut p, Duration::from_millis(ms));
+                picture(&p, &format!("white-open-{n}"));
+            }
+        }
+
         // Many times, as over a long day.
         let mut memory = vec![];
-        for round in 0..60 {
+        let twelve: usize = std::env::var("SMOOTH_NOTCH_ROUNDS").ok().and_then(|n| n.parse().ok()).unwrap_or(5);
+        for round in 0..12 * twelve {
             render::downloads(&mut st, round % 3 + 1);
             st.timer = (round % 2 == 0).then(|| Timer { total: 600, ends: Instant::now() + second * 300, paused: None, focus: false });
             go(&mut p, &mut st, Scene::default());
@@ -1535,7 +1574,7 @@ mod tests {
         eprintln!("opening takes {:?} (at most {:?})", paint[paint.len() / 2], paint.last().unwrap());
         eprintln!("memory in kB after every twelve rounds: {memory:?}");
         assert!(asleep < Duration::from_millis(50) && playing < Duration::from_millis(100));
-        assert!(memory[4] < memory[1] + 2048, "what was used is given back");
+        assert!(memory[memory.len() - 1] < memory[1] + 2048, "what was used is given back");
     }
     /// What Windows shows of it, if it shows anything of a desktop that is not in front.
     fn picture(p: &Pane, name: &str) {
