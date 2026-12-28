@@ -430,6 +430,15 @@ impl<'a> Painter<'a> {
             self.dc.DrawText(glyph.encode_utf16(&mut buf), &f, &r(grow), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         }
     }
+    /// Utility: the same, turned clockwise around its middle.
+    pub fn icon_turned(&self, glyph: char, a: Rect, size: f32, col: Color, degrees: f32) {
+        let (b, k, (x, y)) = (self.base, self.scale, a.center_point());
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let turned = Matrix3x2 { M11: cos * k, M12: sin * k, M21: -sin * k, M22: cos * k, M31: b.M31 + k * (x - x * cos + y * sin), M32: b.M32 + k * (y - x * sin - y * cos) };
+        unsafe { self.dc.SetTransform(&turned) };
+        self.icon(glyph, a, size, col);
+        unsafe { self.dc.SetTransform(&b) };
+    }
     pub(crate) fn upload(&self, b: &Bitmap) -> Option<ID2D1Bitmap1> {
         let gen = self.gfx.generation();
         if let Some((g, x)) = b.gpu.borrow().as_ref() {

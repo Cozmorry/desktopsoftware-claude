@@ -25,7 +25,6 @@ use std::time::{Duration, Instant};
 const ANSWER: Color = rgb(0x30d158);
 const DECLINE: Color = rgb(0xff453a);
 const PHONE: char = '\u{E717}';
-const HANG_UP: char = '\u{E778}';
 
 /// At the ends of the pill, and between a picture and its text.
 const END: f32 = 10.0;
@@ -138,7 +137,8 @@ pub fn running(st: &State, now: Instant) -> Vec<Now> {
     put(Activity::Music, st.track.as_ref().is_some_and(|t| t.playing || within(st.notch.paused, Activity::Music)), false);
     let event = next_event(st);
     put(Activity::Events, event.is_some(), event.is_some_and(|e| minutes_to(st, e.0) <= core::SOON));
-    put(Activity::Messages, code(st).is_some() || message(st).is_some(), false);
+    // A code is only good for a moment.
+    put(Activity::Messages, code(st).is_some() || message(st).is_some(), code(st).is_some());
     put(Activity::Devices, st.devices.iter().any(low) && within(st.notch.low, Activity::Devices), false);
     put(Activity::Charging, st.battery.is_some_and(|b| !b.plugged && b.percent <= core::LOW) && within(st.notch.empty, Activity::Charging), false);
     v
@@ -169,6 +169,8 @@ enum Sign {
     Wave(bool),
     Ring(u8, Color),
     Glyph(char, Color),
+    /// So many of them.
+    Count(usize),
     Close(Act),
 }
 struct Item<'a> {
@@ -182,7 +184,7 @@ struct Item<'a> {
     act: Act,
 }
 
-/// Several of them, as in "2 programs".
+/// The first, and how many more there are.
 fn and_more(n: usize) -> String {
     if n > 1 {
         format!(" +{}", n - 1)
@@ -246,7 +248,10 @@ fn item<'a>(st: &'a State, c: &Palette, a: Activity, says: bool) -> Option<Item<
                 return Some(Item { tone: all.first().map(|_| c.warn), act: leads_to(t), ..of(agent_pic(st, c), t.note.title.clone(), t.note.body.clone()) });
             }
             let first = all.first()?;
-            Item { tone: Some(c.warn), ..of(agent_pic(st, c), first.title.clone(), format!("{}{}", doing(first.phase), and_more(all.len()))) }
+            // Next to another there is only room for that much.
+            let line = if st.notch.places.pill.len() < 2 || says { doing(first.phase) } else { tr("Needs you") };
+            let sign = if all.len() > 1 { Sign::Count(all.len()) } else { Sign::None };
+            Item { sign, tone: Some(c.warn), ..of(agent_pic(st, c), first.title.clone(), line.into()) }
         }
         Activity::Camera => {
             let who = st.in_use.camera.first()?;
@@ -289,9 +294,13 @@ fn item<'a>(st: &'a State, c: &Palette, a: Activity, says: bool) -> Option<Item<
                 (_, true) => (n.title.clone(), n.app.clone()),
                 _ => (n.title.clone(), body),
             };
-            let shut = Sign::Close(Act::NoteDismiss(n.id));
+            let sign = match many {
+                _ if says => Sign::Close(Act::NoteDismiss(n.id)),
+                0 | 1 => Sign::None,
+                n => Sign::Count(n),
+            };
             let to = toast(st).filter(|_| says).map_or(open.clone(), leads_to);
-            Item { sign: if says { shut } else { Sign::None }, act: to, ..of(Pic::Sender(n), name, if says { line } else { format!("{line}{}", and_more(many)) }) }
+            Item { sign, act: to, ..of(Pic::Sender(n), name, line) }
         }
         Activity::Devices => {
             let named = match &st.notch.says {
@@ -524,6 +533,10 @@ fn one(ui: &mut Ui, i: &Item, x: f32, w: f32, h: f32) {
                 Sign::Wave(_) => still(ui, r.center(23.0, 16.0), tune(ui.st, &c)),
                 Sign::Ring(p, col) => gauge(ui, r, *p, *col),
                 Sign::Glyph(gl, col) => ui.p.icon(*gl, r, 14.0, *col),
+                Sign::Count(n) => {
+                    ui.p.fill(r.center(SIGN, 18.0), 9.0, c.track);
+                    ui.center(&n.to_string(), r, 11.0, 600, c.text);
+                }
                 Sign::Close(act) => {
                     ui.p.icon(g::CLOSE, r, 11.0, c.dim);
                     ui.spot(r, tr("Dismiss"), r.h / 2.0, act.clone());
@@ -654,21 +667,22 @@ fn ringing(ui: &mut Ui) {
         ui.picture(&IconRef::App(r.call.source.clone()), rect(face.right() - 17.0, face.bottom() - 17.0, 19.0, 19.0));
     }
     a.cut_left(12.0);
-    let mut key = |ui: &mut Ui, col: Color, gl: char, label: &str, act: Act| {
+    // The same receiver, put down.
+    let mut key = |ui: &mut Ui, col: Color, (gl, turned): (char, f32), label: &str, act: Act| {
         let b = a.cut_right(42.0).center(42.0, 42.0);
         a.cut_right(10.0);
         ui.p.circle(b.cx(), b.cy(), 21.0, col);
-        ui.p.icon(gl, b, 18.0, Color::WHITE);
+        ui.p.icon_turned(gl, b, 18.0, if col == c.track { c.text } else { Color::WHITE }, turned);
         ui.spot(b, label, 21.0, act).detail = r.call.name.clone();
     };
     let (id, app) = (r.call.id, &r.call.app);
     let green = if r.call.answer { tr("Answer").to_string() } else { tr("Open {}").replace("{}", app) };
-    key(ui, ANSWER, PHONE, &green, Act::Notch(Do::Answer(id)));
+    key(ui, ANSWER, (PHONE, 0.0), &green, Act::Notch(Do::Answer(id)));
     // Without a way to say no, it only goes away here, and the cross says so.
     if r.call.decline {
-        key(ui, DECLINE, HANG_UP, tr("Decline"), Act::Notch(Do::Decline(id)));
+        key(ui, DECLINE, (PHONE, 135.0), tr("Decline"), Act::Notch(Do::Decline(id)));
     } else {
-        key(ui, c.track, g::CLOSE, tr("Hide"), Act::Notch(Do::Decline(id)));
+        key(ui, c.track, (g::CLOSE, 0.0), tr("Hide"), Act::Notch(Do::Decline(id)));
     }
     let t = a.center(a.w, 40.0);
     ui.text(app, rect(t.x, t.y, t.w, 16.0), 11.5, 400, c.dim);
@@ -768,7 +782,7 @@ fn music(ui: &mut Ui, mut a: Rect) {
         let v = (now / t.duration) as f32;
         let hit = rect(q.x, q.y + 35.0, q.w, 14.0);
         let bar = hit.center(hit.w, 4.0);
-        ui.p.fill(bar, 2.0, Color::WHITE.alpha(0.18));
+        ui.p.fill(bar, 2.0, c.text.alpha(0.18));
         ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), 2.0, tint.mix(c.text, 0.35));
         if t.can_seek {
             ui.p.circle(bar.x + bar.w * v, bar.cy(), 4.5, c.text);
@@ -1105,6 +1119,7 @@ pub fn facts(st: &State, f: &Face) -> String {
                 Sign::Wave(on) => format!("w{on}"),
                 Sign::Ring(p, col) => format!("r{p}{col:?}"),
                 Sign::Glyph(gl, col) => format!("g{gl}{col:?}"),
+                Sign::Count(n) => format!("n{n}"),
                 Sign::Close(_) => "x".into(),
             };
             let pic = match &i.pic {

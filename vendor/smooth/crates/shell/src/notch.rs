@@ -151,8 +151,13 @@ pub struct NotchState {
     pub low: Option<Instant>,
     pub empty: Option<Instant>,
     pub sample: Option<Box<Sample>>,
+    /// It was switched on or off a moment ago: things move between here and the bar until then.
+    moving: Option<Instant>,
 }
 impl NotchState {
+    pub fn moving(&self) -> bool {
+        self.moving.is_some_and(|t| t > Instant::now())
+    }
     pub fn ringing(&self) -> Option<&Call> {
         self.sample.as_ref().map_or(self.call.as_ref(), |s| s.ringing.as_ref())
     }
@@ -558,6 +563,14 @@ pub struct Notch {
     /// The windows are on the right screens.
     sure: bool,
 }
+/// One of its windows: where it is on the desktop, pixels for a unit, what is in it, and which place has the keyboard.
+pub struct Shown<'a> {
+    pub win: isize,
+    pub origin: (i32, i32),
+    pub k: f32,
+    pub parts: Vec<(Slot, &'a Surface)>,
+    pub focus: Option<(Slot, Place)>,
+}
 #[derive(Clone, Copy, PartialEq)]
 enum Wish {
     Open(Tab),
@@ -596,11 +609,14 @@ impl Notch {
     fn seen(&self) -> bool {
         self.panes.iter().any(|p| p.view != View::Away)
     }
-    /// For screen readers: each window, where it is on the desktop, what is in it, and which place has the keyboard.
-    pub fn shown(&self) -> impl Iterator<Item = (isize, (i32, i32), f32, Vec<(Slot, &Surface)>, Option<(Slot, Place)>)> {
-        self.panes.iter().filter(|p| p.main.is_some() && p.gone.is_none()).map(|p| {
-            let focus = self.focus.filter(|_| self.keyed.is_some() && p.view == View::Open).map(|(part, place)| (part.slot(), place));
-            (p.input, (p.at.0, p.at.1), p.k, p.parts().map(|(part, s)| (part.slot(), s)).collect(), focus)
+    /// For screen readers.
+    pub fn shown(&self) -> impl Iterator<Item = Shown<'_>> {
+        self.panes.iter().filter(|p| p.main.is_some() && p.gone.is_none()).map(|p| Shown {
+            win: p.input,
+            origin: (p.at.0, p.at.1),
+            k: p.k,
+            parts: p.parts().map(|(part, s)| (part.slot(), s)).collect(),
+            focus: self.focus.filter(|_| self.keyed.is_some() && p.view == View::Open).map(|(part, place)| (part.slot(), place)),
         })
     }
 }
@@ -654,9 +670,6 @@ impl App {
     }
     /// Have windows on the right screens, and nowhere else.
     pub fn notch_sync(&mut self) {
-        if self.notch.panes.is_empty() && !self.notch_wanted() {
-            return;
-        }
         let top = self.st.cfg.bar.edge == Edge::Top;
         let want: Vec<(Monitor, bool)> = self.notch_screens().into_iter().map(|m| (m.clone(), top && self.screen(m.id).is_some())).collect();
         let fits = |p: &Pane, (m, floats): &(Monitor, bool), st: &State| p.m == *m && p.floats == *floats && (p.k - scale_of(st, m)).abs() < 1e-3;
@@ -723,7 +736,11 @@ impl App {
         if !self.notch_wanted() && self.notch.panes.is_empty() {
             return;
         }
-        if !std::mem::replace(&mut self.notch.sure, true) {
+        // Switched off, it goes back up before its windows go.
+        let off = !self.notch_wanted();
+        if off && self.notch.panes.iter().all(|p| p.main.is_none()) {
+            self.notch.panes.clear();
+        } else if !off && !std::mem::replace(&mut self.notch.sure, true) {
             self.notch_sync();
         }
         if self.notch.panes.is_empty() {
@@ -762,19 +779,23 @@ impl App {
                     // The panels of a bar at the top grow down from there.
                     taken: panel.is_some_and(|p| top || p.what == What::Switcher) || a.screen(id).is_some_and(|s| s.staged()),
                 };
-                if waits || !awake {
+                if waits || off || !awake {
                     scene = Scene { full: true, game: true, ..Default::default() };
                 }
                 let listens = cfg.hover && cfg.on && awake && !full && !scene.taken && !floats && !waits && a.notch.peeks.is_none_or(|p| p.1 != id);
                 let ok = a.notch.panes[i].refresh(&gfx, &a.st, motion, scene, listens);
-                if ok.is_err() {
-                    a.gfx.recover();
+                if ok.is_err() && a.gfx.recover() {
+                    // Everything has to be painted again.
+                    a.after(Tick::Restyle, 0);
                 }
             }
         });
         self.notch_keys();
         self.notch_settle();
         self.notch_timers(now);
+        if off {
+            self.after(Tick::Notch, 450);
+        }
     }
     /// Things that have just happened, found by comparing with the last time.
     fn notch_news(&mut self, now: Instant) {
@@ -914,8 +935,8 @@ impl App {
         self.dirty |= topic::VIEW;
     }
     fn notch_close(&mut self) {
-        let was = self.st.notch.open.take();
-        if was == Some(Tab::One(Activity::Messages)) || std::mem::take(&mut self.st.notch.grown) {
+        let (was, grown) = (self.st.notch.open.take(), std::mem::take(&mut self.st.notch.grown));
+        if was == Some(Tab::One(Activity::Messages)) || grown {
             // Somebody has read them.
             self.st.notch.fresh.clear();
         }
@@ -967,6 +988,10 @@ impl App {
     }
     /// After the settings have changed.
     pub fn notch_changed(&mut self, was: &core::Notch) {
+        let now = &self.st.cfg.notch;
+        if (was.on, was.bar_too, &was.show) != (now.on, now.bar_too, &now.show) {
+            self.st.notch.moving = Some(Instant::now() + DROP);
+        }
         if was.on != self.st.cfg.notch.on {
             self.notch.from = Some(Instant::now() + DROP);
             self.st.notch.open = None;
@@ -1054,7 +1079,7 @@ impl App {
     fn notch_let_speak(&mut self, stay: bool) {
         let Some(t) = self.st.toast.as_mut().filter(|t| self.st.cfg.notch.shows(view::kind_of(t))) else { return };
         let now = Instant::now();
-        t.until = if stay { now + Duration::from_secs(3600) } else { t.until.min(now + Duration::from_millis(900)) };
+        t.until = if stay { now + Duration::from_secs(60) } else { t.until.min(now + Duration::from_millis(900)) };
         self.dirty |= topic::PILL;
     }
 
@@ -1344,5 +1369,190 @@ impl App {
     /// The program ends.
     pub fn notch_ends(&mut self) {
         self.notch.panes.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render;
+    use windows::Win32::Foundation::{FILETIME, HWND, RECT};
+    use windows::Win32::Graphics::Gdi::*;
+    use windows::Win32::System::ProcessStatus::*;
+    use windows::Win32::System::Threading::*;
+    use windows::Win32::System::WinRT::*;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn CreateDesktopW(name: PCWSTR, device: *const u16, mode: *const u8, flags: u32, access: u32, security: *const u8) -> isize;
+        fn SetThreadDesktop(d: isize) -> BOOL;
+        fn CloseDesktop(d: isize) -> BOOL;
+        fn PrintWindow(h: HWND, dc: HDC, flags: u32) -> BOOL;
+    }
+
+    #[test]
+    fn a_place_of_it_is_found_again() {
+        for p in [Part::Main, Part::Bubble(0), Part::Bubble(1)] {
+            assert_eq!(Part::of(p.slot()), p, "a screen reader presses what it has read");
+        }
+        assert_eq!(["call", "music", "download", "message", "x"].map(Try::named), [Some(Try::Call), Some(Try::Music), Some(Try::Download), Some(Try::Message), None]);
+    }
+
+    /// Wait like the program does: until something is due or a message comes. Says how long this thread and the others worked.
+    fn rest(p: &mut Pane, time: Duration) -> Duration {
+        let (from, end) = (worked(), Instant::now() + time);
+        while Instant::now() < end {
+            let next = p.tick(Instant::now()).unwrap_or(end).min(end);
+            unsafe {
+                let ms = next.saturating_duration_since(Instant::now()).as_millis() as u32 + 1;
+                MsgWaitForMultipleObjects(None, false, ms, QS_ALLINPUT);
+                let mut m = MSG::default();
+                while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&m);
+                }
+            }
+        }
+        worked() - from
+    }
+    fn worked() -> Duration {
+        let mut t = [FILETIME::default(); 4];
+        let [a, b, kernel, user] = &mut t;
+        unsafe { GetProcessTimes(GetCurrentProcess(), a, b, kernel, user) }.unwrap();
+        let of = |f: &FILETIME| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) * 100;
+        Duration::from_nanos(of(kernel) + of(user))
+    }
+    fn used() -> usize {
+        let mut m = PROCESS_MEMORY_COUNTERS_EX::default();
+        unsafe {
+            let _ = GetProcessMemoryInfo(GetCurrentProcess(), &mut m as *mut _ as _, size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32);
+        }
+        m.PrivateUsage >> 10
+    }
+    fn visible(h: isize) -> bool {
+        unsafe { IsWindowVisible(hwnd(h)).as_bool() }
+    }
+
+    /// The real windows and the real compositor, on a desktop of its own that is never shown: does Windows accept every
+    /// movement, what does it cost at rest, and is everything given back?
+    #[test]
+    #[ignore = "makes windows on a desktop that is never shown, and takes half a minute"]
+    fn it_costs_nothing_while_nothing_goes_on() {
+        std::thread::spawn(|| unsafe {
+            let desk = CreateDesktopW(w!("SmoothNotchTest"), std::ptr::null(), std::ptr::null(), 0, 0x1000_0000, std::ptr::null());
+            assert!(desk != 0 && SetThreadDesktop(desk).as_bool(), "never on the desktop of the user");
+            on_that_desktop();
+            desk
+        })
+        .join()
+        .map(|desk| unsafe { CloseDesktop(desk) })
+        .unwrap()
+        .unwrap();
+    }
+    fn on_that_desktop() {
+        render::com_stays();
+        let options = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        let _queue = unsafe { CreateDispatcherQueueController(options) }.unwrap();
+        let _ = win::register();
+        let gfx = Gfx::new().unwrap();
+        let motion = Motion::default();
+        let m = util::monitors().remove(0);
+        let mut st = render::demo(true, None, None);
+        st.cfg.notch.on = true;
+        // Only music.
+        (st.toast, st.code, st.timer, st.agents, st.events, st.own) = (None, None, None, None, vec![], vec![]);
+        st.pal = view::palette(&st);
+        let mut p = Pane::new(&gfx, &st, &m, false, false, None).unwrap();
+        let go = |p: &mut Pane, st: &mut State, scene: Scene| {
+            st.notch.places = Places::of(&view::running(st, Instant::now()));
+            st.notch.on = p.m.id;
+            let t = Instant::now();
+            p.refresh(&gfx, st, motion, Scene { moment: view::moment(st, t), running: !st.notch.places.is_empty(), ..scene }, true).unwrap();
+            t.elapsed()
+        };
+        let second = Duration::from_secs(1);
+        let away = Scene { full: true, game: true, ..Default::default() };
+
+        go(&mut p, &mut st, away);
+        assert!(!visible(p.show) && visible(p.input), "only the line at the edge listens");
+        assert_eq!((p.bounds.1, p.bounds.3), (0, 1), "one pixel high");
+        rest(&mut p, second);
+        let asleep = rest(&mut p, second * 4);
+
+        // Music.
+        go(&mut p, &mut st, Scene::default());
+        assert!(visible(p.show) && visible(p.input));
+        rest(&mut p, second);
+        picture(&p, "music");
+        let playing = rest(&mut p, second * 4);
+        assert_eq!(p.tick(Instant::now()), None, "nothing is due while it plays");
+        // No part of the screen is taken that has nothing on it.
+        let main = px(p.main.as_ref().unwrap().s.rect, p.k);
+        let mut r = RECT::default();
+        unsafe { GetWindowRect(hwnd(p.input), &mut r) }.unwrap();
+        assert_eq!((r.left - p.at.0, r.top - p.at.1, r.right - r.left, r.bottom - r.top), (main.x as i32, 0, main.w as i32, main.h as i32));
+
+        // Every form after the other, also in the middle of the last movement.
+        let mut paint = vec![];
+        for (n, tab) in [Tab::One(Activity::Music), Tab::Day, Tab::One(Activity::Devices)].into_iter().enumerate() {
+            st.notch.open = Some(tab);
+            paint.push(go(&mut p, &mut st, Scene { open: true, ..Default::default() }));
+            rest(&mut p, Duration::from_millis([60, 700, 30][n]));
+            if n == 1 {
+                picture(&p, "day");
+            }
+        }
+        st.notch.ring(Ringing { id: 1, app: "Phone".into(), source: String::new(), name: "Ada".into(), face: None, answer: true, decline: true });
+        go(&mut p, &mut st, Scene { ringing: true, ..Default::default() });
+        rest(&mut p, second);
+        picture(&p, "call");
+        st.notch.call = None;
+        go(&mut p, &mut st, away);
+        rest(&mut p, second);
+        assert!(p.main.is_none() && p.bubbles.is_empty() && !visible(p.show), "all of it is gone");
+
+        // Many times, as over a long day.
+        let mut memory = vec![];
+        for round in 0..60 {
+            render::downloads(&mut st, round % 3 + 1);
+            st.timer = (round % 2 == 0).then(|| Timer { total: 600, ends: Instant::now() + second * 300, paused: None, focus: false });
+            go(&mut p, &mut st, Scene::default());
+            rest(&mut p, Duration::from_millis([400, 90, 20][round % 3]));
+            st.notch.open = Some(if round % 2 == 0 { Tab::One(Activity::Downloads) } else { Tab::One(Activity::Music) });
+            paint.push(go(&mut p, &mut st, Scene { open: true, ..Default::default() }));
+            rest(&mut p, Duration::from_millis(120));
+            st.notch.open = None;
+            go(&mut p, &mut st, away);
+            rest(&mut p, Duration::from_millis([500, 40, 450][round % 3]));
+            if round % 12 == 11 {
+                rest(&mut p, second);
+                gfx.trim();
+                memory.push(used());
+            }
+        }
+        paint.sort();
+        eprintln!("processor time in 4 s: asleep {asleep:?}, music in the pill {playing:?}");
+        eprintln!("opening takes {:?} (at most {:?})", paint[paint.len() / 2], paint.last().unwrap());
+        eprintln!("memory in kB after every twelve rounds: {memory:?}");
+        assert!(asleep < Duration::from_millis(50) && playing < Duration::from_millis(100));
+        assert!(memory[4] < memory[1] + 2048, "what was used is given back");
+    }
+    /// What Windows shows of it, if it shows anything of a desktop that is not in front.
+    fn picture(p: &Pane, name: &str) {
+        let Some(folder) = std::env::var_os("SMOOTH_NOTCH_PICTURES") else { return };
+        let (w, h) = (p.at.2, p.at.3);
+        unsafe {
+            let screen = GetDC(Some(hwnd(p.show)));
+            let dc = CreateCompatibleDC(Some(screen));
+            let b = CreateCompatibleBitmap(screen, w, h);
+            SelectObject(dc, b.into());
+            let _ = PrintWindow(hwnd(p.show), dc, 2);
+            let mut info = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
+            let mut bgra = vec![0u8; (w * h * 4) as usize];
+            GetDIBits(dc, b, 0, h as u32, Some(bgra.as_mut_ptr() as _), &mut info, DIB_RGB_COLORS);
+            eprintln!("{name}: {} bytes are not black", bgra.iter().filter(|x| **x != 0).count());
+            bgra.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p[3] = 255);
+            let _ = smooth_platform::image::save_png(&std::path::Path::new(&folder).join(format!("{name}.png")), &smooth_platform::image::Pixels { w: w as u32, h: h as u32, bgra });
+        }
     }
 }

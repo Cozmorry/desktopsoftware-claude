@@ -1017,7 +1017,8 @@ mod tests {
             "/../../vendor/smooth/crates/core/src"
         );
         let source = std::fs::read_to_string(format!("{folder}/config.rs")).unwrap()
-            + &std::fs::read_to_string(format!("{folder}/desk.rs")).unwrap();
+            + &std::fs::read_to_string(format!("{folder}/desk.rs")).unwrap()
+            + &std::fs::read_to_string(format!("{folder}/notch.rs")).unwrap();
         for field in FIELDS {
             assert!(
                 source.contains(&format!("pub {}: ", field.key)),
@@ -1026,6 +1027,16 @@ mod tests {
                 field.key
             );
         }
+        // All that the dynamic island can show, in the same order.
+        let known = std::fs::read_to_string(format!("{folder}/notch.rs")).unwrap();
+        let list = known.split("pub const ALL").nth(1).unwrap();
+        let list = list.split("];").next().unwrap().to_lowercase();
+        let named: Vec<&str> = list
+            .split("activity::")
+            .skip(1)
+            .map(|name| name.split(',').next().unwrap())
+            .collect();
+        assert_eq!(named, ACTIVITIES);
         for language in LANGUAGES.iter().filter(|code| **code != "auto") {
             assert!(
                 std::path::Path::new(&format!("{folder}/lang/{language}.txt")).is_file(),

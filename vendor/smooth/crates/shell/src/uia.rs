@@ -157,9 +157,9 @@ pub fn publish(a: &App) {
         (s.input, Rc::new(out))
     });
     // Utility: the island at the top of the screen has windows of its own.
-    let above = a.notch.shown().map(|(win, origin, k, parts, focus)| {
-        let nodes = parts.into_iter().flat_map(|(slot, f)| nodes(a, slot, f, k)).collect();
-        (win, Rc::new(Snap { origin, nodes, focus: focus.map_or(0, |(slot, p)| encode(slot, p)) }))
+    let above = a.notch.shown().map(|w| {
+        let nodes = w.parts.iter().flat_map(|(slot, f)| nodes(a, *slot, f, w.k)).collect();
+        (w.win, Rc::new(Snap { origin: w.origin, nodes, focus: w.focus.map_or(0, |(slot, p)| encode(slot, p)) }))
     });
     let all: HashMap<_, _> = all.chain(above).collect();
     SNAPS.set(all);

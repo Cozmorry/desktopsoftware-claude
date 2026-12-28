@@ -8,6 +8,16 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Dynamic island.** A small black pill at the top of the screen for what goes on right
+  now: music, calls, voice chats, timer, downloads, messages and login codes,
+  appointments, headphones and other batteries, AI agents, the camera and the volume.
+  Two of them share the pill, two more hang beside it, and with nothing to show it is
+  gone. Click it or rest the pointer on it and it opens: the cover and the buttons of
+  your player next to the week and the next appointment, or a card for the call, the
+  download or the message. What it shows moves up from the bar and comes back when you
+  switch the island off. It is off until you switch it on, in Minimal control or under
+  Widgets > Dynamic island, where each kind of news has its own switch and samples show
+  you what it looks like. Games and videos in full screen are left alone.
 - **Keyboard on the screen.** A new page under Monitor draws your keys and mouse,
   side buttons included, over games and apps and lights them up as you press them.
   Choose any keys, their size, look and place. It is off until you switch it on,
