@@ -81,6 +81,11 @@
   --hud-green: #7dff6b;
   --hud-cyan: #5ce1ff;
   --hud-yellow: #ffd84d;
+  /* Keyboard overlay glass: dark over any game, and ink for light pressed keys. */
+  --kb-glass-rgb: 24 27 36;
+  --kb-rim-rgb: 255 255 255;
+  --kb-shade-rgb: 0 0 0;
+  --kb-ink-dark: #0b0d12;
 
   /* Widgets preview: the Windows taskbar, when it stays. */
   --widget-taskbar-rgb: 32 34 42;

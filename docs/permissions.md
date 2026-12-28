@@ -15,6 +15,7 @@ Privilege levels:
 | Read CPU temperature and power from MSI Afterburner | L0 | n/a | Reads the sensor values Afterburner shares while it runs; no driver is installed |
 | Start as administrator at sign-in | L1 | n/a | Optional scheduled task with highest privileges. It runs a copy in Program Files, which standard programs can't modify; removed from Settings or by the uninstaller |
 | Count a game's frames (overlay FPS) | L1 | n/a | Listens to Windows' own DirectX and graphics-kernel events (ETW), which Windows limits to administrators; never opens or injects into the game |
+| Show pressed keys and mouse buttons (keyboard overlay) | L0 | n/a | Raw Input, no hooks, nothing injected; off by default; only the shown keys leave the input thread and nothing is stored. See [keyboard-overlay.md](keyboard-overlay.md) |
 | Read disk predictive-failure flag | L0 | n/a | WMI `MSStorageDriver_FailurePredictStatus`; not a wear percentage |
 | Read full SMART attributes | L1 | n/a | Requires admin/vendor tooling; not implemented |
 | Start, stop and configure the widgets | L0 | Yes | A separate program that never runs elevated, also when the app does. See [widgets.md](widgets.md) |

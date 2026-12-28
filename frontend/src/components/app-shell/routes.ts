@@ -114,6 +114,12 @@ export const ROUTES: RouteDef[] = [
     page: named(() => import('../overlay/OverlayPage'), 'OverlayPage'),
   },
   {
+    id: 'keyboard', mode: 'utility', label: 'Keyboard', group: 'monitor', icon: Keyboard,
+    lead: 'Keyboard.', sub: 'Your keys and mouse on the screen as you press them.',
+    keywords: 'keys mouse key press input display overlay wasd stream recording side buttons mouse 4 5 wheel keystrokes',
+    page: named(() => import('../keyboard/KeyboardPage'), 'KeyboardPage'),
+  },
+  {
     id: 'processes', mode: 'utility', label: 'Processes', group: 'monitor', icon: Boxes,
     lead: 'Processes.', sub: "What's running and what it costs.",
     keywords: 'task manager kill end task priority apps',

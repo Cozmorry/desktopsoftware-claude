@@ -64,6 +64,9 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
   CPU temperature comes from MSI Afterburner where Windows doesn't have it.
   Stacked, linear or double layout anywhere on screen. Press **Alt+W** (or
   any shortcut you record) to open its controls from the left edge.
+- **Keyboard**: the keys you choose and the mouse, side buttons included, on
+  top of games and apps, lighting up as you press them. Off until you switch it
+  on; no hooks, nothing is logged. [How it works](docs/keyboard-overlay.md).
 - **Disk health**: SMART read straight from each drive, with a health
   percentage for SSDs, temperature, power-on hours and bad sectors.
 

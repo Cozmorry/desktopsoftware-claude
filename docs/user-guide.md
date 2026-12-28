@@ -24,6 +24,14 @@ The left navigation collapses to a narrow rail and expands when you hover over i
 
 At its top you switch between **Utility**, **Booster** (Driver Booster) and **Widgets**.
 
+## Keyboard on the screen
+
+Under **Monitor > Keyboard**. Choose keys on the drawing of the keyboard or take
+a preset, then switch it on: the keys and the mouse appear over your games and
+apps and light up as you press them. Everyone who sees your screen or stream
+sees them, so switch it off before you type a password. Details:
+[keyboard-overlay.md](keyboard-overlay.md).
+
 ## Display colours
 
 Under **Optimize**. Pick a monitor in the picture at the top, or **All monitors**,

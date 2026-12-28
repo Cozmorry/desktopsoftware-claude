@@ -236,8 +236,13 @@ fn monitor_bounds(app: &AppHandle) -> Option<(PhysicalPosition<i32>, PhysicalSiz
     Some((*monitor.position(), *monitor.size()))
 }
 
-/// Shows or closes the HUD to match `enabled`.
-pub fn sync_hud(app: &AppHandle, enabled: bool) {
+/// Shows or closes the HUD: it is open while the statistics or the keys
+/// (`keyboard`) are on, and draws whichever that is.
+pub fn sync_hud(app: &AppHandle) {
+    let enabled = app
+        .try_state::<OverlayStore>()
+        .is_some_and(|store| store.get().enabled)
+        || crate::keyboard::is_on(app);
     let existing = app.get_webview_window(HUD_LABEL);
     if !enabled {
         if let Some(window) = existing {
@@ -352,7 +357,7 @@ pub async fn overlay_set(
         return Err(error);
     }
     store.set(settings.clone())?;
-    sync_hud(&app, settings.enabled);
+    sync_hud(&app);
     let _ = app.emit(SETTINGS_EVENT, &settings);
     Ok(settings)
 }

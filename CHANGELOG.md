@@ -8,6 +8,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Keyboard on the screen.** A new page under Monitor draws your keys and mouse,
+  side buttons included, over games and apps and lights them up as you press them.
+  Choose any keys, their size, look and place. It is off until you switch it on,
+  nothing you press is saved, and you can also switch it from the overlay controls.
 - **Downloads on the bar.** A new widget shows a running game download with its
   progress, and a panel with the cover, speed, time left and a graph. It works best
   with Steam and the Microsoft Store; other launchers and browsers show what can be

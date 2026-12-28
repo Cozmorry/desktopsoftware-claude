@@ -2,6 +2,7 @@
 import { version as appVersion } from '../../package.json';
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { mockEmit } from './events';
+import { mockKeyboard } from './keyboardMocks';
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 const useMock = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('mockBridge');
@@ -138,6 +139,11 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
     case 'overlay_get':
     case 'overlay_set':
       return ((args as { settings?: unknown })?.settings ?? { enabled: false, metrics: ['gpuName', 'gpuUtil', 'gpuTemp', 'gpuPower', 'cpuUtil', 'cpuTemp', 'ramPercent'], layout: 'stacked', x: 100, y: 3, opacity: 35, fontSize: 'standard', fontColor: 'white', hotkey: 'Alt+W' }) as T;
+    case 'keyboard_get':
+    case 'keyboard_set':
+    case 'keyboard_watch':
+    case 'keyboard_labels':
+      return mockKeyboard(command, args) as T;
     case 'overlay_hotkeys':
       return ['Alt+W', 'Alt+Shift+W', 'Ctrl+Shift+O', 'Alt+F10'] as T;
     case 'overlay_panel_toggle':

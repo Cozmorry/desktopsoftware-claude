@@ -34,6 +34,7 @@ export type ViewId =
   | 'dashboard'
   | 'performance'
   | 'overlay'
+  | 'keyboard'
   | 'processes'
   | 'services'
   | 'disks'

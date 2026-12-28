@@ -1,6 +1,7 @@
 @import './tokens.css';
 @import './base.css';
 @import './animations.css';
+@import './keyboard.css';
 
 /*
  * Design-system classes live in the components layer so Tailwind utilities

@@ -10,6 +10,7 @@
 pub mod audit;
 pub mod ipc;
 pub mod jobs;
+pub mod keyboard;
 pub mod logging;
 pub mod overlay;
 pub mod settings;
@@ -197,7 +198,9 @@ pub fn run() {
             let overlay_saved = overlay_store.get();
             app.manage(overlay_store);
             let _ = overlay::register_hotkey(&handle, &overlay_saved.hotkey);
-            overlay::sync_hud(&handle, overlay_saved.enabled);
+            app.manage(keyboard::KeyboardStore::load(&data));
+            overlay::sync_hud(&handle);
+            app.state::<keyboard::KeyboardStore>().sync(&handle);
             app.manage(ipc::updater::UpdaterState::new());
             app.manage(ipc::files::ScanState::new());
             app.manage(ipc::drivers::DriverState::new(&data));
@@ -307,6 +310,10 @@ pub fn run() {
             overlay::overlay_panel_toggle,
             overlay::overlay_panel_close,
             overlay::overlay_capture,
+            keyboard::keyboard_get,
+            keyboard::keyboard_set,
+            keyboard::keyboard_watch,
+            keyboard::keyboard_labels,
             ipc::commands::get_settings,
             ipc::commands::update_settings,
             ipc::commands::get_history,

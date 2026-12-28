@@ -76,6 +76,15 @@ const COLOURS: Place[] = [
   ]),
 ];
 
+/** Options of the keyboard overlay. */
+const KEYS: Place[] = on('keyboard', [
+  ['Show the mouse', 'mouse buttons on screen'],
+  ['Side buttons', 'mouse button 4 5 back forward thumb'],
+  ['Wheel', 'scroll middle click'],
+  ['Pressed key', 'colour highlight'],
+  ['Press a key to add it', 'add remove keys keyboard layout wasd arrows numpad'],
+]);
+
 /** Options of the app itself. */
 const SETTINGS: Place[] = on('settings', [
   ['Color mode', 'dark light theme appearance'],
@@ -94,4 +103,4 @@ const SETTINGS: Place[] = on('settings', [
   ['Credits', 'fursonek smooth raphire thanks license'],
 ]);
 
-export const PLACES: Place[] = [...DRIVERS, ...COMPONENTS, ...WIDGETS, ...COLOURS, ...SETTINGS];
+export const PLACES: Place[] = [...DRIVERS, ...COMPONENTS, ...WIDGETS, ...COLOURS, ...KEYS, ...SETTINGS];

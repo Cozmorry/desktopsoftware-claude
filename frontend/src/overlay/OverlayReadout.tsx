@@ -82,7 +82,7 @@ export function OverlayReadout({ settings, snapshot, scale = 1 }: { settings: Ov
 }
 
 /** Places the readout at x% / y% of its box, keeping it fully inside. */
-export function OverlayPlacement({ settings, children }: { settings: OverlaySettings; children: React.ReactNode }) {
+export function OverlayPlacement({ settings, children }: { settings: { x: number; y: number }; children: React.ReactNode }) {
   return (
     // w-max: anchored at the right edge the box would otherwise shrink and wrap.
     <div className="absolute w-max whitespace-nowrap" style={{ left: `${settings.x}%`, top: `${settings.y}%`, transform: `translate(-${settings.x}%, -${settings.y}%)` }}>

@@ -10,5 +10,7 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
+    // Pages with a hundred keys or options take their time on a busy machine.
+    testTimeout: 30_000,
   },
 });

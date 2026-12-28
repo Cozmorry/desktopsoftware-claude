@@ -3,6 +3,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { invoke } from '../lib/bridge';
 import { onBackendEvent } from '../lib/events';
+import { useKeyboardSettings } from '../keyboard/useKeyboardSettings';
 import { prettyHotkey } from './keys';
 import { cn } from '../lib/cn';
 import type { AppSettings } from '../types/models';
@@ -32,6 +33,7 @@ const closeWindow = () => void invoke('overlay_panel_close').catch(() => {});
 export function OverlayPanel() {
   const { settings, update, error } = useOverlaySettings();
   const snapshot = useLiveSnapshot();
+  const keyboard = useKeyboardSettings();
   const [hotkeys, setHotkeys] = useState<string[]>([]);
   const [tab, setTab] = useState('all');
   const [closing, setClosing] = useState(false);
@@ -110,6 +112,16 @@ export function OverlayPanel() {
           </div>
           <Switch label="Show the overlay" checked={settings.enabled} onChange={() => void update({ enabled: !settings.enabled })} />
         </div>
+
+        {keyboard.settings && (
+          <div className="mx-5 mt-2 flex items-center justify-between gap-3 rounded-[16px] border border-[var(--border)] px-4 py-2.5">
+            <div>
+              <p className="text-[13px] font-semibold text-text">Keyboard</p>
+              <p className="text-[11.5px] text-muted">{keyboard.settings.enabled ? 'Your key presses are on the screen' : 'Keys and mouse on the screen'}</p>
+            </div>
+            <Switch label="Show the keys on the screen" checked={keyboard.settings.enabled} onChange={() => void keyboard.update({ enabled: !keyboard.settings?.enabled })} />
+          </div>
+        )}
 
         {error && (
           <p className="callout callout-bad mx-5 mt-3 text-[12px] text-text" role="alert">
