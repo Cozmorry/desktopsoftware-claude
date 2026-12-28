@@ -756,3 +756,4 @@ Windows changes the picture there by itself. Choose “Picture” in its setting
 Your administrator has chosen the picture there = 잠금 화면 사진은 관리자가 정했습니다
 Batteries = 배터리
 Choose a picture for the lock screen in Windows first = 먼저 Windows에서 잠금 화면 사진을 선택하세요
+Choose a photo from a drive of this computer = 이 컴퓨터의 드라이브에 있는 사진을 선택하세요

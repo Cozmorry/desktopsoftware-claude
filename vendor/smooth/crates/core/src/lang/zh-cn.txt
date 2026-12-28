@@ -757,3 +757,4 @@ Windows changes the picture there by itself. Choose “Picture” in its setting
 Your administrator has chosen the picture there = 那里的图片由管理员指定
 Batteries = 电池
 Choose a picture for the lock screen in Windows first = 请先在 Windows 中为锁屏界面选择图片
+Choose a photo from a drive of this computer = 请从此电脑的驱动器中选择照片

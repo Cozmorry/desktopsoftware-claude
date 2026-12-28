@@ -32,7 +32,7 @@ y = -1100
 size = "medium"         # small medium large
 style = "dark"          # glass (follows the theme) dark light plain (no background)
 text = ""               # of a title or a note
-file = ""               # of a picture
+file = ""               # of a picture, on a drive of this PC (nothing from the network)
 seconds = true          # on a clock
 edited = 0              # when a note was written
 ```
@@ -41,6 +41,10 @@ Sizes are meant for a free screen of 1920 × 1000 and grow and shrink with it (h
 arrangement looks the same on every resolution and every scale of Windows. A card for a screen that is
 not connected waits for it. The first cards are written down in `desk.rs`, `cards.rs` and
 `widgetDefaults.ts`; tests compare them.
+
+A card that can't be read (a slip made by hand, or a newer version) is left out, and the others stay. Before the widgets
+save without it, the file is kept as `config.broken.toml`, or `config.broken-2.toml` and so on if that name holds
+another card that was lost. The app leaves such cards in the file.
 
 ## Behind all windows
 
@@ -63,6 +67,11 @@ be seen again). A clock ticks once a second only with seconds, else with the min
 two seconds and batteries every 90, only while such a card can be seen. The glass is cut out of the blurred
 wallpaper the program keeps anyway. Painting takes 1 to 3 ms for a card at 1080p, off the graphics card.
 `--render desk out.png` prints the times.
+
+Whether a card would look different is told by a sum over everything it shows (`world` and `stamp` in `desk.rs`), so a
+slider in the settings that has nothing to do with the cards paints none of them. A new thing on a card has to go into
+that sum. Windows sends its broadcasts to every window; the cards leave them to the one window that listens for all
+(`for_all` in `cards.rs`). A note is written to the disk once typing pauses, after ten seconds at the latest.
 
 ## Arranging
 

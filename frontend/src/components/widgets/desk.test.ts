@@ -59,7 +59,14 @@ describe('cards on the desktop', () => {
     const screen = { x: 1920, y: 0, width: 1920, height: 1080, work: [1920, 0, 1920, 1032] as [number, number, number, number] };
     expect(areaOf(screen, false)).toEqual({ x: 0, y: 0, w: 1920, h: 1032 });
     expect(areaOf(screen, true)).toEqual({ x: 0, y: 0, w: 1920, h: 1080 });
-    expect(unitOf({ x: 0, y: 0, w: 3840, h: 2100 })).toBe(2);
+  });
+
+  it('are as large as on the desktop, whatever the scale of Windows', () => {
+    // The numbers the widgets are tested with.
+    const table = source('/desk.rs').split('const UNITS')[1]!.split('];')[0]!;
+    const units = [...table.matchAll(/\(([\d.]+), ([\d.]+), ([\d.]+), ([\d.]+)\),/g)].map((row) => row.slice(1).map(Number) as [number, number, number, number]);
+    expect(units).toHaveLength(7);
+    for (const [w, h, dpi, unit] of units) expect(unitOf({ x: 0, y: 0, w, h }, dpi), `${w} x ${h} at ${dpi}`).toBeCloseTo(unit, 3);
   });
 
   it('offer nothing on the lock screen that makes no sense there', () => {

@@ -144,3 +144,5 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
   after Rainmeter (github.com/rainmeter/rainmeter, GPL-2.0), as an idea: no code of it is used.
 - --arrange: the running copy lets the user arrange them (main.rs, win.rs).
 - --render: "desk", "lockscreen", "gallery-dark" and "cards" paint them (render.rs).
+- A settings file with cards that cannot be read is kept before it is saved without them, and no copy
+  of a broken file takes the place of one with other lost cards: config.broken-2.toml (config.rs).

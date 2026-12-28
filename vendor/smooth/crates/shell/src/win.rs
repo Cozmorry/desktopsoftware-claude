@@ -133,6 +133,15 @@ fn call_message() -> u32 {
     unsafe { RegisterWindowMessageW(w!("SmoothShellCall")) }
 }
 
+/// Utility: what follows from a change of the session. Whoever hears that the screen is on knows already whether it is locked.
+fn session(code: u32) -> Option<[Ev; 2]> {
+    match code {
+        WTS_SESSION_LOCK => Some([Ev::Visible(false), Ev::Locked(true)]),
+        WTS_SESSION_UNLOCK => Some([Ev::Locked(false), Ev::Visible(true)]),
+        _ => None,
+    }
+}
+
 pub unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         let me = id(h);
@@ -260,17 +269,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
                 }
                 _ => push(Ev::Power),
             },
-            WM_WTSSESSION_CHANGE => match w.0 as u32 {
-                WTS_SESSION_LOCK => {
-                    push(Ev::Visible(false));
-                    push(Ev::Locked(true));
-                }
-                WTS_SESSION_UNLOCK => {
-                    push(Ev::Visible(true));
-                    push(Ev::Locked(false));
-                }
-                _ => {}
-            },
+            WM_WTSSESSION_CHANGE => session(w.0 as u32).into_iter().flatten().for_each(push),
             WM_QUERYENDSESSION => {
                 push(Ev::Ending);
                 return LRESULT(1);
@@ -572,6 +571,12 @@ pub fn call(c: Call) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn nobody_is_locked_out_any_more_when_the_screen_comes_back() {
+        assert_eq!(session(WTS_SESSION_LOCK), Some([Ev::Visible(false), Ev::Locked(true)]));
+        assert_eq!(session(WTS_SESSION_UNLOCK), Some([Ev::Locked(false), Ev::Visible(true)]));
+        assert_eq!(session(WTS_REMOTE_CONNECT), None);
+    }
     #[test]
     fn utf16_cursor_handles_cjk_and_surrogates() {
         assert_eq!(utf16_to_char_offset("hai'hao", 3), 3);

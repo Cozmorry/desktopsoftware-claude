@@ -21,7 +21,7 @@ use smooth_platform::util::{self, Monitor};
 use smooth_platform::{clipboard, glassed, wins};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
@@ -57,8 +57,14 @@ pub struct DeskState {
 
 /// How long a second click counts as "yes".
 const SURE: u64 = 4000;
-/// What is typed is kept this long after the last key at the latest.
-const KEEP: u64 = 1500;
+/// What is typed is kept once nothing more comes for this long, or after this time at the latest: it is written to the disk.
+const KEEP: Duration = Duration::from_millis(1500);
+const KEEP_AT_LAST: Duration = Duration::from_secs(10);
+fn keep_at(first: Instant, now: Instant) -> Instant {
+    (now + KEEP).min(first + KEEP_AT_LAST)
+}
+/// The desktop may take a moment to get where it goes. Somebody who always puts it elsewhere is not followed for ever.
+const PATIENCE: u8 = 5;
 
 struct Pane {
     card: Card,
@@ -77,6 +83,10 @@ struct Pane {
     stamp: u64,
 }
 impl Pane {
+    /// The same card at the same place, so that it need not be painted again.
+    fn lies_like(&self, o: &Pane) -> bool {
+        (self.card.n, &self.card.item, &self.screen, self.area, self.r, self.unit) == (o.card.n, &o.card.item, &o.screen, o.area, o.r, o.unit)
+    }
     fn point(&self, x: i32, y: i32) -> (f32, f32) {
         ((x as f32 - self.r.x) / self.unit, (y as f32 - self.r.y) / self.unit)
     }
@@ -90,6 +100,7 @@ struct Tools {
     unit: f32,
     monitor: isize,
     out: Out,
+    stamp: u64,
 }
 
 #[derive(Default)]
@@ -109,6 +120,12 @@ pub struct Desk {
     panes: Vec<Pane>,
     tools: Option<Tools>,
     grab: Grab,
+    /// Counts the wallpapers there were: another one is another glass.
+    pub walls: u64,
+    /// The first key since the note was kept last.
+    typed: Option<Instant>,
+    /// How often in a row the cards had to be laid down again.
+    laid: u8,
 }
 impl Desk {
     pub fn is_empty(&self) -> bool {
@@ -144,30 +161,63 @@ fn topics(k: Kind) -> u32 {
         Kind::Picture => ICONS,
     }
 }
-/// Changes when the card would look different, for those whose topics are told more often than that. 0: always.
-fn stamp(st: &State, card: &Card) -> u64 {
+/// Takes in what something says about itself, without writing it down first.
+#[derive(Default)]
+struct Sum(std::hash::DefaultHasher);
+impl std::fmt::Write for Sum {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        self.0.write(s.as_bytes());
+        Ok(())
+    }
+}
+impl Sum {
+    fn add(&mut self, what: impl std::fmt::Debug) -> &mut Sum {
+        use std::fmt::Write;
+        let _ = write!(self, "{what:?};");
+        self
+    }
+}
+
+/// Changes when all cards would look different: colours, glass, words.
+fn world(st: &State, walls: u64) -> u64 {
+    let (look, general) = (&st.cfg.look, &st.cfg.general);
+    let mut s = Sum::default();
+    s.add(st.pal).add(st.accent).add((st.look.transparency, st.look.accent, st.h24(), general.week_starts_monday));
+    s.add((&look.accent, look.tint, &look.font, look.album_colour)).add(smooth_core::i18n::language_code()).add((walls, st.desk.arranging));
+    s.0.finish()
+}
+/// Changes when this card would look different. `world`: see there. It does not count the seconds of a clock.
+fn stamp(st: &State, card: &Card, world: u64, r: Rect, unit: f32) -> u64 {
     let i = &card.item;
-    let mut h = std::hash::DefaultHasher::new();
+    let mut s = Sum::default();
+    s.add((world, r, unit, card.n)).add(i).add(st.desk.arranging && st.desk.chosen == Some(card.n));
+    let h = &mut s.0;
     match i.kind {
-        Kind::Title => st.today().days().hash(&mut h),
+        Kind::Title => st.today().days().hash(h),
+        Kind::Clock => (st.now.div_euclid(60)).hash(h),
+        Kind::Todo => drop(s.add(&st.todos)),
+        Kind::Weather => drop(s.add(&st.weather).add(&st.cfg.weather)),
+        Kind::System => drop(s.add(&st.stats).add(&st.cpu)),
+        Kind::Batteries => drop(s.add(st.battery).add(&st.devices).add(&st.cfg.bar.device_names)),
+        Kind::Power => drop(s.add(st.desk.asked.filter(|a| a.0 == card.n))),
+        Kind::Picture => st.icons.borrow().get(&format!("{}{}", view::PICTURE, i.file)).map(|b| b.as_ref().map(Rc::as_ptr)).hash(h),
         Kind::Calendar => {
             let today = st.today();
-            today.days().hash(&mut h);
-            (0..today.month_len() as i64).for_each(|n| st.agenda(smooth_core::date::Date::new(today.y, today.m, 1).add(n)).is_empty().hash(&mut h));
+            today.days().hash(h);
+            (0..today.month_len() as i64).for_each(|n| st.agenda(smooth_core::date::Date::new(today.y, today.m, 1).add(n)).is_empty().hash(h));
         }
         Kind::Music => {
-            st.track.as_ref().map(|t| (&t.title, &t.artist, t.playing, t.can_next, t.can_prev)).hash(&mut h);
-            st.cover.as_ref().map(|c| Rc::as_ptr(&c.1)).hash(&mut h);
+            st.track.as_ref().map(|t| (&t.title, &t.artist, t.playing, t.can_next, t.can_prev)).hash(h);
+            st.cover.as_ref().map(|c| Rc::as_ptr(&c.1)).hash(h);
         }
         Kind::Note => {
-            (&i.text, i.edited, st.today().days()).hash(&mut h);
+            st.today().days().hash(h);
             if let Some(t) = st.drafts.get(&Field::Desk).filter(|_| st.desk.writing == Some(card.n)) {
-                (t.display_text(), t.display_caret(), t.selection()).hash(&mut h);
+                (t.display_text(), t.display_caret(), t.selection()).hash(h);
             }
         }
-        _ => return 0,
     }
-    h.finish() | 1
+    s.0.finish()
 }
 
 /// The screen a card belongs to, with what is free of it. `None` while that screen is not connected.
@@ -184,7 +234,7 @@ fn free_part(m: &Monitor) -> Rect {
 }
 /// Pixels for one unit of a card.
 pub fn unit_of(area: Rect, scale: f32) -> f32 {
-    scale * desk::factor(area.w / scale, area.h / scale)
+    desk::unit(area.w, area.h, scale)
 }
 fn whole(r: Rect) -> Rect {
     rect(r.x.round(), r.y.round(), r.w.round().max(1.0), r.h.round().max(1.0))
@@ -227,6 +277,14 @@ pub fn strip(gfx: &smooth_compose::Gfx, st: &State, r: Rect, unit: f32) -> Resul
     Ok((bgra, out))
 }
 
+/// Are the keys for the cards? A note goes on next to the settings, which stay open beside other windows.
+fn takes_keys(d: &DeskState, panel: Option<&What>) -> bool {
+    match panel {
+        None => d.writing.is_some() || d.arranging,
+        Some(p) => d.writing.is_some() && crate::overlay::in_the_middle(p),
+    }
+}
+
 impl App {
     /// Whether anybody could see the desktop now.
     fn desk_awake(&self) -> bool {
@@ -244,21 +302,27 @@ impl App {
         let wanted: Vec<(usize, Item)> = d.on(false).map(|(n, i)| (n, i.clone())).collect();
         let screens = util::monitors();
         let names = if wanted.iter().any(|i| !i.1.screen.is_empty()) { util::screen_names() } else { vec![] };
-        let mut old: Vec<isize> = self.desk.panes.drain(..).map(|p| p.win).collect();
-        old.reverse();
-        let mut panes = vec![];
+        let mut old = std::mem::take(&mut self.desk.panes);
+        // Cards that stay as they are keep their windows and what is painted in them.
+        let mut slots = vec![];
         for (n, item) in wanted {
             let Some(screen) = home(&item, &screens, &names) else { continue };
-            let Some(win) = old.pop().or_else(|| cards::create(view::kind_name(item.kind)).ok()) else { continue };
             let area = free_part(&screen);
             let unit = unit_of(area, screen.scale);
             let card = Card { item, n, light_ink: true };
             let (w, h) = view::size(&self.st, &self.gfx.shared, &card);
             let r = whole(desk::place(&card.item, (w * unit, h * unit), area));
-            panes.push(Pane { card, win, screen, area, r, unit, out: Out::default(), seen: true, stale: true, stamp: 0 });
+            let new = Pane { card, win: 0, screen, area, r, unit, out: Out::default(), seen: true, stale: true, stamp: 0 };
+            let same = old.iter().position(|p| p.lies_like(&new)).map(|k| old.remove(k));
+            slots.push(same.unwrap_or(new));
         }
-        old.into_iter().for_each(win::destroy);
-        self.desk.panes = panes;
+        let mut free: std::collections::VecDeque<isize> = old.into_iter().map(|p| p.win).collect();
+        for p in slots.iter_mut().filter(|p| p.win == 0) {
+            p.win = free.pop_front().or_else(|| cards::create(view::kind_name(p.card.item.kind)).ok()).unwrap_or(0);
+        }
+        slots.retain(|p| p.win != 0);
+        free.into_iter().for_each(win::destroy);
+        self.desk.panes = slots;
         self.desk_look();
         self.desk_order();
     }
@@ -268,8 +332,9 @@ impl App {
         if self.desk.is_empty() || self.st.desk.arranging {
             return;
         }
-        if cards::settle(&self.desk.windows()) {
-            // The desktop may still be on its way.
+        let moved = cards::settle(&self.desk.windows());
+        self.desk.laid = if moved { self.desk.laid.saturating_add(1) } else { 0 };
+        if moved && self.desk.laid < PATIENCE {
             self.after(Tick::DeskOrder, 300);
         }
     }
@@ -304,26 +369,31 @@ impl App {
             return;
         }
         let all = dirty == topic::ALL;
+        // A title is as wide as its text.
+        let grown = |p: &Pane| {
+            let (w, h) = view::size(&self.st, &self.gfx.shared, &p.card);
+            p.card.item.kind == Kind::Title && ((w * p.unit).round() - p.r.w).abs().max(((h * p.unit).round() - p.r.h).abs()) > 1.0
+        };
+        if (all || dirty & topics(Kind::Title) != 0) && self.desk.panes.iter().any(grown) {
+            self.desk_sync();
+        }
+        let world = world(&self.st, self.desk.walls);
         for n in 0..self.desk.panes.len() {
             let p = &mut self.desk.panes[n];
             let kind = p.card.item.kind;
             if !all && dirty & topics(kind) == 0 {
                 continue;
             }
-            let now = stamp(&self.st, &p.card);
-            if !all && now != 0 && now == p.stamp {
+            // Told that everything may be different, as after every step of a slider in the settings.
+            if stamp(&self.st, &p.card, world, p.r, p.unit) == p.stamp {
                 continue;
             }
             p.stale = true;
-            // A title is as wide as its text.
-            if kind == Kind::Title && now != p.stamp && p.stamp != 0 {
-                return self.desk_sync();
-            }
             if p.seen {
                 self.desk_paint(n);
             }
         }
-        if all && self.st.desk.arranging {
+        if self.desk.tools.as_ref().is_some_and(|t| t.stamp != world) {
             self.paint_tools();
         }
     }
@@ -340,6 +410,7 @@ impl App {
     }
     fn paint_card(&mut self, n: usize) {
         let wall = self.desk_wall(self.desk.panes[n].screen.id);
+        let world = world(&self.st, self.desk.walls);
         let (gfx, st) = (self.gfx.clone(), &self.st);
         let Some(p) = self.desk.panes.get_mut(n) else { return };
         let m = &p.screen;
@@ -356,7 +427,7 @@ impl App {
             cards::show(p.win, (p.r.x as i32, p.r.y as i32), (p.r.w as u32, p.r.h as u32), &bgra)
         });
         p.stale = done.is_err();
-        p.stamp = stamp(st, &p.card);
+        p.stamp = stamp(st, &p.card, world, p.r, p.unit);
         if done.is_err() {
             self.gfx.recover();
         } else if self.st.desk.writing == Some(self.desk.panes[n].card.n) {
@@ -414,7 +485,7 @@ impl App {
                     self.desk_sync();
                 }
             }
-            Ev::Key(k) if self.shown.panel.is_none() && self.shown.menu.is_none() && (self.st.desk.writing.is_some() || self.st.desk.arranging) => return self.desk_key(VIRTUAL_KEY(*k)),
+            Ev::Key(k) if self.shown.menu.is_none() && takes_keys(&self.st.desk, self.panel()) => return self.desk_key(VIRTUAL_KEY(*k)),
             _ => return false,
         }
         true
@@ -647,9 +718,10 @@ impl App {
         let text = desk::clean(self.st.draft(Field::Desk));
         if end {
             self.st.desk.writing = None;
-            self.cancel(Tick::DeskKeep);
             self.dirty |= topic::EDIT;
         }
+        self.cancel(Tick::DeskKeep);
+        self.desk.typed = None;
         if self.st.cfg.desktop.items.get(n).is_some_and(|i| i.text != text) {
             let now = util::local_now();
             // The windows stay as they are, so this does not go through `set`.
@@ -664,15 +736,16 @@ impl App {
         }
     }
     pub fn note_typed(&mut self) {
-        self.after(Tick::DeskKeep, KEEP);
+        let now = Instant::now();
+        let first = *self.desk.typed.get_or_insert(now);
+        self.cancel(Tick::DeskKeep);
+        self.at(Tick::DeskKeep, keep_at(first, now));
     }
 
     // Arranging.
 
     fn desk_all(&mut self) {
-        for n in 0..self.desk.panes.len() {
-            self.desk_paint(n);
-        }
+        self.desk_refresh(topic::ALL);
     }
     fn items(&mut self, f: impl FnOnce(&mut Vec<Item>)) {
         self.set(|c: &mut Config| f(&mut c.desktop.items));
@@ -749,12 +822,14 @@ impl App {
         let (r, unit) = strip_place(area, m.scale);
         if self.desk.tools.is_none() {
             let Ok(win) = cards::create(smooth_core::i18n::tr("Arrange the cards")) else { return };
-            self.desk.tools = Some(Tools { win, r, unit, monitor: m.id, out: Out::default() });
+            self.desk.tools = Some(Tools { win, r, unit, monitor: m.id, out: Out::default(), stamp: 0 });
         }
         self.paint_tools();
     }
     fn paint_tools(&mut self) {
+        let world = world(&self.st, self.desk.walls);
         let Some(t) = &mut self.desk.tools else { return };
+        t.stamp = world;
         if let Ok((bgra, out)) = strip(&self.gfx, &self.st, t.r, t.unit) {
             t.out = out;
             let _ = cards::show(t.win, (t.r.x as i32, t.r.y as i32), (t.r.w as u32, t.r.h as u32), &bgra);
@@ -840,6 +915,9 @@ impl App {
     }
     /// Another picture was chosen in the dialog.
     pub fn desk_picture(&mut self, n: usize, file: String) {
+        if !desk::photo(&file) {
+            return self.say(smooth_core::i18n::tr("That did not work"), smooth_core::i18n::tr("Choose a photo from a drive of this computer"));
+        }
         self.items(|all| {
             if let Some(i) = all.get_mut(n).filter(|i| i.kind == Kind::Picture) {
                 i.file = file;
@@ -868,7 +946,8 @@ impl App {
         }
     }
     pub fn desk_wait(&mut self) {
-        self.after(Tick::DeskOrder, Duration::from_millis(80).as_millis() as u64);
+        self.desk.laid = 0;
+        self.after(Tick::DeskOrder, 80);
     }
 }
 /// The name of the button that takes a card away; no spot is called like this.
@@ -886,23 +965,86 @@ mod tests {
         let on = |screen: &str| home(&Item { screen: screen.into(), ..Default::default() }, &[m(1), m(2)], &names).map(|m| m.id);
         assert_eq!([on(""), on("K2"), on("K9")], [Some(1), Some(2), None]);
     }
-    #[test]
-    fn a_card_is_only_painted_when_it_would_look_different() {
+    fn example() -> State {
         let look = util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Config::default(), look);
         st.now = smooth_core::date::Date::new(2026, 12, 24).at(600);
-        let card = |kind, n| Card { item: Item { kind, ..Default::default() }, n, light_ink: true };
-        let (title, note, other, clock) = (card(Kind::Title, 0), card(Kind::Note, 1), card(Kind::Note, 2), card(Kind::Clock, 3));
-        let before = [&title, &note, &other].map(|c| stamp(&st, c));
-        assert_eq!(stamp(&st, &clock), 0, "each time it is told");
-        // Another minute, and somebody types into one of the notes.
-        st.now += 60;
-        st.desk.writing = Some(1);
-        st.drafts.insert(Field::Desk, TextBox::new("Milk"));
-        let after = [&title, &note, &other].map(|c| stamp(&st, c));
-        assert_eq!([before[0] == after[0], before[1] == after[1], before[2] == after[2]], [true, false, true]);
-        st.now += 86_400;
-        assert_ne!(stamp(&st, &title), after[0]);
+        st
+    }
+    /// Which kinds would be painted again after this.
+    fn changed(st: &mut State, f: impl FnOnce(&mut State)) -> Vec<Kind> {
+        let all = |st: &State| {
+            let one = |(n, k): (usize, &Kind)| stamp(st, &Card { item: Item { kind: *k, ..Default::default() }, n, light_ink: true }, world(st, 1), rect(0.0, 0.0, 9.0, 9.0), 1.0);
+            Kind::ALL.iter().enumerate().map(one).collect::<Vec<_>>()
+        };
+        let before = all(st);
+        f(st);
+        let after = all(st);
+        Kind::ALL.iter().zip(before.iter().zip(&after)).filter(|x| x.1 .0 != x.1 .1).map(|x| *x.0).collect()
+    }
+    #[test]
+    fn a_card_is_only_painted_when_it_would_look_different() {
+        let mut st = example();
+        let place = |k| Kind::ALL.iter().position(|x| *x == k).unwrap();
+        // Settings that have nothing to do with the cards, such as a step of a slider.
+        assert_eq!(changed(&mut st, |st| (st.cfg.bar.shelf_strength, st.cfg.bar.icon_size, st.cfg.look.shadow_strength) = (0.4, 20.0, 0.3)), []);
+        // What belongs to one of them.
+        assert_eq!(changed(&mut st, |st| st.now += 60), [Kind::Clock]);
+        assert_eq!(changed(&mut st, |st| st.now += 86_400), [Kind::Title, Kind::Clock, Kind::Calendar, Kind::Note]);
+        assert_eq!(changed(&mut st, |st| st.stats.cpu = 0.5), [Kind::System]);
+        assert_eq!(changed(&mut st, |st| st.todos.push(smooth_core::store::Todo { text: "x".into(), done: false, day: st.today() })), [Kind::Todo]);
+        assert_eq!(changed(&mut st, |st| st.todos[0].done = true), [Kind::Todo]);
+        assert_eq!(changed(&mut st, |st| st.cfg.weather.units = smooth_core::config::Units::Fahrenheit), [Kind::Weather]);
+        assert_eq!(changed(&mut st, |st| st.desk.asked = Some((place(Kind::Power), Session::Restart))), [Kind::Power]);
+        assert_eq!(changed(&mut st, |st| drop(st.icons.borrow_mut().insert(view::PICTURE.into(), None))), [Kind::Picture]);
+        st.desk.writing = Some(place(Kind::Note));
+        assert_eq!(changed(&mut st, |st| drop(st.drafts.insert(Field::Desk, TextBox::new("Milk")))), [Kind::Note]);
+        // What belongs to all of them.
+        assert_eq!(changed(&mut st, |st| st.pal.accent = smooth_core::color::rgb(0x123456)), Kind::ALL);
+        assert_eq!(changed(&mut st, |st| st.look.transparency = false), Kind::ALL);
+        assert_eq!(changed(&mut st, |st| st.cfg.look.font = "Georgia".into()), Kind::ALL);
+        assert_eq!(changed(&mut st, |st| st.desk.arranging = true), Kind::ALL);
+        assert_eq!(changed(&mut st, |st| st.desk.chosen = Some(0)), [Kind::Title]);
+        assert_ne!(world(&st, 1), world(&st, 2), "another wallpaper");
+    }
+    #[test]
+    fn a_card_that_stays_where_it_is_keeps_its_window() {
+        let m = |id| Monitor { id, name: "D1".into(), x: 0, y: 0, w: 1920, h: 1080, scale: 1.0, primary: true };
+        let pane = |n: usize, text: &str, x: f32, screen: isize| Pane {
+            card: Card { item: Item { text: text.into(), ..Default::default() }, n, light_ink: n == 0 },
+            win: n as isize,
+            screen: m(screen),
+            area: rect(0.0, 0.0, 1920.0, 1000.0),
+            r: rect(x, 0.0, 10.0, 10.0),
+            unit: 1.0,
+            out: Out::default(),
+            seen: true,
+            stale: false,
+            stamp: 0,
+        };
+        let one = pane(1, "a", 0.0, 1);
+        let mut same = pane(1, "a", 0.0, 1);
+        (same.win, same.stale, same.card.light_ink) = (9, true, true);
+        assert!(one.lies_like(&same));
+        for other in [pane(2, "a", 0.0, 1), pane(1, "b", 0.0, 1), pane(1, "a", 5.0, 1), pane(1, "a", 0.0, 2)] {
+            assert!(!one.lies_like(&other));
+        }
+    }
+    #[test]
+    fn a_note_goes_on_next_to_the_settings() {
+        let (note, cards) = (DeskState { writing: Some(1), ..Default::default() }, DeskState { arranging: true, ..Default::default() });
+        for beside in [What::Settings(Page::General), What::Welcome(0)] {
+            assert!(takes_keys(&note, Some(&beside)) && !takes_keys(&cards, Some(&beside)));
+        }
+        assert!(!takes_keys(&note, Some(&What::Start)), "that one is typed into");
+        assert!(takes_keys(&note, None) && takes_keys(&cards, None) && !takes_keys(&DeskState::default(), None));
+    }
+    #[test]
+    fn a_note_is_kept_when_the_typing_pauses_but_never_too_late() {
+        let first = Instant::now();
+        let after = |s: f32| (keep_at(first, first + Duration::from_secs_f32(s)) - first).as_secs_f32();
+        assert!((after(0.0) - 1.5).abs() < 0.01 && (after(4.0) - 5.5).abs() < 0.01);
+        assert!((after(9.5) - 10.0).abs() < 0.01 && (after(9.99) - 10.0).abs() < 0.01);
     }
     #[test]
     fn the_strip_leaves_the_title_free() {

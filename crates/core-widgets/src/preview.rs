@@ -87,6 +87,9 @@ pub(crate) fn render_cards(
     cards: &[Json],
 ) -> Result<Rendering, WidgetError> {
     let hex = hex_of(&look)?;
+    if crate::cards::too_many(cards) {
+        return Err(failed("too many cards"));
+    }
     for card in cards {
         let mut plain = card.clone();
         let light = plain.as_object_mut().and_then(|card| card.remove("light"));
@@ -274,6 +277,9 @@ mod tests {
         };
         assert!(refused(&card), "it does not say what is behind it");
         card["light"] = json!(true);
+        let many = vec![card.clone(); 41];
+        let error = render_cards(missing, Path::new("C:/none"), look, &many).unwrap_err();
+        assert!(error.to_string().contains("too many"), "{error}");
         card["kind"] = json!("moon");
         assert!(refused(&card));
     }

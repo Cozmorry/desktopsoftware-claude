@@ -75,9 +75,10 @@ export function sizeOf(kind: DeskKind, size: DeskSize): [number, number] {
   return sizes[size];
 }
 
-/** Pixels for one unit of a card. */
-export function unitOf(area: Box): number {
-  return Math.max(0.5, Math.min(area.w / MEANT.w, area.h / MEANT.h));
+/** Pixels for one unit of a card. `dpi`: the scale of Windows on that screen; 96 is 100 %. */
+export function unitOf(area: Box, dpi = 96): number {
+  const scale = dpi / 96;
+  return scale * Math.max(0.5, Math.min(2, area.w / scale / MEANT.w, area.h / scale / MEANT.h));
 }
 
 /** The free part of a screen, seen from its corner. On the lock screen there are no bars. */

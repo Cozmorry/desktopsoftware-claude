@@ -870,7 +870,7 @@ impl App {
                     if here(&self.shown.menu) {
                         self.close_menu();
                     }
-                    if matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_))) {
+                    if matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_))) && self.st.desk.writing.is_none() {
                         // What is typed now goes elsewhere.
                         self.set_field(None);
                     }
@@ -1355,6 +1355,7 @@ impl App {
             }
             Msg::Wallpaper(small, accent, blurred) => {
                 st.wallpaper = Some(Bitmap::new(small.w, small.h, small.bgra));
+                self.desk.walls += 1;
                 self.walls = blurred.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
                 let accent = accent.unwrap_or(smooth_core::color::rgb(0x7aa2f7));
                 let glass = !self.walls.is_empty();
@@ -2608,6 +2609,8 @@ impl App {
     }
 
     pub fn save(&mut self) {
+        // Utility: a note that is being typed belongs to it.
+        self.keep_note(false);
         let u = std::mem::take(&mut self.unsaved);
         let st = &self.st;
         let mut ok = true;

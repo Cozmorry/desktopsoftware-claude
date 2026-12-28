@@ -754,3 +754,4 @@ Windows changes the picture there by itself. Choose “Picture” in its setting
 Your administrator has chosen the picture there = Obraz wybrał tam administrator
 Batteries = Baterie
 Choose a picture for the lock screen in Windows first = Najpierw wybierz w Windows obraz ekranu blokady
+Choose a photo from a drive of this computer = Wybierz zdjęcie z dysku tego komputera

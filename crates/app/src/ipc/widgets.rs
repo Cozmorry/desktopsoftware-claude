@@ -229,7 +229,7 @@ pub async fn widgets_cards(
 /// Asks for a picture for a card on the desktop. None: the user changed their mind.
 #[tauri::command]
 pub async fn widgets_choose_picture() -> Result<Option<String>, String> {
-    jobs::blocking(|| Ok(core_widgets::picture::choose())).await
+    jobs::blocking(|| core_widgets::picture::choose().map_err(|error| error.to_string())).await
 }
 
 /// Lets the user arrange the cards on the desktop itself.

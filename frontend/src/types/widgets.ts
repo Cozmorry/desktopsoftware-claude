@@ -194,6 +194,8 @@ export interface WidgetScreen {
   height: number;
   /** What bars leave free: left, top, width, height. */
   work?: [number, number, number, number];
+  /** Its scale in Windows: 96 is 100 %. */
+  dpi?: number;
   /** Windows has a taskbar for it. */
   taskbar: boolean;
 }

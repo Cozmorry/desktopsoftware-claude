@@ -54,6 +54,7 @@ impl Fake {
             width: 1920,
             height: 1080,
             work: [0, 0, 1920, 1032],
+            dpi: 96,
             handle: 0,
         });
     }

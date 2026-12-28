@@ -757,3 +757,4 @@ Windows changes the picture there by itself. Choose “Picture” in its setting
 Your administrator has chosen the picture there = Tu administrador ha elegido la imagen de esa pantalla
 Batteries = Baterías
 Choose a picture for the lock screen in Windows first = Elige antes en Windows una imagen para la pantalla de bloqueo
+Choose a photo from a drive of this computer = Elige una foto de una unidad de este equipo

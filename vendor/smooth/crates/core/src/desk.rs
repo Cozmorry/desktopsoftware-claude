@@ -92,6 +92,25 @@ fn tolerant<'d, D: Deserializer<'d>>(d: D) -> Result<Vec<Item>, D::Error> {
     Ok(all.into_iter().filter_map(|m| if let Maybe::Yes(i) = m { Some(i) } else { None }).collect())
 }
 
+/// The cards of a settings file that cannot be read, as they are written there. The next save would drop them, with their texts.
+pub fn lost(text: &str) -> Vec<toml::Value> {
+    let Ok(t) = text.parse::<toml::Table>() else { return vec![] };
+    match t.get("desktop").and_then(|d| d.get("items")) {
+        Some(toml::Value::Array(all)) => all.iter().enumerate().filter(|(n, i)| *n >= MOST || Item::deserialize((*i).clone()).is_err()).map(|i| i.1.clone()).collect(),
+        // Not even a list.
+        Some(other) => vec![other.clone()],
+        None => vec![],
+    }
+}
+
+/// Can this be the photo of a card? One on a drive of this computer: to open one from the network would tell the other side who
+/// is asking.
+pub fn photo(path: &str) -> bool {
+    let b = path.as_bytes();
+    let drive = b.len() > 7 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/');
+    path.is_empty() || drive && path.chars().count() <= 1000 && !path.chars().any(char::is_control)
+}
+
 impl Default for Desktop {
     fn default() -> Self {
         Self { on: false, lock: false, items: first() }
@@ -122,7 +141,7 @@ impl Desktop {
         for i in &mut self.items {
             (i.x, i.y) = (i.x.clamp(-whole, whole), i.y.clamp(-whole, whole));
             i.text = clean(&i.text);
-            if i.file.chars().any(char::is_control) || i.file.chars().count() > TEXT_MOST {
+            if !photo(&i.file) {
                 i.file.clear();
             }
             i.lock &= i.kind.on_lock_screen();
@@ -171,6 +190,12 @@ pub fn factor(w: f32, h: f32) -> f32 {
     } else {
         1.0
     }
+}
+
+/// Pixels for one unit of a card on a screen with this free part, in pixels, and this scale of Windows. The editor in the app
+/// has the same (`unitOf` in desk.ts).
+pub fn unit(w: f32, h: f32, scale: f32) -> f32 {
+    scale * factor(w / scale, h / scale)
 }
 
 /// Which part of the way from left to right and from top to bottom an anchor is at.
@@ -327,6 +352,34 @@ mod tests {
         assert_eq!(crate::config::Config::parse(&text), c);
         c.desktop.items.clear();
         assert_eq!(crate::config::Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn only_photos_of_this_computer() {
+        for ok in ["", r"C:\Pictures\a.jpg", "d:/my photos/a.png"] {
+            assert!(photo(ok), "{ok}");
+        }
+        for bad in [r"\\server\share\a.jpg", "//server/share/a.jpg", r"\\?\UNC\server\a.jpg", "https://example.com/a.jpg", "a.jpg", "C:a.jpg.png", "C:\\a\n.jpg"] {
+            assert!(!photo(bad), "{bad}");
+        }
+        let mut d = Desktop { items: vec![Item { kind: Kind::Picture, file: r"\\server\share\a.jpg".into(), ..Default::default() }], ..Default::default() };
+        d.repair();
+        assert_eq!(d.items[0].file, "");
+    }
+    #[test]
+    fn a_unit_is_what_the_editor_in_the_app_counts_with() {
+        // Free width and height, dots per inch, pixels for one unit. desk.test.ts reads these lines.
+        const UNITS: [(f32, f32, f32, f32); 7] = [
+            (1920.0, 1000.0, 96.0, 1.0),
+            (1366.0, 720.0, 96.0, 0.711),
+            (2560.0, 1360.0, 120.0, 1.333),
+            (3840.0, 2100.0, 144.0, 2.0),
+            (5120.0, 2800.0, 96.0, 2.0),
+            (1280.0, 660.0, 144.0, 0.75),
+            (800.0, 560.0, 144.0, 0.75),
+        ];
+        for (w, h, dpi, one) in UNITS {
+            assert!((unit(w, h, dpi / 96.0) - one).abs() < 0.001, "{w} x {h} at {dpi}: {}", unit(w, h, dpi / 96.0));
+        }
     }
     #[test]
     fn nothing_that_cannot_be_seen_stays_in_a_text() {

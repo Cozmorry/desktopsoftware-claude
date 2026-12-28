@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { invoke } from '../../lib/bridge';
 import { WIDGET_DEFAULTS } from '../../lib/widgetDefaults';
@@ -71,6 +71,42 @@ describe('the editor of the cards', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Text' }), { target: { value: 'Milk\nTea' } });
     expect(items()[5]).toMatchObject({ text: 'Milk\nTea' });
     expect(items()[5]!.edited).toBeGreaterThan(0);
+  });
+
+  it('asks before it removes what somebody has written, and keeps the keyboard in the editor', async () => {
+    const [title, clock, , , , note] = WIDGET_DEFAULTS.desktopItems;
+    open({}, { desktopItems: [title!, { ...note!, text: 'Milk' }, clock!] });
+    const card = screen.getByRole('button', { name: 'Note card' });
+    card.focus();
+    fireEvent.keyDown(card, { key: 'Delete' });
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(useWidgetsStore.getState().pending).toEqual({});
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Note card' }), { key: 'Delete' });
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove' }));
+    expect(items().map(({ kind }) => kind)).toEqual(['title', 'clock']);
+    // The next card, then the one before it, then the desktop itself.
+    expect(screen.getByRole('button', { name: 'Clock card' })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'Delete' });
+    expect(screen.getByRole('button', { name: 'Title card' })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'Delete' });
+    expect(items()).toEqual([]);
+    expect(screen.getByRole('group', { name: 'Your desktop' })).toHaveFocus();
+  });
+
+  it('says why a photo was refused', async () => {
+    open({}, { desktopItems: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Photo' }));
+    call.mockRejectedValue(new Error('This photo is not on a drive of this PC.'));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a photo' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^This photo is not on a drive of this PC\.$/);
+  });
+
+  it('says that a trial leaves the lock screen alone', () => {
+    open({ trial: true });
+    expect(screen.queryByText(/your lock screen stays as it is/)).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: 'Lock screen' }));
+    expect(screen.getByText(/your lock screen stays as it is/)).toBeInTheDocument();
   });
 
   it('warns before anybody can read notes on the lock screen, and offers no clock there', () => {

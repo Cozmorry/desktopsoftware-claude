@@ -30,7 +30,21 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
         unsafe { (*(l.0 as *mut WINDOWPOS)).flags |= SWP_NOZORDER };
         return LRESULT(0);
     }
+    if m == WM_DPICHANGED {
+        // On its way to another screen a card has the size it needs already.
+        return LRESULT(0);
+    }
+    if for_all(m) {
+        return unsafe { DefWindowProcW(h, m, w, l) };
+    }
     unsafe { win::proc(h, m, w, l) }
+}
+/// Messages that Windows and Explorer send to every window. The one that hears about the system (`win::host`) takes care of
+/// them; from each card as well, everything would be done over and over again.
+fn for_all(m: u32) -> bool {
+    const REGISTERED: u32 = 0xC000;
+    let system = [WM_SETTINGCHANGE, WM_DISPLAYCHANGE, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_ENDSESSION, WM_WTSSESSION_CHANGE, WM_THEMECHANGED, WM_SYSCOLORCHANGE, WM_FONTCHANGE, WM_TIMECHANGE, WM_DEVICECHANGE];
+    system.contains(&m) || (REGISTERED..=0xFFFF).contains(&m)
 }
 
 fn register() {
@@ -157,7 +171,7 @@ pub fn before(card: isize) -> std::collections::HashSet<isize> {
 }
 
 /// Lay the cards right on top of the desktop, wherever that is at the moment. Costs next to nothing if they are there.
-/// `true` if something had to be moved.
+/// `true` if something had to be moved and the desktop may still be on its way.
 pub fn settle(cards: &[isize]) -> bool {
     if cards.is_empty() {
         return false;
@@ -192,12 +206,23 @@ pub fn settle(cards: &[isize]) -> bool {
         }
         set(*h, Some(after), None, SWP_SHOWWINDOW);
     }
-    true
+    // Without Explorer there is nothing to wait for. It says so when it is back.
+    icons.is_some()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_one_window_answers_for_all() {
+        for m in [WM_SETTINGCHANGE, WM_DISPLAYCHANGE, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_ENDSESSION, 0xC000, 0xC123, 0xFFFF] {
+            assert!(for_all(m), "{m:#x}");
+        }
+        for m in [WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_CHAR, WM_KEYDOWN, WM_ACTIVATE, WM_CAPTURECHANGED, WM_SETCURSOR, WM_APP + 1] {
+            assert!(!for_all(m), "{m:#x}");
+        }
+    }
 
     #[test]
     #[ignore = "opens small windows on the desktop"]

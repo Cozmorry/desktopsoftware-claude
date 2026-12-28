@@ -29,6 +29,8 @@ pub struct Display {
     pub height: i32,
     /// What bars leave free of it: left, top, width and height.
     pub work: [i32; 4],
+    /// Its scale in Windows: 96 is 100 %, 144 is 150 %.
+    pub dpi: u32,
     /// The `HMONITOR`, for this moment only.
     pub handle: isize,
 }
@@ -75,6 +77,14 @@ mod imp {
         DISPLAY_DEVICEW, EnumDisplayDevicesW, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR,
         MONITORINFO, MONITORINFOEXW,
     };
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+
+    fn dpi_of(monitor: HMONITOR) -> u32 {
+        let (mut across, mut down) = (96, 96);
+        // SAFETY: both numbers live during the call. On failure they stay.
+        unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut across, &mut down) };
+        across.max(96)
+    }
 
     fn text(units: &[u16]) -> String {
         let end = units.iter().position(|unit| *unit == 0);
@@ -246,6 +256,7 @@ mod imp {
                         work.right - work.left,
                         work.bottom - work.top,
                     ],
+                    dpi: dpi_of(handle),
                     handle: handle as isize,
                     device,
                 })

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { invoke } from '../lib/bridge';
+import { same } from '../lib/same';
 import type { WidgetOptions, WidgetStatus } from '../types/widgets';
 
 export type WidgetTask = 'try' | 'start' | 'stop' | 'autostart' | 'repair';
@@ -40,7 +41,6 @@ interface WidgetsState {
   repair: () => Promise<void>;
 }
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** State of the Widgets section, shared by its pages and the sidebar card. */

@@ -39,6 +39,11 @@ describe('the list of all widget options', () => {
     }
   });
 
+  it('does not take cards for changed because the backend orders their keys otherwise', () => {
+    const desktopItems = WIDGET_DEFAULTS.desktopItems.map((item) => Object.fromEntries(Object.entries(item).reverse()) as unknown as (typeof WIDGET_DEFAULTS.desktopItems)[number]);
+    expect(toDefaults({ ...WIDGET_DEFAULTS, desktopItems }, WIDGET_DEFAULTS, KEYS)).toEqual({});
+  });
+
   it('goes back to default without touching what belongs to the user', () => {
     const changed: WidgetOptions = { ...WIDGET_DEFAULTS, theme: 'dark', islands: ['pill', 'apps', 'status'], name: 'Ada', github: 'ada' };
     expect(toDefaults(changed, WIDGET_DEFAULTS, KEYS)).toEqual({ theme: 'auto', islands: WIDGET_DEFAULTS.islands });

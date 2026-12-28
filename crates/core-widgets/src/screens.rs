@@ -24,6 +24,8 @@ pub struct Screen {
     pub height: i32,
     /// What bars leave free of it: left, top, width and height.
     pub work: [i32; 4],
+    /// Its scale in Windows: 96 is 100 %. The size of the desktop cards depends on it.
+    pub dpi: u32,
     /// Windows has a taskbar for it, whether it is to be seen now or not.
     pub taskbar: bool,
 }
@@ -76,6 +78,7 @@ mod imp {
                 width: display.width,
                 height: display.height,
                 work: display.work,
+                dpi: display.dpi,
             })
             .collect()
     }
@@ -104,6 +107,11 @@ mod tests {
         if let Some(first) = screens.first() {
             assert!(first.primary && first.taskbar && first.width > 0);
             assert!(first.work[2] > 0 && first.work[2] <= first.width);
+            assert!(
+                screens
+                    .iter()
+                    .all(|screen| (96..=960).contains(&screen.dpi))
+            );
             assert!(screens.iter().all(|screen| is_key(&screen.key)));
         }
     }

@@ -1,6 +1,6 @@
 import type { WidgetOptions } from '../../types/widgets';
 import { GLASS_APPS } from './catalog';
-import { same } from './settings';
+import { same } from '../../lib/same';
 import type { OptionKey } from './settings';
 
 /** A few options that make sense together, for Minimal control. */

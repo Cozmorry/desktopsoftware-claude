@@ -279,6 +279,12 @@ pub fn restore_now(patience: Duration) {
     let _ = rx.recv_timeout(patience);
 }
 
+/// Is it time for another picture while the session is locked? `age`: how long the last one has been there; none is always out
+/// of date.
+fn worth_it(awake: bool, age: Option<Duration>) -> bool {
+    awake || age.is_none_or(|a| a >= EVERY * 3)
+}
+
 impl App {
     fn lock_wanted(&self) -> bool {
         let d = &self.st.cfg.desktop;
@@ -315,6 +321,8 @@ impl App {
         self.lock.locked = on;
         self.cancel(Tick::Lock);
         if on {
+            // The screen is said to be off by now, but this one is about to be seen.
+            self.lock.at = None;
             self.lock_renew();
         } else {
             self.desk_look();
@@ -333,12 +341,13 @@ impl App {
         if self.lock.locked {
             self.later(Tick::Lock, EVERY.as_millis() as u64);
             // Nobody can see it now. `lock_lit` makes up for it.
-            if !self.awake() && self.lock.at.is_some_and(|t| t.elapsed() < EVERY * 3) {
+            if !worth_it(self.awake(), self.lock.at.map(|t| t.elapsed())) {
                 return;
             }
         }
         if self.lock.busy {
-            self.lock.again = true;
+            // The next one counts as well, whether anybody can see it or not.
+            (self.lock.again, self.lock.at) = (true, None);
             return;
         }
         if lockscreen::source() != Source::Picture {
@@ -412,6 +421,12 @@ pub fn onto(gfx: &smooth_compose::Gfx, st: &crate::state::State, wall: &Bitmap, 
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_picture_is_made_when_the_session_is_locked_however_young_the_last_one_is() {
+        assert!(worth_it(false, None), "what `locked` asks for");
+        assert!(!worth_it(false, Some(EVERY)) && worth_it(false, Some(EVERY * 3)));
+        assert!(worth_it(true, Some(EVERY)));
+    }
     #[test]
     fn a_card_lies_on_the_picture() {
         let mut p = Pixels { w: 4, h: 1, bgra: [100, 100, 100, 255].repeat(4) };

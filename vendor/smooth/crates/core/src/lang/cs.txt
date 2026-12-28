@@ -755,3 +755,4 @@ Windows changes the picture there by itself. Choose “Picture” in its setting
 Your administrator has chosen the picture there = Obrázek tam vybral správce
 Batteries = Baterie
 Choose a picture for the lock screen in Windows first = Nejprve ve Windows vyberte obrázek pro zamykací obrazovku
+Choose a photo from a drive of this computer = Vyberte fotografii z disku tohoto počítače

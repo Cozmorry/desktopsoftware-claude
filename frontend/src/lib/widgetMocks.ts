@@ -1,4 +1,4 @@
-import type { WidgetOptions, WidgetStatus } from '../types/widgets';
+import type { DeskItem, WidgetOptions, WidgetStatus } from '../types/widgets';
 import { WIDGET_DEFAULTS } from './widgetDefaults';
 
 // Made-up widgets for the browser preview, which can't start programs.
@@ -7,6 +7,11 @@ import { WIDGET_DEFAULTS } from './widgetDefaults';
 // `smooth --render layers` (git-ignored); without them the preview stays empty.
 // A wallpaper.jpg in the same folder stands in for the one of the desktop.
 const query = new URLSearchParams(window.location.search);
+/** It sends the keys of a card in alphabetical order. */
+const asTheBackend = (options: WidgetOptions): WidgetOptions => ({
+  ...options,
+  desktopItems: options.desktopItems.map((item) => Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : 1))) as unknown as DeskItem),
+});
 const status: WidgetStatus = {
   support: query.get('windows') === '10' ? 'windows10' : 'full',
   windowsBuild: query.get('windows') === '10' ? 19045 : 26100,
@@ -25,7 +30,7 @@ const status: WidgetStatus = {
     { key: 'DISPLAY#ACR0B96#1', number: 1, name: 'EK220Q H3', primary: true, x: 0, y: 0, width: 1920, height: 1080, taskbar: true },
     { key: 'DISPLAY#DHI0866#2', number: 2, name: 'LM22-B201SW', primary: false, x: 1920, y: 0, width: 1920, height: 1080, taskbar: query.get('taskbar') !== '0' },
   ],
-  options: { ...WIDGET_DEFAULTS },
+  options: asTheBackend(WIDGET_DEFAULTS),
   optionsError: null,
 };
 
@@ -91,10 +96,10 @@ export async function mockWidgets(command: string, args?: Record<string, unknown
       Object.assign(status, { running: false, trial: false, taskbarHidden: false });
       break;
     case 'widgets_configure':
-      status.options = { ...status.options, ...(args?.patch as Partial<WidgetOptions>) } as WidgetOptions;
+      status.options = asTheBackend({ ...status.options, ...(args?.patch as Partial<WidgetOptions>) } as WidgetOptions);
       break;
     case 'widgets_repair':
-      Object.assign(status, { options: { ...WIDGET_DEFAULTS }, optionsError: null });
+      Object.assign(status, { options: asTheBackend(WIDGET_DEFAULTS), optionsError: null });
       break;
     case 'widgets_autostart':
       status.startWithWindows = args?.enabled === true;

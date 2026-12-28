@@ -677,9 +677,18 @@ pub fn same(now: Option<&Json>, given: &Json) -> bool {
 }
 
 /// Moves a file that can't be read out of the way: `config.broken.toml`.
+/// Never in place of a file that was kept earlier: that may be the only one
+/// with a card the user has written.
 pub fn set_aside(path: &Path) -> Result<(), WidgetError> {
-    std::fs::rename(path, path.with_extension("broken.toml"))
-        .map_err(|error| WidgetError::Settings(error.to_string()))
+    let now = std::fs::read(path).ok();
+    let copy = (1..=99)
+        .map(|number| match number {
+            1 => path.with_extension("broken.toml"),
+            _ => path.with_extension(format!("broken-{number}.toml")),
+        })
+        .find(|copy| !copy.exists() || std::fs::read(copy).ok() == now)
+        .unwrap_or_else(|| path.with_extension("broken.toml"));
+    std::fs::rename(path, copy).map_err(|error| WidgetError::Settings(error.to_string()))
 }
 
 /// Marks the first-run window as seen.

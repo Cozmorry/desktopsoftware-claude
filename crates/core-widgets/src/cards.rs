@@ -43,6 +43,8 @@ const MOST: usize = 40;
 const TEXT_MOST: usize = 2000;
 /// Places are ten-thousandths of the screen.
 const WHOLE: i64 = 10_000;
+/// No note is newer than this, in seconds.
+const LATEST: i64 = 1 << 40;
 
 /// What there is before anybody has changed anything.
 pub(crate) fn defaults() -> Json {
@@ -73,6 +75,25 @@ pub(crate) fn defaults() -> Json {
     ])
 }
 
+/// A text as the widgets take it over from the file: lines are fine, other
+/// signs that can't be seen are not.
+fn clean(text: &str) -> String {
+    text.replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .chars()
+        .map(|sign| {
+            if sign.is_control() && sign != '\n' {
+                ' '
+            } else {
+                sign
+            }
+        })
+        .take(TEXT_MOST)
+        .collect()
+}
+
+/// A card in the file as the widgets take it. Whatever comes out of here is
+/// accepted again by [`write`]: the page sends the whole list with every change.
 fn read_card(table: &dyn TableLike) -> Option<Json> {
     let mut card = Map::new();
     let text = |key: &str| match table.get(key) {
@@ -88,8 +109,10 @@ fn read_card(table: &dyn TableLike) -> Option<Json> {
     };
     let switch = |key: &str| table.get(key).map_or(Some(false), Item::as_bool);
     let number = |key: &str| table.get(key).map_or(Some(0), Item::as_integer);
-    card.insert("kind".into(), json!(choice("kind", KINDS)?));
-    card.insert("lock".into(), json!(switch("lock")?));
+    let kind = choice("kind", KINDS)?;
+    card.insert("kind".into(), json!(kind));
+    let lock = switch("lock")? && ON_LOCK.contains(&kind);
+    card.insert("lock".into(), json!(lock));
     card.insert("screen".into(), json!(text("screen")?));
     card.insert("anchor".into(), json!(choice("anchor", ANCHORS)?));
     for key in ["x", "y"] {
@@ -97,10 +120,11 @@ fn read_card(table: &dyn TableLike) -> Option<Json> {
     }
     card.insert("size".into(), json!(choice("size", SIZES)?));
     card.insert("style".into(), json!(choice("style", STYLES)?));
-    card.insert("text".into(), json!(text("text")?));
-    card.insert("file".into(), json!(text("file")?));
+    card.insert("text".into(), json!(clean(text("text")?)));
+    let file = Some(text("file")?).filter(|file| is_picture(file));
+    card.insert("file".into(), json!(file.unwrap_or_default()));
     card.insert("seconds".into(), json!(switch("seconds")?));
-    card.insert("edited".into(), json!(number("edited")?));
+    card.insert("edited".into(), json!(number("edited")?.clamp(0, LATEST)));
     Some(Json::Object(card))
 }
 
@@ -153,13 +177,13 @@ fn write_card(new: &Json, known: &[String]) -> Option<Table> {
     if lock && !ON_LOCK.contains(&kind) {
         return None;
     }
-    let screen = text("screen", 300).filter(|key| {
+    let screen = new.get("screen")?.as_str().filter(|key| {
         key.is_empty() || crate::screens::is_key(key) || known.iter().any(|k| k == key)
     })?;
     let edited = new
         .get("edited")?
         .as_i64()
-        .filter(|when| (0..=1 << 40).contains(when))?;
+        .filter(|when| (0..=LATEST).contains(when))?;
     card.insert("kind", value(kind));
     card.insert("lock", value(lock));
     card.insert("screen", value(screen));
@@ -191,16 +215,41 @@ pub(crate) fn write(new: &Json, old: Option<&Item>) -> Option<Item> {
             })
         })
         .unwrap_or_default();
-    let cards: Vec<Table> = list
+    let mut cards: Vec<Table> = list
         .iter()
         .map(|card| write_card(card, &known))
         .collect::<Option<_>>()?;
+    // The page doesn't know of those that can't be read. They stay in the
+    // file, or a slip made there by hand would cost the user the note.
+    cards.extend(old.map(unreadable).unwrap_or_default());
     if cards.is_empty() {
         return Some(value(Array::new()));
     }
     Some(Item::ArrayOfTables(
         cards.into_iter().collect::<ArrayOfTables>(),
     ))
+}
+
+/// The cards in the file that make no sense, or are of a newer version.
+fn unreadable(item: &Item) -> Vec<Table> {
+    let tables: Vec<Table> = match item {
+        Item::ArrayOfTables(tables) => tables.iter().cloned().collect(),
+        _ => item
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| Some(entry.as_inline_table()?.clone().into_table()))
+            .collect(),
+    };
+    tables
+        .into_iter()
+        .filter(|table| read_card(table).is_none())
+        .collect()
+}
+
+/// Whether there are more of them than there can be.
+pub(crate) fn too_many(cards: &[Json]) -> bool {
+    cards.len() > MOST
 }
 
 /// The same check for cards that are only to be painted.
@@ -279,6 +328,46 @@ mod tests {
             .collect();
         assert_eq!(kinds, ["clock", "note"]);
         assert_eq!(cards[0]["size"], "medium");
+    }
+
+    #[test]
+    fn what_is_in_the_file_never_blocks_a_change() {
+        let long = "x".repeat(2500);
+        let text = format!(
+            r#"items = [
+                {{ kind = "picture", file = '\\server\share\a.jpg' }},
+                {{ kind = "picture", file = 'C:\Pictures\a.jpg' }},
+                {{ kind = "clock", lock = true, edited = -5, x = 99999 }},
+                {{ kind = "note", text = "a\tb{long}", screen = "Monitor 2", edited = 9000000000000000000 }},
+            ]"#
+        );
+        let file: DocumentMut = text.parse().unwrap();
+        let cards = read(&file["items"]).unwrap();
+        assert_eq!(cards[0]["file"], "", "not from the network");
+        assert_eq!(cards[1]["file"], "C:\\Pictures\\a.jpg");
+        assert_eq!(cards[2]["lock"], false);
+        assert!(cards[3]["text"].as_str().unwrap().starts_with("a b"));
+        assert!(write(&cards, Some(&file["items"])).is_some());
+        assert!(cards.as_array().unwrap().iter().all(valid));
+    }
+
+    #[test]
+    fn a_note_with_a_slip_in_it_survives_a_change_in_the_app() {
+        for text in [
+            "[[items]]\nkind = \"note\"\ntext = \"Mine\"\nsize = \"smal\"\n[[items]]\nkind = \"clock\"\n",
+            "items = [{ kind = \"note\", text = \"Mine\", size = \"smal\" }, { kind = \"clock\" }]\n",
+        ] {
+            let mut file: DocumentMut = text.parse().unwrap();
+            let cards = read(&file["items"]).unwrap();
+            assert_eq!(cards.as_array().unwrap().len(), 1);
+            file["items"] = write(&json!([]), Some(&file["items"])).unwrap();
+            let after = file.to_string();
+            assert!(
+                after.contains("text = \"Mine\"") && !after.contains("clock"),
+                "{after}"
+            );
+            assert_eq!(read(&file["items"]), Some(json!([])));
+        }
     }
 
     /// The same names, limits and first cards as in the widgets' own source.

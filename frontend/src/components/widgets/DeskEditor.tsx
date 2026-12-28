@@ -1,5 +1,5 @@
 import { ExternalLink, FolderOpen, LockKeyhole, Monitor, Move, Trash2 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { invoke } from '../../lib/bridge';
 import { cn } from '../../lib/cn';
@@ -7,6 +7,7 @@ import { openPath } from '../../lib/links';
 import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { DeskItem, DeskKind, DeskPicture, DeskSize, DeskStyle, WidgetOptions, WidgetScreen } from '../../types/widgets';
 import { Button } from '../ui/Button';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Switch } from '../ui/Switch';
 import { areaOf, cleanText, freePlace, inside, kindInfo, KINDS, localSeconds, MOST_CARDS, newItem, place, put, sizeOf, snap, TEXT_MOST, unitOf } from './desk';
@@ -28,7 +29,8 @@ const STYLES: { value: DeskStyle; label: string }[] = [
   { value: 'glass', label: 'Glass' }, { value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'plain', label: 'None' },
 ];
 /** Used in the browser and while Windows hasn't said which screens there are. */
-const ANY_SCREEN: Pick<WidgetScreen, 'key' | 'x' | 'y' | 'width' | 'height'> = { key: '', x: 0, y: 0, width: 1920, height: 1080 };
+const ANY_SCREEN: Pick<WidgetScreen, 'key' | 'x' | 'y' | 'width' | 'height' | 'dpi'> = { key: '', x: 0, y: 0, width: 1920, height: 1080 };
+const messageOf = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure));
 /** A press that moves less than this is only a click. */
 const SLIP = 4;
 
@@ -95,7 +97,7 @@ function CardOptions({ item, town, onChange, onRemove }: { item: DeskItem; town:
       const file = await invoke<string | null>('widgets_choose_picture');
       if (file) onChange({ file });
     } catch (failure) {
-      setError(String(failure));
+      setError(messageOf(failure));
     }
   };
   return (
@@ -148,6 +150,10 @@ export function DeskEditor({ options }: { options: WidgetOptions }) {
   const [screenKey, setScreenKey] = useState('');
   const [moving, setMoving] = useState<{ index: number; box: Box } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The card that is to go, although something is written on it. */
+  const [asking, setAsking] = useState<number | null>(null);
+  /** After a card is gone: which one in the row has the keyboard then. */
+  const refocus = useRef<number | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const wallpaper = useWallpaper();
   const darkBehind = useDarkBehind(wallpaper.image);
@@ -159,7 +165,7 @@ export function DeskEditor({ options }: { options: WidgetOptions }) {
   /** How a card says that it is on this screen. */
   const own = !main || screen.key === main.key ? '' : screen.key;
   const area = areaOf(screen, lock);
-  const unit = unitOf(area);
+  const unit = unitOf(area, screen.dpi);
   const items = options.desktopItems;
   const here = items.map((item, index) => ({ item, index })).filter(({ item }) => item.lock === lock && (lock || item.screen === own || (own === '' && item.screen === main?.key)));
 
@@ -176,10 +182,20 @@ export function DeskEditor({ options }: { options: WidgetOptions }) {
   const change = (next: DeskItem[]) => apply({ desktopItems: next });
   const update = (index: number, patch: Partial<DeskItem>) => change(items.map((item, n) => (n === index ? { ...item, ...patch } : item)));
   const remove = (index: number) => {
+    refocus.current = cards.findIndex((card) => card.index === index);
     known.current.clear();
+    setAsking(null);
     setChosen(null);
     change(items.filter((_, n) => n !== index));
   };
+  const askToRemove = (index: number) => (items[index]?.text.trim() ? setAsking(index) : remove(index));
+  useEffect(() => {
+    const place = refocus.current;
+    if (place === null || !stage.current) return;
+    refocus.current = null;
+    const left = stage.current.querySelectorAll<HTMLElement>('button');
+    (left[Math.min(place, left.length - 1)] ?? stage.current).focus();
+  });
   const add = (kind: DeskKind) => {
     const item = newItem(kind, lock, own);
     const [w, h] = sizeOf(kind, item.size);
@@ -215,7 +231,7 @@ export function DeskEditor({ options }: { options: WidgetOptions }) {
   const key = (card: StageCard) => (event: KeyboardEvent<HTMLButtonElement>) => {
     const step = (event.shiftKey ? 1 : 12) * unit;
     const by = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key];
-    if (event.key === 'Delete') remove(card.index);
+    if (event.key === 'Delete') askToRemove(card.index);
     else if (by) update(card.index, put(inside({ ...card.box, x: card.box.x + by[0]!, y: card.box.y + by[1]! }, area), area));
     else return;
     event.preventDefault();
@@ -225,7 +241,7 @@ export function DeskEditor({ options }: { options: WidgetOptions }) {
     try {
       await invoke('widgets_arrange');
     } catch (failure) {
-      setError(String(failure));
+      setError(messageOf(failure));
     }
   };
 
@@ -253,9 +269,10 @@ export function DeskEditor({ options }: { options: WidgetOptions }) {
           </span>
         </Note>
       )}
+      {(lock || options.lockOn) && status?.trial && <Note tone="warn">While you are trying the widgets, your lock screen stays as it is. Turn them on to have cards there.</Note>}
       {personal && <Note tone="warn">Anybody who sees your locked PC can read the notes and to-dos on it.</Note>}
       <div
-        ref={stage} role="group" aria-label={lock ? 'Your lock screen' : 'Your desktop'}
+        ref={stage} role="group" tabIndex={-1} aria-label={lock ? 'Your lock screen' : 'Your desktop'}
         className="relative w-full select-none overflow-hidden rounded-[var(--r-md)] border border-[var(--glass-border)]"
         style={{ containerType: 'inline-size', aspectRatio: `${screen.width} / ${screen.height}`, maxWidth: `calc(74vh * ${screen.width / screen.height})`, marginInline: 'auto', background: 'var(--mesh)' }}
         onPointerDown={(event) => event.target === event.currentTarget && setChosen(null)}
@@ -292,12 +309,20 @@ export function DeskEditor({ options }: { options: WidgetOptions }) {
         </div>
         <div className="rounded-[var(--r-md)] p-3.5" style={{ background: 'var(--surface-sunken)' }}>
           {picked ? (
-            <CardOptions key={picked.index} item={picked.item} town={options.town !== null} onChange={(patch) => update(picked.index, patch)} onRemove={() => remove(picked.index)} />
+            <CardOptions key={picked.index} item={picked.item} town={options.town !== null} onChange={(patch) => update(picked.index, patch)} onRemove={() => askToRemove(picked.index)} />
           ) : (
             <p className="py-3 text-center text-[12.5px] text-muted">Click a card to change its size, background and text.</p>
           )}
         </div>
       </div>
+      <ConfirmDialog
+        open={asking !== null}
+        title={`Remove this ${asking === null ? 'card' : kindInfo(items[asking]?.kind ?? 'note').label.toLowerCase()}?`}
+        body="What is written on it goes, too. “Undo last change” brings it back until you close the app."
+        confirmLabel="Remove" tone="danger"
+        onCancel={() => setAsking(null)}
+        onConfirm={() => asking !== null && remove(asking)}
+      />
     </div>
   );
 }

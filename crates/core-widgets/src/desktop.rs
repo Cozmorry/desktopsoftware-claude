@@ -767,6 +767,12 @@ mod tests {
         let kept = std::fs::read(desktop.data.join("config.broken.toml")).unwrap();
         assert_eq!(kept, b"[bar\norder");
         desktop.repair().unwrap();
+        // Another one doesn't take its place.
+        std::fs::write(desktop.settings_file(), "[look\n").unwrap();
+        desktop.repair().unwrap();
+        let read = |name: &str| std::fs::read(desktop.data.join(name)).unwrap();
+        assert_eq!(read("config.broken.toml"), b"[bar\norder");
+        assert_eq!(read("config.broken-2.toml"), b"[look\n");
         std::fs::remove_dir_all(&desktop.data).unwrap();
     }
 

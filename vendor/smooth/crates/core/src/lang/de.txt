@@ -755,3 +755,4 @@ Windows changes the picture there by itself. Choose “Picture” in its setting
 Your administrator has chosen the picture there = Dein Administrator hat das Bild dort festgelegt
 Batteries = Akkus
 Choose a picture for the lock screen in Windows first = Wähle zuerst in Windows ein Bild für den Sperrbildschirm
+Choose a photo from a drive of this computer = Wähle ein Foto von einem Laufwerk dieses Computers

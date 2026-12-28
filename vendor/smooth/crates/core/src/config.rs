@@ -763,11 +763,34 @@ impl Config {
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
-        if t.parse::<toml::Table>().is_err() {
-            // A slip made by hand would otherwise be lost for good with the next change.
-            let _ = std::fs::copy(path, path.with_extension("broken.toml"));
-        }
+        // A slip made by hand would otherwise be lost for good with the next change.
+        Config::keep_copy(path, &t, t.parse::<toml::Table>().is_err());
         Config::parse(&t).offer(&t)
+    }
+    /// Utility: keep a file that makes no sense (`broken`), or one with cards of the desktop that cannot be read, next to the
+    /// settings: `config.broken.toml`. Once, and never in place of a copy with other cards that are lost.
+    fn keep_copy(path: &Path, text: &str, broken: bool) {
+        let lost = crate::desk::lost(text);
+        if !broken && lost.is_empty() || text.trim().is_empty() {
+            return;
+        }
+        for n in 1..=9 {
+            let copy = path.with_extension(if n == 1 { "broken.toml".to_string() } else { format!("broken-{n}.toml") });
+            let free = match std::fs::read_to_string(&copy) {
+                Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+                Ok(old) => {
+                    let kept = crate::desk::lost(&old);
+                    if old == text || !broken && lost.iter().all(|l| kept.contains(l)) {
+                        return;
+                    }
+                    old.parse::<toml::Table>().is_ok() && kept.iter().all(|k| lost.contains(k))
+                }
+            };
+            if free {
+                let _ = std::fs::copy(path, copy);
+                return;
+            }
+        }
     }
     /// Utility: whether this file has been told of the islands that came later.
     pub fn knows_the_new(text: &str) -> bool {
@@ -790,9 +813,7 @@ impl Config {
     pub fn reload(path: &Path) -> Option<Config> {
         let text = crate::store::read(path)?;
         let good = text.parse::<toml::Table>().is_ok_and(|t| !t.is_empty());
-        if !good {
-            let _ = std::fs::copy(path, path.with_extension("broken.toml"));
-        }
+        Config::keep_copy(path, &text, !good);
         good.then(|| Config::parse(&text).offer(&text))
     }
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
@@ -992,6 +1013,42 @@ mod tests {
         assert_eq!(c.downloads, Downloads { sources: vec![DownloadSource::BattleNet, DownloadSource::Steam], tell: false });
     }
 
+    #[test]
+    fn a_card_that_cannot_be_read_is_kept_in_a_copy() {
+        let dir = std::env::temp_dir().join(format!("smooth-cards-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("config.toml");
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
+        let cards = |text: &str, size: &str| format!("[desktop]\non = true\n[[desktop.items]]\nkind = \"note\"\ntext = \"{text}\"\nsize = \"{size}\"\n[[desktop.items]]\nkind = \"clock\"\n");
+        // All is well: no copy.
+        std::fs::write(&file, cards("fine", "small")).unwrap();
+        assert_eq!(Config::load(&file).desktop.items.len(), 2);
+        assert_eq!(read("config.broken.toml"), None);
+        // A slip in the note, and that only once.
+        let first = cards("first", "smal");
+        std::fs::write(&file, &first).unwrap();
+        for _ in 0..2 {
+            assert_eq!(Config::load(&file).desktop.items.len(), 1);
+            assert_eq!(Config::reload(&file).unwrap().desktop.items.len(), 1);
+        }
+        assert_eq!((read("config.broken.toml"), read("config.broken-2.toml")), (Some(first.clone()), None));
+        // Another one, and a file that makes no sense at all: neither takes the place of the first note.
+        let second = cards("second", "big");
+        for text in [second.as_str(), "[desktop\n"] {
+            std::fs::write(&file, text).unwrap();
+            Config::load(&file);
+        }
+        assert_eq!(read("config.broken.toml"), Some(first.clone()));
+        assert_eq!(read("config.broken-2.toml"), Some(second));
+        assert_eq!(read("config.broken-3.toml").as_deref(), Some("[desktop\n"));
+        // A copy in which nothing is lost can go.
+        std::fs::write(dir.join("config.broken.toml"), "[look]\n").unwrap();
+        std::fs::write(&file, &first).unwrap();
+        Config::load(&file);
+        assert_eq!(read("config.broken.toml"), Some(first));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
     #[test]
     fn values_are_clamped() {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
