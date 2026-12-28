@@ -1,7 +1,6 @@
 import type { ViewId } from '../../types/models';
 import type { WidgetOptions } from '../../types/widgets';
 import { GLASS_APPS, ISLANDS, PANELS } from './catalog';
-import { TOOLS } from './features';
 
 const listed = (parts: (string | false)[]) => parts.filter(Boolean).join(', ');
 const some = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
@@ -35,7 +34,7 @@ export function summaryOf(view: ViewId, options: WidgetOptions): string {
     case 'widgetAccounts':
       return listed([options.town ? options.town.name : 'No town yet', options.calendars.length > 0 && some(options.calendars.length, 'calendar'), options.github !== '' && 'GitHub']);
     case 'widgetInside':
-      return `${ISLANDS.length} widgets for the bar, ${TOOLS.length} tools`;
+      return `${ISLANDS.length} widgets for the bar, all tools and shortcuts`;
     default:
       return '';
   }

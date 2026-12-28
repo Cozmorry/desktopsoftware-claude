@@ -63,6 +63,11 @@ describe('parseChangelog', () => {
     expect(parseReleaseNotes('2.0.0', '')).toBeNull();
   });
 
+  it('drops the marks of emphasis, but not a star that means something', () => {
+    const [release] = parseChangelog('## [1.0.0] - 2026-01-01\n\n### Added\n\n- **Reset** for one, and *Undo last change*. Finds *.tmp and 2 * 3.\n');
+    expect(release?.changes.new).toEqual(['Reset for one, and Undo last change. Finds *.tmp and 2 * 3.']);
+  });
+
   it('formats dates without time-zone drift', () => {
     expect(formatReleaseDate('2026-12-01')).toContain('2026');
     expect(formatReleaseDate('soon')).toBe('soon');
