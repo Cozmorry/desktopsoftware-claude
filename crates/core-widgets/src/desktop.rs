@@ -34,6 +34,8 @@ const SET_UP_NOTE: &str = "starts-with-windows.txt";
 /// The accent of Windows as it is installed.
 const DEFAULT_ACCENT: &str = "#0078d4";
 
+/// How long signing in may take until there is a taskbar.
+const DESKTOP_TIME: Duration = Duration::from_secs(120);
 const START_TIME: Duration = Duration::from_secs(12);
 /// It gives Explorer two seconds to bring the taskbar back.
 const QUIT_TIME: Duration = Duration::from_secs(12);
@@ -233,7 +235,7 @@ impl Desktop {
             Mode::Full => &[],
         };
         let started = self.run(switches)?;
-        self.wait_for_start(&started)
+        self.wait_for_start(&started, START_TIME)
     }
 
     /// The user turns them on. In place of the taskbar they also come back at
@@ -342,7 +344,37 @@ impl Desktop {
             .is_some())
     }
 
-    fn wait_for_start(&self, started: &UserProcess) -> Result<(), WidgetError> {
+    /// Whether they are to be there after signing in: they were on, and
+    /// "Start with Windows" is, here and in Task Manager.
+    fn comes_back(&self, entry: Option<bool>) -> bool {
+        entry == Some(true) && self.program.is_file() && !self.data.join(OFF_NOTE).exists()
+    }
+
+    /// Windows has started the app at sign-in. It gets to the ordinary startup
+    /// entries only later, on a busy PC more than a minute later, so the
+    /// widgets are started from here as soon as there is a desktop. The entry
+    /// stays; the program does nothing when it is there already.
+    pub fn come_up(&self) -> Result<bool, WidgetError> {
+        let wanted = || self.comes_back(StartupManager::new().user_entry_enabled(STARTUP_NAME));
+        if !wanted() || support() == Support::None {
+            return Ok(false);
+        }
+        let ready = wait_until(DESKTOP_TIME, || {
+            self.running().is_some() || imp::has_taskbar()
+        });
+        // It may have taken a while, and they may be off or on by now.
+        if !ready || self.running().is_some() || !wanted() {
+            return Ok(false);
+        }
+        let started = self.run(&[SIGN_IN])?;
+        // The startup entry was faster by a moment.
+        if started.wait(0).is_some() && self.running().is_some() {
+            return Ok(false);
+        }
+        self.wait_for_start(&started, DESKTOP_TIME).map(|()| true)
+    }
+
+    fn wait_for_start(&self, started: &UserProcess, time: Duration) -> Result<(), WidgetError> {
         let since = Instant::now();
         loop {
             if let Some((pid, _)) = self.running() {
@@ -359,7 +391,7 @@ impl Desktop {
                     "the widgets closed again right after starting",
                 ));
             }
-            if since.elapsed() > START_TIME {
+            if since.elapsed() > time {
                 return Err(desktop_error("the widgets didn't start in time"));
             }
             std::thread::sleep(Duration::from_millis(100));
@@ -589,7 +621,7 @@ mod imp {
         FOLDERID_LocalAppData, FOLDERID_Programs, SHGetKnownFolderPath,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        FindWindowW, GWLP_USERDATA, GetWindowLongPtrW, GetWindowThreadProcessId,
+        FindWindowW, GWLP_USERDATA, GetShellWindow, GetWindowLongPtrW, GetWindowThreadProcessId,
     };
     use windows_sys::core::GUID;
 
@@ -621,6 +653,14 @@ mod imp {
         }
         let _ = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
             .delete_subkey_all(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Smooth");
+    }
+
+    /// Whether Explorer has come so far that there is a desktop and a taskbar.
+    pub fn has_taskbar() -> bool {
+        let class: Vec<u16> = "Shell_TrayWnd\0".encode_utf16().collect();
+        unsafe {
+            !GetShellWindow().is_null() && !FindWindowW(class.as_ptr(), std::ptr::null()).is_null()
+        }
     }
 
     /// The program has one hidden window, titled with its data folder. Its
@@ -669,6 +709,9 @@ mod imp {
         None
     }
     pub fn forget_installation() {}
+    pub fn has_taskbar() -> bool {
+        false
+    }
     pub fn running(_data: &Path) -> Option<(u32, Mode)> {
         None
     }
@@ -752,6 +795,26 @@ mod tests {
         desktop.note_off(false).unwrap();
         assert!(!note.exists());
         desktop.note_off(false).unwrap();
+        std::fs::remove_dir_all(&desktop.data).unwrap();
+    }
+
+    #[test]
+    fn comes_back_after_signing_in_only_if_it_was_on() {
+        let desktop = empty("comes-back");
+        std::fs::create_dir_all(&desktop.data).unwrap();
+        assert!(!desktop.comes_back(Some(true)), "there is no program");
+        std::fs::write(&desktop.program, "").unwrap();
+        assert!(desktop.comes_back(Some(true)));
+        assert!(
+            !desktop.comes_back(Some(false)),
+            "switched off, maybe in Task Manager"
+        );
+        assert!(!desktop.comes_back(None));
+        desktop.note_off(true).unwrap();
+        assert!(
+            !desktop.comes_back(Some(true)),
+            "the user had turned them off"
+        );
         std::fs::remove_dir_all(&desktop.data).unwrap();
     }
 

@@ -126,6 +126,15 @@ pub fn take_over(app: &AppHandle, first: bool) {
                 Err(error) => record(&app, operation, detail, &Err(error.to_string())),
             }
         }
+        if std::env::args().any(|arg| arg == core_system::autostart::AUTOSTART_ARG) {
+            let detail = "Started the widgets after signing in";
+            match desktop.come_up() {
+                Ok(false) => {}
+                Ok(true) => record(&app, "widgets.start", detail, &Ok(())),
+                Err(error) => record(&app, "widgets.start", detail, &Err(error.to_string())),
+            }
+            return;
+        }
         if !first {
             return;
         }

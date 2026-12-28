@@ -51,6 +51,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - **The levels of wireless devices** on the bar are read again every 90 seconds. Before,
   they could stay old for as long as you used the bar.
+- **The widgets came up to a minute and a half after signing in**, and the app said they were
+  off until then. Windows starts ordinary programs late when it is busy. Now the app, which
+  Windows starts at once, brings them up as soon as there is a desktop.
 - **NVIDIA's icon was missing** among the tray icons you can pin. NVIDIA gives it only to
   the first taskbar after you sign in, so the bar now has one that opens the NVIDIA App
   and the NVIDIA Control Panel. The same for AMD Software, should its icon not come.
