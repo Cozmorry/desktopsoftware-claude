@@ -317,7 +317,7 @@ pub fn run() {
             keyboard::keyboard_labels,
             keyboard::keyboard_preview,
             keyboard::keyboard_state,
-            keyboard::keyboard_screen,
+            overlay::overlay_screen,
             keyboard::keyboard_monitors,
             ipc::commands::get_settings,
             ipc::commands::update_settings,

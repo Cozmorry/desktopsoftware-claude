@@ -28,7 +28,8 @@ on, and it can also be switched from the overlay controls (Alt+W).
   or, with *Move them separately*, anywhere of its own.
 - **Monitors**: one, several or all of them; the main one to begin with. A chosen
   monitor that is unplugged is remembered, and meanwhile the keys show on the
-  main one.
+  main one. *Follow the mouse* instead puts them on the monitor the pointer is
+  on. The performance statistics have the same two choices of their own.
 
 Sliders and dragging show on the screen at once; the file is written when you let
 go.
@@ -63,15 +64,22 @@ The state of a lock key is told only for a lock key that is shown.
 
 ## How it works
 
-- The keys are drawn by click-through windows (`index.html#overlay`). On the
-  main monitor it is the performance overlay's window, which shows either or
-  both; every other chosen monitor has a window of its own (`overlay-kb-2`),
-  in the same WebView2 browser processes. One window across all monitors was
+- The keys and the performance statistics are drawn by the same click-through
+  windows (`index.html#overlay`), one per monitor that has either (`overlay`,
+  `overlay-2`, ...), in the same WebView2 browser processes. A window is not
+  tied to a monitor: when the choice or the mouse changes, the one no longer
+  needed moves (without hiding, so nothing takes the focus). While following,
+  a window left over stays, empty, for the way back. One window across all monitors was
   not used: a web view has one scale, which is wrong with mixed scaling, and
   the surface would cover the gaps and monitors that were not chosen.
 - Monitors plugged in or out and a moved taskbar arrive as `WM_DISPLAYCHANGE`
   and `WM_SETTINGCHANGE` on a hidden window of its own thread, which exists only
-  while the keys are on or the page is open. Nothing is polled.
+  while the statistics or keys are on or the Keyboard page is open.
+- Following the mouse is the one thing that is polled: that thread asks
+  `GetCursorPos` twice a second, only while the switch is on and there is more
+  than one monitor, so the move comes up to half a second after the pointer.
+  It costs two wake-ups a second. A mouse hook, or Raw Input for the mouse,
+  would be woken by every movement of a mouse that reports 8000 times a second.
 - Lock keys are read with `GetKeyState` on the input thread: at the start, 80 ms
   after such a key is pressed, and once a second while one is shown (another
   program can switch them). A background thread's reading can lag, so a press

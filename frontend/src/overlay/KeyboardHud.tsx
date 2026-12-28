@@ -16,7 +16,7 @@ function useWindowSize() {
   return size;
 }
 
-/** The keys on one monitor; on the main one in the window of the statistics. */
+/** The keys on one monitor, in the same window as the statistics. */
 export function KeyboardHud({ settings, letters, label, area = WHOLE }: { settings: KeyboardSettings; letters: Record<number, string>; label: string; area?: Area | undefined }) {
   const store = usePresses(label);
   const screen = useWindowSize();

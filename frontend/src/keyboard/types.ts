@@ -25,6 +25,8 @@ export interface KeyboardSettings {
   mouseY: number;
   /** Keys of the monitors to draw on: none is the main one, "all" is every one. */
   monitors: string[];
+  /** Draw on the monitor the mouse is on instead. */
+  followMouse: boolean;
   /** Opacity of the glass, 0-100. */
   opacity: number;
   style: KeyboardStyle;
@@ -64,8 +66,9 @@ export interface Area {
   height: number;
 }
 
-/** Mirrors `HudScreen` in crates/app/src/keyboard/screens.rs. */
+/** Mirrors `HudScreen` in crates/app/src/keyboard/screens.rs: what one HUD window draws. */
 export interface HudScreen {
+  stats: boolean;
   keys: boolean;
   area: Area;
 }

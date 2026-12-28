@@ -6,12 +6,15 @@ import { MasonryCell } from '../components/ui/MasonryCell';
 import { cn } from '../lib/cn';
 import type { SystemSnapshot } from '../types/metrics';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
+import { ScreensPicker } from '../keyboard/ScreensPicker';
+import type { KeyboardMonitor } from '../keyboard/types';
+import { useScreenAnswer } from '../keyboard/useScreens';
 import { prettyHotkey } from './keys';
 import { METRIC_GROUPS, OVERLAY_METRICS } from './metrics';
 import { ShortcutRecorder } from './ShortcutRecorder';
 import type { OverlayFontColor, OverlayLayout, OverlaySettings } from './types';
 
-export type ControlSection = 'metrics' | 'layout' | 'position' | 'style' | 'shortcut';
+export type ControlSection = 'metrics' | 'layout' | 'position' | 'monitors' | 'style' | 'shortcut';
 
 const LAYOUTS: { value: OverlayLayout; label: string; hint: string; icon: LucideIcon }[] = [
   { value: 'stacked', label: 'Stacked', hint: 'Label and value rows', icon: Rows3 },
@@ -78,6 +81,23 @@ function Slider({ label, value, onChange }: { label: string; value: number; onCh
   );
 }
 
+/** Which monitors show the statistics; small in the panel. */
+function Monitors({ settings, update }: { settings: OverlaySettings; update: (patch: Partial<OverlaySettings>) => unknown }) {
+  const bento = useContext(Bento);
+  const monitors = useScreenAnswer<KeyboardMonitor[]>('keyboard_monitors', settings.enabled) ?? [];
+  return (
+    <ScreensPicker
+      what="statistics"
+      compact={!bento}
+      monitors={monitors}
+      chosen={settings.monitors}
+      follow={settings.followMouse}
+      onChange={(chosen) => void update({ monitors: chosen })}
+      onFollow={(followMouse) => void update({ followMouse })}
+    />
+  );
+}
+
 /**
  * The overlay options, used by the Alt+W control panel and the Overlay page.
  * `sections` picks which blocks show (the panel filters them with chips).
@@ -87,7 +107,7 @@ export function OverlayControls({
   update,
   snapshot,
   hotkeys,
-  sections = ['metrics', 'layout', 'position', 'style', 'shortcut'],
+  sections = ['metrics', 'layout', 'position', 'monitors', 'style', 'shortcut'],
   bento = false,
   columns = 'md:grid-cols-2 2xl:grid-cols-3',
 }: {
@@ -114,6 +134,14 @@ export function OverlayControls({
   return (
     <Bento.Provider value={bento}>
     <div className={bento ? cn(MASONRY_GRID, 'grid-cols-1', columns) : 'flex flex-col gap-3'}>
+      {show('monitors') && (
+        <Cell span="">
+          <Block title="Monitors" hint="Where the statistics show.">
+            <Monitors settings={settings} update={update} />
+          </Block>
+        </Cell>
+      )}
+
       {show('metrics') &&
         METRIC_GROUPS.map((group) => {
           const metrics = OVERLAY_METRICS.filter((metric) => metric.group === group);

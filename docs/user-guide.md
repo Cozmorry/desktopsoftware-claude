@@ -24,6 +24,14 @@ The left navigation collapses to a narrow rail and expands when you hover over i
 
 At its top you switch between **Utility**, **Booster** (Driver Booster) and **Widgets**.
 
+## Overlay on several monitors
+
+In the **Alt+W** panel, or under **Monitor > Overlay**, click the monitors that
+should show the statistics (the main one to begin with), or switch on *Follow
+the mouse*. The position counts within each monitor. A chosen monitor that is
+unplugged is remembered, and meanwhile the main one is used. The panel itself
+opens on the monitor the mouse is on.
+
 ## Keyboard on the screen
 
 Under **Monitor > Keyboard**. Choose keys on the drawing of the keyboard or take

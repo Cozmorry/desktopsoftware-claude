@@ -8,6 +8,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Overlay on the monitor you want.** Choose one, several or all monitors for the
+  statistics, in the Alt+W panel or on the Overlay page, or switch on *Follow the
+  mouse* to have them go where the pointer is (the keys on screen have the same
+  switch). The Alt+W panel now opens on the monitor the mouse is on.
 - **Keyboard on the screen.** A new page under Monitor draws your keys and mouse,
   side buttons included, over games and apps and lights them up as you press them.
   Choose any keys, their look, a size from 50 to 250 percent (one for both, or one

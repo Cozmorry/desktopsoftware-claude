@@ -13,16 +13,17 @@ import { useOverlaySettings } from './useOverlaySettings';
 
 /**
  * A HUD window: a transparent, click-through layer over a whole monitor (the
- * shell sets that up). The one on the main monitor draws the statistics, the
- * keys, or both; the ones on other monitors draw the keys.
+ * shell sets that up, and moves it). It draws the statistics, the keys, both
+ * or neither, as that monitor is chosen for.
  */
 export function OverlayHud() {
   const { settings } = useOverlaySettings();
   const snapshot = useLiveSnapshot();
   const keyboard = useKeyboardSettings(true);
   const label = insideTauri ? getCurrentWindow().label : 'overlay';
-  const main = label === 'overlay';
-  const screen = useScreenAnswer<HudScreen>('keyboard_screen');
+  // The shell says what this window's monitor gets. In the browser preview
+  // there is one window, which shows everything.
+  const screen = useScreenAnswer<HudScreen>('overlay_screen');
   const [app, setApp] = useState<AppSettings | null>(null);
   const systemDark = useSystemDark();
 
@@ -41,12 +42,12 @@ export function OverlayHud() {
 
   return (
     <div className="fixed inset-0 overflow-hidden">
-      {main && settings?.enabled && (
+      {settings?.enabled && (screen?.stats ?? !insideTauri) && (
         <OverlayPlacement settings={settings}>
           <OverlayReadout settings={settings} snapshot={snapshot} />
         </OverlayPlacement>
       )}
-      {keyboard.settings?.enabled && (screen?.keys ?? main) && (
+      {keyboard.settings?.enabled && (screen?.keys ?? !insideTauri) && (
         <KeyboardHud settings={keyboard.settings} letters={keyboard.letters} label={label} area={screen?.area} />
       )}
     </div>

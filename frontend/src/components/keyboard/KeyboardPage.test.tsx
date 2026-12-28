@@ -117,6 +117,8 @@ describe('Keyboard page', () => {
     expect(screen.getByRole('slider', { name: 'Mouse X' })).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Display 2: VG27AQ' }));
     expect(saved.monitors).toEqual(['DISPLAY#MAIN', 'DISPLAY#SIDE']);
+    fireEvent.click(screen.getByRole('switch', { name: 'Follow the mouse' }));
+    expect(saved.followMouse).toBe(true);
   });
 
   it('keeps a lock key lit while it is on', async () => {

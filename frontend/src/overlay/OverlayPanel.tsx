@@ -14,9 +14,9 @@ import { useLiveSnapshot } from './useLiveSnapshot';
 import { useOverlaySettings } from './useOverlaySettings';
 
 const TABS: { id: string; label: string; sections: ControlSection[] }[] = [
-  { id: 'all', label: 'All', sections: ['metrics', 'layout', 'position', 'style', 'shortcut'] },
+  { id: 'all', label: 'All', sections: ['monitors', 'metrics', 'layout', 'position', 'style', 'shortcut'] },
   { id: 'stats', label: 'Statistics', sections: ['metrics'] },
-  { id: 'layout', label: 'Layout', sections: ['layout', 'position'] },
+  { id: 'layout', label: 'Layout', sections: ['layout', 'position', 'monitors'] },
   { id: 'style', label: 'Style', sections: ['style', 'shortcut'] },
 ];
 

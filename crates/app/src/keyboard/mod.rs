@@ -16,7 +16,7 @@ mod input;
 mod parse;
 pub mod screens;
 #[cfg(windows)]
-mod watch;
+pub mod watch;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use core_system::displays;
 use serde::{Deserialize, Deserializer, Serialize};
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter};
 
 use crate::overlay;
 
@@ -71,6 +71,8 @@ pub struct KeyboardSettings {
     /// Keys of the monitors to draw on (see `screens`): none is the main one,
     /// "all" is every one. A monitor that is unplugged stays listed.
     pub monitors: Vec<String>,
+    /// Draw on the monitor the pointer is on instead.
+    pub follow_mouse: bool,
     /// Opacity of the glass, 0-100.
     pub opacity: u8,
     pub style: String,
@@ -121,6 +123,7 @@ impl Default for KeyboardSettings {
             mouse_x: 98,
             mouse_y: 96,
             monitors: Vec::new(),
+            follow_mouse: false,
             opacity: 55,
             style: "glass".to_owned(),
             pressed_color: "accent".to_owned(),
@@ -143,12 +146,7 @@ impl KeyboardSettings {
         if !SIZE_RANGE.contains(&self.size) || !SIZE_RANGE.contains(&self.mouse_size) {
             return Err("sizes go from 50 to 250 percent".to_owned());
         }
-        if self.monitors.len() > 32
-            || self
-                .monitors
-                .iter()
-                .any(|key| key != screens::ALL && !displays::is_key(key))
-        {
+        if !screens::valid(&self.monitors) {
             return Err("unknown monitor".to_owned());
         }
         check("style", &self.style, STYLES)?;
@@ -225,9 +223,6 @@ struct Running {
     shown: Vec<u16>,
     #[cfg(windows)]
     listener: Option<input::Listener>,
-    /// For the monitors, while the keys are on or their page is open.
-    #[cfg(windows)]
-    watcher: Option<watch::Watcher>,
 }
 
 /// Keyboard overlay settings (`keyboard-overlay.json` in the data folder) and
@@ -271,22 +266,17 @@ impl KeyboardStore {
         *self.sinks.huds.lock().unwrap() = labels;
     }
 
+    /// Whether the keys are on the screen or their page is open.
+    pub fn watched(&self) -> bool {
+        self.get().enabled || self.sinks.page.load(Ordering::Relaxed)
+    }
+
     /// Starts, restarts or stops the thread to match what is wanted.
     pub fn sync(&self, app: &AppHandle) {
         let mut running = self.running.lock().unwrap();
         let settings = self.get();
         let page = self.sinks.page.load(Ordering::Relaxed);
         self.sinks.hud.store(settings.enabled, Ordering::Relaxed);
-        #[cfg(windows)]
-        if !(settings.enabled || page) {
-            running.watcher = None;
-        } else if running.watcher.is_none() {
-            let handle = app.clone();
-            running.watcher = watch::Watcher::start(move || {
-                overlay::sync_hud(&handle);
-                let _ = handle.emit(SCREENS_EVENT, ());
-            });
-        }
         let shown = if settings.enabled || page {
             settings.shown()
         } else {
@@ -332,8 +322,6 @@ pub async fn keyboard_set(
     overlay::sync_hud(&app);
     store.sync(&app);
     let _ = app.emit(SETTINGS_EVENT, &settings);
-    // The windows stay, but which of them draws the keys may have changed.
-    let _ = app.emit(SCREENS_EVENT, ());
     Ok(settings)
 }
 
@@ -354,19 +342,6 @@ pub fn keyboard_preview(
 #[tauri::command]
 pub fn keyboard_state(store: tauri::State<'_, KeyboardStore>) -> parse::Input {
     store.sinks.last.lock().unwrap().clone()
-}
-
-/// Where the overlay window that asks may draw the keys.
-#[tauri::command]
-pub async fn keyboard_screen(
-    window: WebviewWindow,
-    store: tauri::State<'_, KeyboardStore>,
-) -> Result<screens::HudScreen, String> {
-    Ok(screens::screen_of(
-        window.label(),
-        &store.get().monitors,
-        &displays::list(),
-    ))
 }
 
 /// One monitor, for the picker and the preview.
@@ -406,17 +381,12 @@ pub async fn keyboard_monitors() -> Vec<KeyboardMonitor> {
     found
 }
 
-/// The chosen monitors while the keys are on, for the overlay windows.
-pub fn chosen_monitors(app: &AppHandle) -> Option<Vec<String>> {
-    let settings = app.try_state::<KeyboardStore>()?.get();
-    settings.enabled.then_some(settings.monitors)
-}
-
 /// The Keyboard page says whether it can be seen, so its preview lights up.
 #[tauri::command]
 pub fn keyboard_watch(app: AppHandle, store: tauri::State<'_, KeyboardStore>, active: bool) {
     store.sinks.page.store(active, Ordering::Relaxed);
     store.sync(&app);
+    overlay::watch_screens(&app);
 }
 
 /// The letters of the user's keyboard layout, by scan code.

@@ -73,7 +73,7 @@ export function OverlayPage() {
           <OverlayPreview settings={settings} snapshot={snapshot} />
         </GlassCard>
         <div className="xl:col-span-7">
-          <OverlayControls bento settings={settings} update={update} snapshot={snapshot} hotkeys={hotkeys} sections={['layout', 'position', 'style', 'shortcut']} columns="md:grid-cols-2" />
+          <OverlayControls bento settings={settings} update={update} snapshot={snapshot} hotkeys={hotkeys} sections={['layout', 'position', 'monitors', 'style', 'shortcut']} columns="md:grid-cols-2" />
         </div>
       </div>
       <div className="xl:col-span-12">

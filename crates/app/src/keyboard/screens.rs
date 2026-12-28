@@ -1,21 +1,24 @@
 // Copyright 2026 Tahsan Ahmed Rafat and contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Which monitors get the keys, and which overlay window covers each. No
-//! Windows calls, so all of it is tested with made-up monitors.
+//! Which monitors get the statistics and the keys, and which overlay window
+//! covers each. No Windows calls, so all of it is tested with made-up monitors.
 
-use core_system::displays::Display;
+use core_system::displays::{self, Display};
 use serde::Serialize;
-
-use crate::overlay::HUD_LABEL;
 
 /// Chosen instead of single monitors: every one, also ones plugged in later.
 pub const ALL: &str = "all";
-/// The window of the keys on a monitor that is not the main one, numbered
-/// like the monitor.
-pub const EXTRA_PREFIX: &str = "overlay-kb-";
+/// The first overlay window; the others are "overlay-2" and so on. A window
+/// is not tied to a monitor: it moves to where it is needed.
+pub const FIRST: &str = "overlay";
 
-/// The monitors that get the keys. None chosen means the main one, and so
+/// Whether a choice of monitors is one the UI could send.
+pub fn valid(chosen: &[String]) -> bool {
+    chosen.len() <= 32 && chosen.iter().all(|key| key == ALL || displays::is_key(key))
+}
+
+/// The monitors that get something. None chosen means the main one, and so
 /// does a choice of which none is plugged in (the choice itself is kept).
 pub fn targets<'a>(chosen: &[String], displays: &'a [Display]) -> Vec<&'a Display> {
     let found: Vec<&Display> = displays
@@ -28,39 +31,121 @@ pub fn targets<'a>(chosen: &[String], displays: &'a [Display]) -> Vec<&'a Displa
     displays.iter().filter(|d| d.primary).take(1).collect()
 }
 
-/// One overlay window: its label, and left, top, width and height of the
-/// monitor it covers. No rectangle: Windows told us of no monitor, so the
-/// window goes wherever the shell says the main one is.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Hud {
-    pub label: String,
-    pub rect: Option<[i32; 4]>,
+/// Where the statistics or the keys were asked to be.
+#[derive(Debug, Clone, Copy)]
+pub struct Choice<'a> {
+    pub monitors: &'a [String],
+    /// On the monitor of the pointer, whatever is chosen.
+    pub follow: bool,
 }
 
-/// The overlay windows there should be. The main window carries the
-/// statistics and the keys of the main monitor; every other chosen monitor
-/// has a window of its own. `keys` is the choice, `None` while they are off.
-pub fn plan(statistics: bool, keys: Option<&[String]>, displays: &[Display]) -> Vec<Hud> {
-    let targets = keys.map(|chosen| targets(chosen, displays));
-    let rect = |d: &Display| [d.x, d.y, d.width, d.height];
-    let main = displays.iter().find(|d| d.primary);
-    let keys_on_main = targets
-        .as_ref()
-        .is_some_and(|found| found.is_empty() || found.iter().any(|d| d.primary));
-    let mut plan = Vec::new();
-    if statistics || keys_on_main {
-        plan.push(Hud {
-            label: HUD_LABEL.to_owned(),
-            rect: main.map(rect),
-        });
+/// The monitors of a choice now. `pointer` is the handle of the monitor the
+/// pointer is on, asked only while something follows it.
+fn places<'a>(choice: Choice, displays: &'a [Display], pointer: Option<isize>) -> Vec<&'a Display> {
+    let under = choice
+        .follow
+        .then(|| displays.iter().find(|d| Some(d.handle) == pointer))
+        .flatten();
+    match under {
+        Some(display) => vec![display],
+        None => targets(choice.monitors, displays),
     }
-    for display in targets.into_iter().flatten().filter(|d| !d.primary) {
-        plan.push(Hud {
-            label: format!("{EXTRA_PREFIX}{}", display.number),
-            rect: Some(rect(display)),
-        });
+}
+
+/// One monitor that gets an overlay window.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Screen {
+    /// Empty when Windows told us of no monitor.
+    pub key: String,
+    /// Left, top, width and height; none means where the shell says the main
+    /// monitor is.
+    pub rect: Option<[i32; 4]>,
+    pub shows: HudScreen,
+}
+
+/// The monitors that need a window, the main one first. `None` for what is off.
+pub fn plan(
+    statistics: Option<Choice>,
+    keys: Option<Choice>,
+    displays: &[Display],
+    pointer: Option<isize>,
+) -> Vec<Screen> {
+    if displays.is_empty() {
+        let shows = HudScreen {
+            stats: statistics.is_some(),
+            keys: keys.is_some(),
+            area: WHOLE,
+        };
+        let screen = Screen {
+            key: String::new(),
+            rect: None,
+            shows,
+        };
+        return (shows.stats || shows.keys)
+            .then_some(screen)
+            .into_iter()
+            .collect();
     }
-    plan
+    let on = |choice: Option<Choice>| choice.map(|c| places(c, displays, pointer));
+    let (stats, keys) = (on(statistics), on(keys));
+    let has =
+        |found: &Option<Vec<&Display>>, key: &str| found.iter().flatten().any(|d| d.key == key);
+    let mut plan: Vec<(bool, Screen)> = displays
+        .iter()
+        .filter_map(|d| {
+            let shows = HudScreen {
+                stats: has(&stats, &d.key),
+                keys: has(&keys, &d.key),
+                area: area(d),
+            };
+            (shows.stats || shows.keys).then(|| {
+                let screen = Screen {
+                    key: d.key.clone(),
+                    rect: Some([d.x, d.y, d.width, d.height]),
+                    shows,
+                };
+                (d.primary, screen)
+            })
+        })
+        .collect();
+    plan.sort_by_key(|(primary, _)| !primary);
+    plan.into_iter().map(|(_, screen)| screen).collect()
+}
+
+/// Gives each screen of the plan a window: one that is there already, else one
+/// that is no longer needed (it moves), else a new one. Returns the label and
+/// the index into `wanted` for each window; no index is a window left over.
+pub fn assign(held: &[(String, String)], wanted: &[Screen]) -> Vec<(String, Option<usize>)> {
+    let mut taken: Vec<Option<usize>> = vec![None; held.len()];
+    let mut placed = vec![false; wanted.len()];
+    for (at, (_, key)) in held.iter().enumerate() {
+        if let Some(index) = wanted.iter().position(|screen| screen.key == *key)
+            && !placed[index]
+        {
+            taken[at] = Some(index);
+            placed[index] = true;
+        }
+    }
+    let mut new = Vec::new();
+    for (index, _) in placed.iter().enumerate().filter(|(_, placed)| !**placed) {
+        if let Some(free) = taken.iter().position(Option::is_none) {
+            taken[free] = Some(index);
+            continue;
+        }
+        let used = |label: &str| {
+            held.iter().any(|(l, _)| l == label) || new.iter().any(|(l, _)| l == label)
+        };
+        let label = std::iter::once(FIRST.to_owned())
+            .chain((2..).map(|n| format!("{FIRST}-{n}")))
+            .find(|label| !used(label))
+            .unwrap_or_default();
+        new.push((label, Some(index)));
+    }
+    held.iter()
+        .map(|(label, _)| label.clone())
+        .zip(taken)
+        .chain(new)
+        .collect()
 }
 
 /// The part of a monitor without the taskbar, as fractions of the monitor,
@@ -98,32 +183,20 @@ pub fn area(display: &Display) -> Area {
     }
 }
 
-/// What one overlay window is told about its monitor.
+/// What one overlay window is told to draw on its monitor.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct HudScreen {
-    /// Whether the keys belong on it.
+    pub stats: bool,
     pub keys: bool,
     pub area: Area,
 }
 
-pub fn screen_of(label: &str, chosen: &[String], displays: &[Display]) -> HudScreen {
-    let display = match label.strip_prefix(EXTRA_PREFIX) {
-        Some(number) => displays.iter().find(|d| number.parse() == Ok(d.number)),
-        None => displays.iter().find(|d| d.primary),
-    };
-    let Some(display) = display else {
-        return HudScreen {
-            keys: label == HUD_LABEL,
-            area: WHOLE,
-        };
-    };
-    HudScreen {
-        keys: targets(chosen, displays)
-            .iter()
-            .any(|d| d.key == display.key),
-        area: area(display),
-    }
-}
+/// A window with nothing to draw.
+pub const NOTHING: HudScreen = HudScreen {
+    stats: false,
+    keys: false,
+    area: WHOLE,
+};
 
 #[cfg(test)]
 mod tests {
@@ -176,27 +249,98 @@ mod tests {
         assert!(numbers(&[], &[]).is_empty());
     }
 
+    const MAIN: Option<Choice> = Some(Choice {
+        monitors: &[],
+        follow: false,
+    });
+
+    fn summary(plan: &[Screen]) -> Vec<(&str, bool, bool)> {
+        plan.iter()
+            .map(|s| (s.key.as_str(), s.shows.stats, s.shows.keys))
+            .collect()
+    }
+
     #[test]
-    fn one_window_per_monitor_and_the_statistics_stay_on_the_main_one() {
+    fn statistics_and_keys_each_have_their_own_choice() {
         let desk = desk();
-        let labels = |statistics, keys: Option<&[String]>| {
-            plan(statistics, keys, &desk)
-                .into_iter()
-                .map(|hud| hud.label)
-                .collect::<Vec<_>>()
-        };
         let second = ["DISPLAY#M2".to_owned()];
-        assert!(labels(false, None).is_empty());
-        assert_eq!(labels(true, None), ["overlay"]);
-        assert_eq!(labels(false, Some(&[])), ["overlay"]);
-        assert_eq!(labels(false, Some(&second)), ["overlay-kb-2"]);
-        assert_eq!(labels(true, Some(&second)), ["overlay", "overlay-kb-2"]);
+        let second = Some(Choice {
+            monitors: &second,
+            follow: false,
+        });
+        assert!(plan(None, None, &desk, None).is_empty());
         assert_eq!(
-            plan(false, Some(&second), &desk)[0].rect,
+            summary(&plan(MAIN, MAIN, &desk, None)),
+            [("DISPLAY#M1", true, true)]
+        );
+        assert_eq!(
+            summary(&plan(second, MAIN, &desk, None)),
+            [("DISPLAY#M1", false, true), ("DISPLAY#M2", true, false)]
+        );
+        assert_eq!(
+            plan(second, None, &desk, None)[0].rect,
             Some([1920, 0, 1920, 1080])
         );
         // No monitor known: the main window still opens.
-        assert_eq!(plan(false, Some(&[]), &[])[0].rect, None);
+        assert_eq!(plan(None, MAIN, &[], None)[0].rect, None);
+        assert!(plan(None, None, &[], None).is_empty());
+    }
+
+    #[test]
+    fn following_the_pointer_wins_over_the_choice() {
+        let mut desk = desk();
+        for (at, d) in desk.iter_mut().enumerate() {
+            d.handle = 10 + at as isize;
+        }
+        let all = [ALL.to_owned()];
+        let follow = Some(Choice {
+            monitors: &all,
+            follow: true,
+        });
+        assert_eq!(
+            summary(&plan(follow, None, &desk, Some(12))),
+            [("DISPLAY#M3", true, false)]
+        );
+        // Where the pointer is unknown, the choice counts.
+        assert_eq!(plan(follow, None, &desk, None).len(), 3);
+        assert_eq!(plan(follow, None, &desk, Some(99)).len(), 3);
+    }
+
+    #[test]
+    fn a_window_moves_rather_than_opening_another() {
+        let desk = desk();
+        let second = ["DISPLAY#M2".to_owned()];
+        let second = Some(Choice {
+            monitors: &second,
+            follow: false,
+        });
+        let held = |list: &[(&str, &str)]| {
+            list.iter()
+                .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+                .collect::<Vec<_>>()
+        };
+        let labels = |held: &[(String, String)], wanted: &[Screen]| assign(held, wanted);
+        let window = |label: &str, at: Option<usize>| (label.to_owned(), at);
+        let there = plan(second, None, &desk, None);
+        assert_eq!(labels(&[], &there), [window("overlay", Some(0))]);
+        assert_eq!(
+            labels(&held(&[("overlay", "DISPLAY#M1")]), &there),
+            [window("overlay", Some(0))]
+        );
+        // The one already there stays; a new one takes the other monitor.
+        let both = plan(MAIN, second, &desk, None);
+        assert_eq!(
+            labels(&held(&[("overlay", "DISPLAY#M2")]), &both),
+            [window("overlay", Some(1)), window("overlay-2", Some(0))]
+        );
+        // Left over.
+        assert_eq!(
+            labels(
+                &held(&[("overlay", "DISPLAY#M1"), ("overlay-2", "DISPLAY#M2")]),
+                &there
+            ),
+            [window("overlay", None), window("overlay-2", Some(0))]
+        );
     }
 
     #[test]
@@ -209,17 +353,5 @@ mod tests {
         assert!((area.height - 1040.0 / 1080.0).abs() < 1e-9);
         left.work = [0, 0, 0, 0];
         assert_eq!(super::area(&left), WHOLE);
-    }
-
-    #[test]
-    fn each_window_knows_whether_the_keys_are_its_own() {
-        let desk = desk();
-        let second = ["DISPLAY#M2".to_owned()];
-        assert!(!screen_of("overlay", &second, &desk).keys);
-        assert!(screen_of("overlay-kb-2", &second, &desk).keys);
-        assert!(!screen_of("overlay-kb-3", &second, &desk).keys);
-        assert!(screen_of("overlay", &[], &desk).keys);
-        assert!(screen_of("overlay", &[], &[]).keys);
-        assert!(!screen_of("overlay-kb-9", &[], &desk).keys);
     }
 }
