@@ -49,6 +49,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - **The levels of wireless devices** on the bar are read again every 90 seconds. Before,
   they could stay old for as long as you used the bar.
+- **NVIDIA's icon was missing** among the tray icons you can pin. NVIDIA gives it only to
+  the first taskbar after you sign in, so the bar now has one that opens the NVIDIA App
+  and the NVIDIA Control Panel. The same for AMD Software, should its icon not come.
 
 ## [1.5.5] - 2026-12-28
 

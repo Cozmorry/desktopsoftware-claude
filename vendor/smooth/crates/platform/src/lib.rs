@@ -17,6 +17,7 @@ pub mod image;
 pub mod keys;
 pub mod lockscreen;
 pub mod machine;
+pub mod makers;
 pub mod media;
 pub mod net;
 pub mod notify;

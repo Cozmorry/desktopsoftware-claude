@@ -112,6 +112,8 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
 - The levels of wireless devices are read every 90 seconds also while the bar is being used (batteries.rs).
 - The search button, downloads and the voice chat are on the bar from the start, and are put on
   an older bar once (config.rs, `bar.offered`).
+- The icons of NVIDIA and AMD in the notification area are stood in for when they do not
+  come by themselves (makers.rs, tray.rs, acts.rs, menu.rs).
 - A notification in the home panel has a right-click menu, with muting its program
   (state.rs, views/home.rs, views/menu.rs).
 - The task manager names the guard as a helper (views/taskman.rs, lang).

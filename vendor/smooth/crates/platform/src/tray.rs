@@ -1,6 +1,7 @@
 //! Notification-area icons. Programs send them to whatever window is called `Shell_TrayWnd`;
 //! this one stands in front of Explorer's, keeps a copy, and passes every message on.
 use crate::image::{self, Pixels};
+use crate::makers::{Maker, Makers};
 use crate::util::{hwnd, id, text};
 use crate::Post;
 use std::cell::RefCell;
@@ -25,11 +26,16 @@ pub struct Icon {
     pub tip: String,
     pub image: Option<std::sync::Arc<Pixels>>,
     pub hidden: bool,
+    /// Utility: this is not the icon of the program but one of ours, see `makers`.
+    pub maker: Option<Maker>,
     callback: u32,
     version: u32,
 }
 
 impl Icon {
+    pub(crate) fn of_maker(m: Maker, image: std::sync::Arc<Pixels>) -> Icon {
+        Icon { pin_key: format!("maker:{}", if m == Maker::Nvidia { "nvidia" } else { "amd" }), tip: m.name().into(), image: Some(image), maker: Some(m), ..Default::default() }
+    }
     pub fn available(&self) -> bool {
         !self.hidden && !self.of_windows() && self.image.is_some()
     }
@@ -255,9 +261,17 @@ impl Restart {
 
 struct Host {
     icons: Vec<Icon>,
+    /// Utility: those that stand in for some that do not come.
+    ours: Vec<Icon>,
     post: Post<Event>,
     restart: Restart,
 }
+impl Host {
+    fn all(&self) -> Vec<Icon> {
+        self.icons.iter().chain(&self.ours).cloned().collect()
+    }
+}
+thread_local!(static MAKERS: RefCell<Makers> = RefCell::default());
 thread_local!(static HOST: RefCell<Option<Host>> = const { RefCell::new(None) });
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 
@@ -427,7 +441,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                         Some(changed) => {
                             ok = LRESULT(1);
                             if changed {
-                                events.push((host.post.clone(), Event::Icons(host.icons.clone())));
+                                events.push((host.post.clone(), Event::Icons(host.all())));
                             }
                         }
                         None => ok = LRESULT(0),
@@ -449,13 +463,17 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                     first = FindWindowW(w!("Shell_TrayWnd"), None).ok();
                 }
+                // Outside of `HOST`: looking for a picture may let messages through.
+                let there = HOST.with_borrow(|host| host.as_ref().map(|h| h.icons.clone())).unwrap_or_default();
+                let ours = MAKERS.with(|m| m.try_borrow_mut().ok().map(|mut m| m.missing(&there)));
                 let mut ask = vec![];
                 let dead = HOST.with_borrow_mut(|host| {
                     let host = host.as_mut()?;
                     let n = host.icons.len();
                     host.icons.retain(|i| IsWindow(Some(hwnd(i.hwnd))).as_bool());
                     ask = host.restart.tick(bar, first == Some(h), &host.icons, window_pid);
-                    (n != host.icons.len()).then(|| (host.post.clone(), host.icons.clone()))
+                    let changed = ours.is_some_and(|o| o != host.ours && { host.ours = o; true });
+                    (n != host.icons.len() || changed).then(|| (host.post.clone(), host.all()))
                 });
                 if let Some((p, i)) = dead {
                     p(Event::Icons(i));
@@ -490,7 +508,7 @@ pub fn start(post: Post<Event>) {
         let Ok(hi) = GetModuleHandleW(None) else { return };
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi.into(), lpszClassName: w!("Shell_TrayWnd"), ..Default::default() };
         RegisterClassW(&wc);
-        HOST.set(Some(Host { icons: vec![], post, restart: Restart::default() }));
+        HOST.set(Some(Host { icons: vec![], ours: vec![], post, restart: Restart::default() }));
         let Ok(h) = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("Shell_TrayWnd"), None, WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None) else { return };
         // Programs look for the notification area inside.
         let _ = CreateWindowExW(Default::default(), w!("Static"), None, WS_CHILD, 0, 0, 0, 0, Some(h), None, Some(hi.into()), None);

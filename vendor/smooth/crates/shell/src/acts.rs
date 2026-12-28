@@ -445,6 +445,14 @@ impl App {
                 self.dirty |= topic::POWER;
             }
 
+            // Utility: ours do what the real ones would.
+            Act::Tray(i) | Act::TrayMenu(i) if self.st.tray.get(i).is_some_and(|t| t.maker.is_some()) => {
+                let Some((m, key)) = self.st.tray.get(i).and_then(|t| Some((t.maker?, t.pin_key.clone()))) else { return };
+                match crate::views::menu::programs_of(&self.st, m).first().map(|a| a.id.clone()).filter(|_| matches!(a, Act::Tray(_))) {
+                    Some(id) => self.launch(id, false),
+                    None => self.act(Act::Open(What::Menu(Menu::Maker(m, key))), at),
+                }
+            }
             Act::Tray(i) => {
                 let again = self.tray_click.take().is_some_and(|(k, t)| k == i && t.elapsed() < tray::double_click_time());
                 if !again {

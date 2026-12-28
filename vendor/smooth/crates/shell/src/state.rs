@@ -85,6 +85,8 @@ pub enum Menu {
     Card(usize),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
+    /// Utility: an icon of ours for a maker of graphics cards.
+    Maker(smooth_platform::makers::Maker, String),
     /// Utility: of the search button.
     Search,
 }

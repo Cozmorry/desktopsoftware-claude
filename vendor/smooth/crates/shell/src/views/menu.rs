@@ -30,6 +30,11 @@ pub fn question(st: &State, id: &str) -> String {
     };
     tr("Uninstall {}?").replace("{}", &name)
 }
+/// Utility: the installed programs of a maker of graphics cards, the most useful one first.
+pub fn programs_of(st: &State, m: smooth_platform::makers::Maker) -> Vec<&smooth_platform::apps::App> {
+    let found = m.opens(st.apps.iter().map(|a| (a.id.as_str(), a.name.as_str())));
+    found.iter().filter_map(|f| st.apps.iter().find(|a| a.id == f.0)).collect()
+}
 fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
     let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
@@ -204,6 +209,15 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 (0..usize::BITS).filter(|n| all >> n & 1 == 1).take(24).map(|n| i(if own >> n & 1 == 1 { g::CHECK } else { NONE }, &format!("CPU {n}"), Act::Task(Do::Affinity(*w, own ^ 1 << n)))),
             );
             v
+        }
+        Menu::Maker(m, key) => {
+            let mut rows: Vec<_> = programs_of(st, *m).into_iter().map(|a| i(g::WINDOW, &a.name, Act::Launch(a.id.clone()))).collect();
+            if !rows.is_empty() {
+                rows.push(None);
+            }
+            let (glyph, label) = if st.cfg.bar.tray_pins.contains(key) { (g::UNPIN, tr("Unpin from the bar")) } else { (g::PIN, tr("Pin to the bar")) };
+            rows.push(i(glyph, label, super::quick::toggle_pin(key.clone())));
+            rows
         }
         Menu::Tray(pid, key) => {
             let (glyph, label) = if st.cfg.bar.tray_pins.contains(key) { (g::UNPIN, tr("Unpin from the bar")) } else { (g::PIN, tr("Pin to the bar")) };
