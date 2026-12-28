@@ -57,9 +57,10 @@ pub fn start(post: Post<Vec<Device>>) -> Sender<Cmd> {
     crate::util::thread("batteries", move || {
         let mut memory = Memory::default();
         let mut on = false;
-        let mut wait = EVERY;
+        // A time, not a wait: `On` comes with every little change on the bar and must not put the next look off.
+        let mut due = Instant::now();
         loop {
-            match rx.recv_timeout(if on { wait } else { Duration::from_secs(86_400) }) {
+            match rx.recv_timeout(if on { due.saturating_duration_since(Instant::now()) } else { Duration::from_secs(86_400) }) {
                 Ok(Cmd::On(now)) if now == on => continue,
                 Ok(Cmd::On(now)) => on = now,
                 Ok(Cmd::Look) | Err(RecvTimeoutError::Timeout) => {}
@@ -67,7 +68,7 @@ pub fn start(post: Post<Vec<Device>>) -> Sender<Cmd> {
             }
             if on {
                 let all = memory.look();
-                wait = if all.iter().any(|d| d.percent.is_none()) { SOON } else { EVERY };
+                due = Instant::now() + if all.iter().any(|d| d.percent.is_none()) { SOON } else { EVERY };
                 post(all);
             }
         }

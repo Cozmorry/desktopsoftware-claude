@@ -25,6 +25,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
   1 to 9 and the arrow keys work as before; the mouse wheel goes through them, too. The
   grid stays the default.
 
+### Fixed
+
+- **The levels of wireless devices** on the bar are read again every 90 seconds. Before,
+  they could stay old for as long as you used the bar.
+
 ## [1.5.5] - 2026-12-28
 
 ### Added
