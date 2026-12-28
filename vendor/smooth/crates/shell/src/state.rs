@@ -519,14 +519,28 @@ pub struct State {
     pub autostart: bool,
 }
 
+/// Utility: the microphone in a call: off, in Windows or in the program; on, but silent; or somebody speaks into it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mic {
+    Muted,
+    Open,
+    Talking,
+}
+
 impl State {
-    /// Utility: whether the microphone of the call is off, in Windows or in the program, and whether somebody speaks into it.
-    pub fn voice_state(&self) -> (bool, bool) {
+    /// Utility: what the microphone of the call does.
+    pub fn voice_state(&self) -> Mic {
         use os::voice::Mark;
-        let Some(c) = &self.voice else { return (false, false) };
-        let muted = c.muted || self.voice_mark == Some(Mark::Muted);
-        // The program knows better than the meter whether it sends anything: it leaves out the noise of a room.
-        (muted, !muted && self.voice_mark.map_or(c.talking, |m| m == Mark::Talking))
+        let Some(c) = &self.voice else { return Mic::Open };
+        match self.voice_mark {
+            _ if c.muted => Mic::Muted,
+            Some(Mark::Muted) => Mic::Muted,
+            // The program knows better than the meter whether it sends anything: it leaves out the noise of a room.
+            Some(Mark::Talking) => Mic::Talking,
+            Some(_) => Mic::Open,
+            None if c.talking => Mic::Talking,
+            None => Mic::Open,
+        }
     }
     /// Utility: the accent of Windows, as it looks on what is shown.
     pub fn windows_accent(&self) -> Option<Color> {

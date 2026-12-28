@@ -82,16 +82,18 @@ fn parents() -> HashMap<u32, u32> {
     out
 }
 
-/// What the program's icon in the notification area says of a call. Discord paints it green while its user speaks, and
-/// strikes it through in red while they are muted there, which nothing else tells.
+/// What the program's icon in the notification area says of a call. Discord paints a pale green disc with a dark rim while
+/// the microphone is open and silent, a full bright one while its user speaks, and a red stroke while they are muted there,
+/// which nothing else tells.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
     Plain,
+    Open,
     Talking,
     Muted,
 }
 pub fn mark(p: &crate::image::Pixels) -> Mark {
-    let (mut solid, mut green, mut red) = (0u32, 0u32, 0u32);
+    let (mut solid, mut green, mut bright, mut red) = (0u32, 0u32, 0u32, 0u32);
     let (mut left, mut right, mut top, mut bottom) = (p.w, 0, p.h, 0);
     for (n, px) in p.bgra.as_chunks::<4>().0.iter().enumerate() {
         let [b, g, r, a] = px.map(|v| v as i32);
@@ -99,7 +101,10 @@ pub fn mark(p: &crate::image::Pixels) -> Mark {
             continue;
         }
         solid += 1;
-        green += (g > r + 50 && g > b + 25) as u32;
+        if g > r + 50 && g > b + 25 {
+            green += 1;
+            bright += (g >= 150) as u32;
+        }
         if r > g + 60 && r > b + 60 {
             red += 1;
             let (x, y) = (n as u32 % p.w, n as u32 / p.w);
@@ -111,7 +116,8 @@ pub fn mark(p: &crate::image::Pixels) -> Mark {
     if across {
         Mark::Muted
     } else if green * 20 > solid {
-        Mark::Talking
+        // Of the pale disc only its rim is solid, and that is dark.
+        if bright * 2 > green { Mark::Talking } else { Mark::Open }
     } else {
         Mark::Plain
     }
@@ -318,6 +324,14 @@ mod tests {
         // The mark for new messages, in the corner.
         assert_eq!(icon(&|x, y| if x > 10 && y < 5 { Some(RED) } else { (y > 3).then_some(WHITE) }), Mark::Plain);
         assert_eq!(icon(&|x, y| mic(x, y).then_some([90, 165, 35, 255])), Mark::Talking);
+        // The numbers of Discord's own pictures, multiplied by their opacity as `from_hicon` does.
+        let disc = |rim: [u8; 4], fill: [u8; 4]| move |x: u32, y: u32| {
+            let far = (x as f32 - 7.5).hypot(y as f32 - 7.5);
+            (far < 7.5).then_some(if far > 6.2 { rim } else { fill })
+        };
+        assert_eq!(icon(&disc([88, 123, 46, 255], [52, 72, 27, 102])), Mark::Open);
+        assert_eq!(icon(&disc([73, 101, 37, 191], [52, 72, 27, 102])), Mark::Open);
+        assert_eq!(icon(&disc([64, 90, 33, 127], [129, 181, 67, 255])), Mark::Talking);
         assert_eq!(icon(&|_, _| None), Mark::Plain);
     }
 

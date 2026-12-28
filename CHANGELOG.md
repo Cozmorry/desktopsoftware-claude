@@ -21,8 +21,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
   known of them. It takes no room while nothing downloads, and tells you when one is
   ready.
 - **Voice chat on the bar.** A small round button that is only there while you are in a
-  call on Discord, TeamSpeak, Teams, Zoom, Skype or Slack. It is green while you
-  talk and crossed out while you are muted, on Discord also when you mute yourself there.
+  call on Discord, TeamSpeak, Teams, Zoom, Skype or Slack. It is pale green while the
+  microphone is on, bright green while you talk and crossed out while you are muted, on Discord also when you mute yourself there.
   Its panel has the time, a level meter, the volume of the program and *Mute microphone*.
 - **A search button on the bar.** A click opens a small panel that finds the same as
   Start: apps, settings, commands, sums, files, open windows and the web. From there, or

@@ -622,16 +622,16 @@ fn voice(ui: &mut Ui, mut a: Rect) {
     let time = if secs >= 3600 { format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60) } else { format!("{}:{:02}", secs / 60, secs % 60) };
     ui.right(&time, head.cut_right(70.0), 13.0, 400, c.dim);
     ui.text(call.name, head, 15.0, 600, c.text);
-    let (muted, talking) = st.voice_state();
+    let mic = st.voice_state();
     let row = a.cut_top(22.0);
-    if muted {
+    if mic == Mic::Muted {
         ui.p.icon(g::MIC_OFF, rect(row.x, row.y, 18.0, row.h), 13.0, c.dim);
         ui.text(tr("Microphone muted"), rect(row.x + 24.0, row.y, row.w - 24.0, row.h), 12.5, 400, c.dim);
     } else {
         let meter = row.center(row.w, 7.0);
         ui.p.fill(meter, 3.5, c.track);
         if call.level > 0 {
-            ui.p.fill(rect(meter.x, meter.y, (meter.w * call.level as f32 / 20.0).max(7.0), meter.h), 3.5, if talking { c.good } else { c.dim });
+            ui.p.fill(rect(meter.x, meter.y, (meter.w * call.level as f32 / 20.0).max(7.0), meter.h), 3.5, if mic == Mic::Talking { c.good } else { c.dim });
         }
     }
     if let Some(v) = call.volume {
