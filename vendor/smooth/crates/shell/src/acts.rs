@@ -600,6 +600,11 @@ impl App {
         wins::activate(w);
     }
     fn launch(&mut self, id: String, admin: bool) {
+        // Utility
+        if !admin && crate::search::is_task_manager(&self.st, &id) {
+            let monitor = self.shown.panel.as_ref().map(|p| p.monitor);
+            return self.open(What::Widget(smooth_core::config::Island::TaskManager), monitor, None);
+        }
         self.expect();
         self.close(false);
         self.starts(&id);

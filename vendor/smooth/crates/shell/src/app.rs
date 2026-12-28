@@ -1852,6 +1852,10 @@ impl App {
             self.screens[n].beside = Default::default();
             return;
         }
+        // Locked, or the display is off: what is on the screen then is nobody's business.
+        if !self.visible {
+            return;
+        }
         let (_, top, _, bottom) = self.screens[n].area(&self.st);
         let line = if self.st.cfg.bar.edge == Edge::Bottom { top.min(m.y + m.h) - 6 } else { bottom + 4 };
         let window = self.st.wins.iter().find(|w| w.monitor == id && !w.minimized && wins::reaches(w.hwnd, id, (m.x, line, m.x + m.w, line + 2))).map_or(0, |w| w.hwnd);

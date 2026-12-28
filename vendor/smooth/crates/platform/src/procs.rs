@@ -245,14 +245,14 @@ unsafe fn read(b: &[u64], len: usize) -> Vec<One> {
     out
 }
 
-/// A process and all that it and those have started, itself last.
-pub fn tree(all: &[Proc], pid: u32) -> Vec<(u32, i64)> {
-    let mut out: Vec<&Proc> = all.iter().filter(|p| p.pid == pid).collect();
+/// Some processes and all that they and those have started, themselves last. What is `spared` stays, with all it has started.
+pub fn tree(all: &[Proc], pids: &[u32], spared: impl Fn(&Proc) -> bool) -> Vec<(u32, i64)> {
+    let mut out: Vec<&Proc> = all.iter().filter(|p| pids.contains(&p.pid) && !spared(p)).collect();
     let mut k = 0;
     while let Some(p) = out.get(k).copied() {
         // A number may belong to a younger process than the one that started this.
-        out.extend(all.iter().filter(|c| c.parent == p.pid && c.created >= p.created && c.pid != p.pid));
-        out.dedup_by_key(|p| p.pid);
+        let more: Vec<&Proc> = all.iter().filter(|c| c.parent == p.pid && c.created >= p.created && !out.iter().any(|o| o.pid == c.pid) && !spared(c)).collect();
+        out.extend(more);
         k += 1;
         if k > 5000 {
             break;
@@ -452,9 +452,13 @@ mod tests {
     fn a_tree_is_ended_from_its_leaves() {
         let all = [one(1, 0, 10), one(2, 1, 20), one(3, 2, 30), one(4, 1, 5), one(5, 9, 40)];
         // 4 is older than 1: it belongs to another one that had that number.
-        assert_eq!(tree(&all, 1), [(3, 30), (2, 20), (1, 10)]);
-        assert_eq!(tree(&all, 5), [(5, 40)]);
-        assert!(tree(&all, 77).is_empty());
+        assert_eq!(tree(&all, &[1], |_| false), [(3, 30), (2, 20), (1, 10)]);
+        assert_eq!(tree(&all, &[5], |_| false), [(5, 40)]);
+        assert!(tree(&all, &[77], |_| false).is_empty());
+        // Two of one family are not ended twice, and what is spared keeps its own.
+        assert_eq!(tree(&all, &[1, 2], |_| false).len(), 3);
+        assert_eq!(tree(&all, &[1], |p| p.pid == 2), [(1, 10)]);
+        assert!(tree(&all, &[1], |p| p.pid == 1).is_empty());
     }
     #[test]
     fn windows_keeps_what_it_cannot_do_without() {

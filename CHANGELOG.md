@@ -44,6 +44,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
   NVIDIA and AMD graphics. With a before and after preview, presets of your own,
   "Keep these colours?" after a strong change, and Reset back to the original.
 - **New private window** in the right-click menu of a browser on the bar and in Start.
+- **End process tree** in the Task Manager of the widgets, for apps under Processes and for
+  every process under Details. It leaves Explorer, the widgets and what Windows needs alone.
 
 ### Fixed
 
@@ -52,6 +54,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **NVIDIA's icon was missing** among the tray icons you can pin. NVIDIA gives it only to
   the first taskbar after you sign in, so the bar now has one that opens the NVIDIA App
   and the NVIDIA Control Panel. The same for AMD Software, should its icon not come.
+- **Task Manager** in the search of Start, and in the menu of the Start button, opened that
+  of Windows. Now it is the one of the widgets; *Open the original* leads to the other.
 
 ## [1.5.5] - 2026-12-28
 

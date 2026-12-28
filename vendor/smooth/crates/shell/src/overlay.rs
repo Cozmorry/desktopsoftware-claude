@@ -202,9 +202,10 @@ pub struct Overlay {
     shot_flight: Option<ContainerVisual>,
     /// What is being dragged out of the stash.
     held: Option<Held>,
-    /// Utility: the windows in space while they are switched, or on their way back. `flat`: Windows does not allow it here.
+    /// Utility: the windows in space while they are switched, or on their way back. `flat`: it did not work this time, and
+    /// how often that has been in a row. After the third Windows does not allow it here.
     pub hall: Option<Hall>,
-    flat: bool,
+    flat: (bool, u8),
     /// Utility: the blurred wallpaper of this screen, for behind them.
     pub scenery: Option<Rc<Bitmap>>,
     region: Vec<(i32, i32, i32, i32, i32)>,
@@ -316,7 +317,7 @@ impl Overlay {
             shot_flight: None,
             held: None,
             hall: None,
-            flat: false,
+            flat: (false, 0),
             scenery: None,
             region: vec![],
             side: Side::Here,
@@ -564,9 +565,18 @@ impl Overlay {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
         // Utility: Alt+Tab in space has a window of its own instead of a sheet.
-        let switching = panel.as_ref().is_some_and(|p| p.what == What::Switcher) && !self.flat;
+        let open = panel.as_ref().is_some_and(|p| p.what == What::Switcher);
+        if !open {
+            // The compositor may have been busy with something else.
+            self.flat.0 = self.flat.1 >= 3;
+        }
+        let switching = open && !self.flat.0;
         let staged = Hall::sync(&mut self.hall, &self.gfx, st, motion, (&self.m, self.scale), self.scenery.as_deref(), switching);
-        self.flat |= switching && !staged && st.cfg.switcher.style != SwitchStyle::Grid;
+        if staged {
+            self.flat = (false, 0);
+        } else if switching && st.cfg.switcher.style != SwitchStyle::Grid {
+            self.flat = (true, self.flat.1 + 1);
+        }
         // What floats: at most one popover, one sheet, one menu, one tooltip.
         let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && in_the_middle(&p.what) == sheet && !(staged && p.what == What::Switcher));
         let apps = places.iter().find(|i| i.0 == Island::Apps && st.cfg.bar.magnify).map(|i| i.1);

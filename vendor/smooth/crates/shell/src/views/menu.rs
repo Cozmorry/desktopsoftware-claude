@@ -125,7 +125,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 i(g::APPS, tr("What is on the bar"), Act::Open(What::Settings(Page::Bar))),
                 i(g::BRUSH, tr("Glass behind the whole bar"), Act::Open(What::Menu(Menu::Shelf))),
                 None,
-                i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
+                i(g::SPEED, tr("Task Manager"), Act::Open(What::Widget(smooth_core::config::Island::TaskManager))),
                 i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
                 None,
                 i(g::CLOSE, tr("Quit"), Act::Quit),
@@ -266,7 +266,6 @@ fn private(st: &State, id: &str) -> Option<Item> {
 
 /// Utility: what Windows' own Task Manager offers for a row, as far as programs may do it.
 fn task(st: &State, key: &Key) -> Vec<Option<Item>> {
-    use smooth_platform::procs;
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
     let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
     let online = |words: &str| i(g::GLOBE, tr("Search online"), Act::Url(st.cfg.search.engine.url(words)));
@@ -299,6 +298,7 @@ fn task(st: &State, key: &Key) -> Vec<Option<Item>> {
                 v.push(i(g::WINDOW, tr("Switch to"), Act::Window(w.hwnd)));
             }
             v.extend(taskman::end(st, key).map(|a| bad(g::STOP, tr("End task"), a)));
+            v.extend(taskman::end_tree(st, key).map(|a| bad(g::STOP, tr("End process tree"), a)));
             if all.iter().any(|p| smooth_platform::wins::is_shell(p.pid)) {
                 v.push(i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer));
             }
@@ -316,12 +316,7 @@ fn task(st: &State, key: &Key) -> Vec<Option<Item>> {
         Key::Process(w) => {
             let Some(p) = st.tm.process(*w) else { return v };
             v.extend(taskman::end(st, key).map(|a| bad(g::STOP, tr("End task"), a)));
-            let tree = procs::tree(&st.tm.procs, p.pid);
-            let safe = |w: &Which| st.tm.process(*w).is_some_and(|p| !procs::needed(&p.file) && p.pid != std::process::id() && !smooth_platform::wins::is_shell(p.pid));
-            if tree.len() > 1 && tree.iter().all(safe) {
-                let ask = taskman::Ask::End { row: key.clone(), name: p.file.clone(), which: tree, tree: true };
-                v.push(bad(g::STOP, tr("End process tree"), Act::Task(Do::Ask(Some(ask)))));
-            }
+            v.extend(taskman::end_tree(st, key).map(|a| bad(g::STOP, tr("End process tree"), a)));
             v.push(None);
             v.push(i(if p.efficient { g::CHECK } else { g::LEAF }, tr("Efficiency mode"), Act::Task(Do::Efficient(vec![*w], !p.efficient))));
             v.push(i(g::SPEED, tr("Set priority…"), Act::Open(What::Menu(Menu::Priority(*w)))));

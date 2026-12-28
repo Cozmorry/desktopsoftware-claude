@@ -249,7 +249,8 @@ pub fn start(post: Post<Option<Call>>) -> Sender<Cmd> {
                     }
                     let peak = l.meter.as_ref().and_then(|m| unsafe { m.GetPeakValue().ok() }).unwrap_or(0.0);
                     hold = if peak > SPEAKS { HOLD } else { hold.saturating_sub(1) };
-                    (c.level, c.talking) = (if c.muted { 0 } else { level(peak) }, hold > 0 && !c.muted);
+                    // How loud it is only the panel shows. The bar would be drawn again for every change of it.
+                    (c.level, c.talking) = (if panel && !c.muted { level(peak) } else { 0 }, hold > 0 && !c.muted);
                 }
             } else if let Some((c, _)) = &mut now {
                 (c.level, c.talking, hold) = (0, false, 0);

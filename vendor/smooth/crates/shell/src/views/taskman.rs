@@ -803,9 +803,19 @@ pub fn service_acts(st: &State, name: &str) -> Vec<(char, &'static str, Act)> {
         _ => vec![],
     }
 }
+/// Windows cannot do without these, nor can whoever uses this program. Without Explorer there is no desktop; it can be restarted.
+fn spared(p: &Proc) -> bool {
+    needed(&p.file) || p.pid == std::process::id() || is_helper(p) || smooth_platform::wins::is_shell(p.pid)
+}
+/// The same with everything it has started. Offered wherever `end` is, also when there is nothing more, as Windows does.
+pub fn end_tree(st: &State, key: &Key) -> Option<Act> {
+    let Some(Act::Task(Do::Ask(Some(Ask::End { row, name, which, .. })))) = end(st, key) else { return None };
+    let pids: Vec<u32> = which.iter().map(|w| w.0).collect();
+    let which = smooth_platform::procs::tree(&st.tm.procs, &pids, spared);
+    Some(Act::Task(Do::Ask(Some(Ask::End { row, name, which, tree: true }))))
+}
 /// Ask whether to end what a row stands for. Not offered for what Windows cannot do without, nor for this program.
 pub fn end(st: &State, key: &Key) -> Option<Act> {
-    let own = std::process::id();
     let (all, name): (Vec<&Proc>, String) = match key {
         Key::Program(k) => {
             let all = st.tm.of(k);
@@ -818,8 +828,7 @@ pub fn end(st: &State, key: &Key) -> Option<Act> {
         }
         _ => return None,
     };
-    // Without Explorer there is no desktop. It can be restarted.
-    if all.is_empty() || all.iter().any(|p| needed(&p.file) || p.pid == own || smooth_platform::wins::is_shell(p.pid)) {
+    if all.is_empty() || all.iter().any(|p| spared(p)) {
         return None;
     }
     Some(Act::Task(Do::Ask(Some(Ask::End { row: key.clone(), name, which: all.into_iter().map(which).collect(), tree: false }))))
@@ -1096,6 +1105,24 @@ mod tests {
         assert!(end(&st, &Key::Process((99, 99))).is_none(), "gone");
         let Some(Act::Task(Do::Ask(Some(Ask::End { which, name, .. })))) = end(&st, &Key::Program(r"c:\apps\chat.exe".into())) else { panic!() };
         assert_eq!((which, name.as_str()), (vec![(10, 10), (11, 11)], "Chat"));
+    }
+    #[test]
+    fn a_tree_is_offered_for_all_that_can_be_ended() {
+        let mut st = example();
+        let tree = |st: &State, key: Key| match end_tree(st, &key) {
+            Some(Act::Task(Do::Ask(Some(Ask::End { mut which, tree: true, .. })))) => {
+                which.sort();
+                which
+            }
+            _ => vec![],
+        };
+        // What the app has started, whatever it is, and what that has; this program is spared with all that is its.
+        st.tm.procs.push(process(500, 11, r"C:\x\helper.exe", 0.0, 1));
+        st.tm.procs.push(process(501, 500, r"C:\x\deep.exe", 0.0, 1));
+        st.tm.procs.push(process(std::process::id(), 11, r"C:\x\own.exe", 0.0, 1));
+        assert_eq!(tree(&st, Key::Program(r"c:\apps\chat.exe".into())), [(10, 10), (11, 11), (500, 500), (501, 501)]);
+        assert_eq!(tree(&st, Key::Process((501, 501))), [(501, 501)], "also with nothing below it");
+        assert!(tree(&st, Key::Process((30, 30))).is_empty());
     }
     #[test]
     fn a_page_only_asks_for_what_it_shows() {
