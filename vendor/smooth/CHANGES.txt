@@ -153,3 +153,10 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
 - --render: "desk", "lockscreen", "gallery-dark" and "cards" paint them (render.rs).
 - A settings file with cards that cannot be read is kept before it is saved without them, and no copy
   of a broken file takes the place of one with other lost cards: config.broken-2.toml (config.rs).
+- Shortcuts over programs that run as administrator, whose keys Windows does not show us: the app
+  this comes with hands them over while it runs as administrator, and brings windows to the front
+  there (new: platform/above.rs; keys.rs, util.rs, wins.rs, app.rs, input.rs). Pasting into such a
+  program says that Ctrl+V does it (clips.rs).
+- Alt+Tab in space does without what a single window cannot give, is tried again at once when it
+  fails, and never gives up for good; switcher.txt says why the grid was shown (stage.rs, gfx.rs,
+  hall.rs, overlay.rs).

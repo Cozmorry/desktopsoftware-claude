@@ -207,6 +207,7 @@ pub fn run() {
             app.manage(ipc::programs::ProgramState::default());
             app.manage(ipc::widgets::WidgetState::default());
             ipc::widgets::take_over(&handle, first);
+            ipc::widgets::hand_over_keys();
             ipc::widgets::watch_programs(&handle);
             app.manage(ipc::color::ColorState::start(&handle, &data));
             let store = app.state::<settings::SettingsStore>();

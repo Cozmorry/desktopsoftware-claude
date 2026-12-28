@@ -342,6 +342,10 @@ pub fn reveal(path: &str) {
 
 /// Bring a window to the front and give it the keyboard.
 pub fn foreground(w: HWND) {
+    // Utility: not ours to do over a program that runs as administrator.
+    if crate::above::forward(w) {
+        return;
+    }
     unsafe {
         // Windows grants the right to do so to whoever sent the last input. While some games run it takes no input from
         // programs; then only the way Alt+Tab goes is open.

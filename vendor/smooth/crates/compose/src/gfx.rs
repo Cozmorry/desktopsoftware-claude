@@ -90,6 +90,14 @@ impl Gfx {
             Ok((dev, paint))
         }
     }
+    /// Utility: the next stage gets a new device, as something is wrong with this one.
+    pub fn renew_space(&self) {
+        *self.space.borrow_mut() = None;
+    }
+    /// Utility: the graphics device was taken away, and `recover` has to make a new one.
+    pub fn lost(&self) -> bool {
+        unsafe { self.d3d.borrow().GetDeviceRemovedReason() }.is_err()
+    }
     pub fn generation(&self) -> u64 {
         self.generation.get()
     }

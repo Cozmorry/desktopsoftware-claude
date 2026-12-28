@@ -276,6 +276,10 @@ impl App {
                 return;
             }
             wins::activate(p.to);
+            if wins::elevated(wins::pid(util::hwnd(p.to))) {
+                // Utility: a program that runs as administrator takes no keys from us.
+                return self.say(tr("Copied"), tr("Ctrl+V puts it where you want it"));
+            }
         }
         if p.since.elapsed() > Duration::from_secs(3) || !wins::exists(p.to) {
             return self.say(tr("Copied"), tr("Ctrl+V puts it where you want it"));

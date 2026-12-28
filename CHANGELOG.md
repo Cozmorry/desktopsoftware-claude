@@ -60,6 +60,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Alt + Tab sometimes opened the Windows switcher.** Windows hides the keys from the
+  widgets while a program that runs as administrator is in front, this app included. Now
+  the app hands Alt + Tab, the Windows key and the other shortcuts over to them there, as
+  long as it runs as administrator itself. What you type in such a program stays with it.
+- **Flip 3D and Cover flow no longer turn into the grid** because of a single window that
+  is closing or has no picture. If they can't be shown once, they are tried again at once
+  and the next time, instead of staying off.
 - **The levels of wireless devices** on the bar are read again every 90 seconds. Before,
   they could stay old for as long as you used the bar.
 - **The widgets came up to a minute and a half after signing in**, and the app said they were

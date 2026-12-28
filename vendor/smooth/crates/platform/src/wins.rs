@@ -212,6 +212,10 @@ pub fn activate(h: isize) {
         // Windows refuses this for programs that run as administrator, but lets us switch to them,
         // which brings them back as well.
         if IsIconic(w).as_bool() && !ShowWindowAsync(w, SW_RESTORE).as_bool() {
+            // Utility: once is enough, or a maximised window would come back small.
+            if crate::above::forward(w) {
+                return;
+            }
             crate::util::foreground(w);
             SwitchToThisWindow(w, true);
         }

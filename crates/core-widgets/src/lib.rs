@@ -10,6 +10,7 @@
 
 mod cards;
 pub mod desktop;
+pub mod keys;
 pub mod lock;
 pub mod options;
 pub mod picture;

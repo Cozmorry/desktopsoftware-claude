@@ -1,7 +1,8 @@
 //! The keys the shell answers instead of Windows. The hook has a thread to itself: whatever the
 //! rest of the program does, typing stays immediate.
+use crate::above;
 use crate::Post;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::SystemInformation::GetTickCount64;
@@ -44,11 +45,23 @@ pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
 pub static NOTES: AtomicBool = AtomicBool::new(false);
-/// Set by the shell while the window switcher is open.
+/// Set while the window switcher is open, with `switching`.
 pub static SWITCHING: AtomicBool = AtomicBool::new(false);
 static THREAD: AtomicU32 = AtomicU32::new(0);
 /// When keys for a screenshot were pressed last, in milliseconds since the start of Windows; 0 for never.
 static SNIP: AtomicU64 = AtomicU64::new(0);
+
+/// Utility: the window switcher opens, or it is closed.
+pub fn switching(on: bool) {
+    if SWITCHING.swap(on, Relaxed) != on {
+        publish();
+    }
+}
+/// Utility: tell the app which keys are ours now, see `above`.
+pub fn publish() {
+    let on = |a: &AtomicBool| a.load(Relaxed);
+    above::say(above::bits(on(&WIN) || on(&WIN_ONLY), on(&ALT_TAB), on(&VOLUME), on(&CLIPS), on(&SWITCHING)));
+}
 
 /// Seconds since keys for a screenshot were pressed: Print Screen or Win+Shift+S.
 pub fn since_snip() -> Option<u64> {
@@ -107,6 +120,7 @@ struct Verdict {
     mask: bool,
     key: Option<Key>,
 }
+#[derive(Clone, Copy)]
 struct On {
     win_only: bool,
     win: bool,
@@ -118,6 +132,21 @@ struct On {
     /// Windows refuses the keys we would slip in. Some games see to that, even while they are minimised. Then the only
     /// way to keep its Start menu closed is not to tell it about Win at all.
     deaf: bool,
+}
+
+impl On {
+    fn now(deaf: bool) -> On {
+        On {
+            win_only: WIN_ONLY.load(Relaxed),
+            win: WIN.load(Relaxed),
+            alt_tab: ALT_TAB.load(Relaxed),
+            volume: VOLUME.load(Relaxed),
+            clips: CLIPS.load(Relaxed),
+            notes: NOTES.load(Relaxed),
+            switching: SWITCHING.load(Relaxed),
+            deaf,
+        }
+    }
 }
 
 /// The modifiers as Windows sees them.
@@ -162,6 +191,34 @@ impl Machine {
         if !h.ctrl {
             self.down[VK_LCONTROL.0 as usize] = false;
             self.down[VK_RCONTROL.0 as usize] = false;
+        }
+    }
+    /// Utility: the app has seen this key, and maybe others before that were none of our business. Unlike `agree` it is told
+    /// exactly what is held, and `again` whether the key was down already.
+    fn adopt(&mut self, vk: u16, down: bool, again: bool, h: above::Mods, now: u32) {
+        let v = VIRTUAL_KEY(vk);
+        let both = |a: VIRTUAL_KEY, b: VIRTUAL_KEY| [a.0 as usize, b.0 as usize];
+        let (wins, ctrls) = (both(VK_LWIN, VK_RWIN), both(VK_LCONTROL, VK_RCONTROL));
+        if !h.win && (down || !matches!(v, VK_LWIN | VK_RWIN)) {
+            // Released where nobody could see it. Not `used`, or the next press would not count.
+            self.win = false;
+            wins.iter().for_each(|k| self.down[*k] = false);
+        } else if h.win && !self.win {
+            // Pressed there. Then its release must not open Start, ours or that of Windows.
+            (self.win, self.used, self.kept, self.with, self.win_at) = (true, false, false, true, now);
+            self.down[wins[0]] = true;
+        }
+        (self.win_async, self.hidden) = (h.win, false);
+        self.alt = h.alt;
+        self.shift = h.shift;
+        if !h.ctrl {
+            ctrls.iter().for_each(|k| self.down[*k] = false);
+        } else if !ctrls.iter().any(|k| self.down[*k]) {
+            self.down[ctrls[0]] = true;
+        }
+        if down && !again {
+            let i = vk as usize & 255;
+            (self.down[i], self.eaten[i]) = (false, false);
         }
     }
     /// A release has to go where the press went. If Windows saw one and not the other, the key
@@ -314,6 +371,13 @@ fn native(v: VIRTUAL_KEY, shift: bool) -> bool {
 
 thread_local! {
     static STATE: RefCell<(Machine, Option<Post<Key>>)> = RefCell::new((Machine::default(), None));
+    /// Utility: the last key: which, down?, when, and whether the app has handed it over. While another window comes to the
+    /// front, one and the same may arrive both ways.
+    static LAST: Cell<(u16, bool, u32, bool)> = const { Cell::new((0, false, 0, false)) };
+}
+/// Utility: has this key come the other way already? If it did, it was let through there.
+fn twice(vk: u16, down: bool, time: u32, handed: bool) -> bool {
+    LAST.replace((vk, down, time, handed)) == (vk, down, time, !handed)
 }
 
 const OURS: usize = 0x534d_4f4f;
@@ -338,24 +402,45 @@ pub fn busy() -> bool {
     [VK_LWIN, VK_RWIN, VK_SHIFT, VK_CONTROL, VK_MENU, VK_RETURN, VK_V].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
 }
 
+/// Pass it on to the shell.
+fn tell(post: &Option<Post<Key>>, key: Option<Key>) {
+    if let (Some(key), Some(p)) = (key, post.as_ref()) {
+        // Before the shell gets to it, so the next key already goes to the switcher.
+        if matches!(key, Key::Switch(_)) {
+            switching(true);
+        }
+        p(key);
+    }
+}
+/// Utility: a key the app has seen where our hook sees none. On the thread of the hook, which answers for it, too. Slipping
+/// in a key is left to the app: Windows would not take it from us.
+pub(crate) fn handed(p: &above::Passed) -> isize {
+    if twice(p.vk, p.down, p.time, true) {
+        return above::answer(false, false);
+    }
+    if p.down && VIRTUAL_KEY(p.vk) == VK_S && p.mods.win && p.mods.shift {
+        SNIP.store(unsafe { GetTickCount64() }, Relaxed);
+    }
+    STATE.with(|s| {
+        // Busy with a key of its own at this moment: then this one is for Windows.
+        let Ok(mut s) = s.try_borrow_mut() else { return 0 };
+        let (m, post) = &mut *s;
+        m.adopt(p.vk, p.down, p.again, p.mods, p.time);
+        let v = m.step(p.vk, p.down, &On::now(false), p.time, p.injected);
+        tell(post, v.key);
+        above::answer(v.swallow, v.mask)
+    })
+}
+
 unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         if code == HC_ACTION as i32 {
             let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
-            if k.dwExtraInfo != OURS {
-                let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+            let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+            if k.dwExtraInfo != OURS && !twice(k.vkCode as u16, down, k.time, false) {
                 let injected = k.flags.contains(LLKHF_INJECTED);
-                let on = On {
-                    win_only: WIN_ONLY.load(Relaxed),
-                    win: WIN.load(Relaxed),
-                    alt_tab: ALT_TAB.load(Relaxed),
-                    volume: VOLUME.load(Relaxed),
-                    clips: CLIPS.load(Relaxed),
-                    notes: NOTES.load(Relaxed),
-                    switching: SWITCHING.load(Relaxed),
-                    // Tried out before it matters: once Windows has seen Win it is too late.
-                    deaf: down && matches!(VIRTUAL_KEY(k.vkCode as u16), VK_LWIN | VK_RWIN) && !mask_key(),
-                };
+                // Tried out before it matters: once Windows has seen Win it is too late.
+                let on = On::now(down && matches!(VIRTUAL_KEY(k.vkCode as u16), VK_LWIN | VK_RWIN) && !mask_key());
                 let v = STATE.with_borrow_mut(|(m, post)| {
                     let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
                     let v = VIRTUAL_KEY(k.vkCode as u16);
@@ -365,7 +450,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     m.agree(k.vkCode as u16, Held { win: held(VK_LWIN) || held(VK_RWIN), alt: held(VK_MENU), shift: held(VK_SHIFT), ctrl: held(VK_CONTROL) }, k.time);
                     if on.switching && !m.alt && !held(VK_MENU) {
                         // Alt was released where we could not see it.
-                        SWITCHING.store(false, Relaxed);
+                        switching(false);
                         if let Some(p) = post.as_ref() {
                             p(Key::SwitchDone);
                         }
@@ -374,13 +459,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     if v.key == Some(Key::Native(VK_S.0, true)) {
                         SNIP.store(GetTickCount64(), Relaxed);
                     }
-                    if let (Some(key), Some(p)) = (v.key, post.as_ref()) {
-                        // Before the shell gets to it, so the next key already goes to the switcher.
-                        if matches!(key, Key::Switch(_)) {
-                            SWITCHING.store(true, Relaxed);
-                        }
-                        p(key);
-                    }
+                    tell(post, v.key);
                     v
                 });
                 if v.mask {
@@ -405,10 +484,15 @@ pub fn start(post: Post<Key>) {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
         STATE.set((Machine::default(), Some(post)));
         let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0);
+        above::listen();
+        publish();
         THREAD.store(GetCurrentThreadId(), Relaxed);
         let _ = tx.send(());
         let mut m = MSG::default();
-        while GetMessageW(&mut m, None, 0, 0).as_bool() {}
+        while GetMessageW(&mut m, None, 0, 0).as_bool() {
+            DispatchMessageW(&m);
+        }
+        above::leave();
         if let Ok(h) = h {
             let _ = UnhookWindowsHookEx(h);
         }
@@ -429,7 +513,7 @@ pub fn stop() {
             }
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
-        SWITCHING.store(false, Relaxed);
+        switching(false);
     }
 }
 
@@ -736,5 +820,92 @@ mod tests {
         let off = On { win: false, alt_tab: false, volume: false, clips: false, notes: false, ..ALL };
         let v = run(&mut Machine::default(), &off, &[(LWIN, true), (0x31, true), (0x56, true), (LWIN, false), (ALT, true), (TAB, true), (ALT, false), (VK_VOLUME_UP.0, true)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
+    }
+
+    // Utility: keys the app has seen for us.
+
+    /// As the app hands them over: `(key, down, what was held before)`. What it keeps for itself is missing.
+    fn over(m: &mut Machine, on: &On, keys: &[(u16, bool, above::Mods)]) -> Vec<Verdict> {
+        keys.iter().map(|(vk, down, held)| {
+            m.adopt(*vk, *down, false, *held, 0);
+            m.step(*vk, *down, on, 0, false)
+        }).collect()
+    }
+    const NONE: above::Mods = above::Mods { win: false, alt: false, shift: false, ctrl: false };
+    const WITH_ALT: above::Mods = above::Mods { alt: true, ..NONE };
+    const WITH_WIN: above::Mods = above::Mods { win: true, ..NONE };
+
+    #[test]
+    fn alt_tab_over_an_administrator() {
+        // Neither Alt nor Shift going down is handed over.
+        let mut m = Machine::default();
+        let v = over(&mut m, &ALL, &[(TAB, true, WITH_ALT), (TAB, false, WITH_ALT)]);
+        assert_eq!(v[0], Verdict { swallow: true, mask: false, key: Some(Key::Switch(false)) });
+        assert!(v[1].swallow);
+        let on = On { switching: true, ..ALL };
+        let back = above::Mods { shift: true, ..WITH_ALT };
+        let v = over(&mut m, &on, &[(TAB, true, back), (TAB, false, back), (VK_LEFT.0, true, WITH_ALT), (VK_LEFT.0, false, WITH_ALT), (ALT, false, WITH_ALT)]);
+        assert_eq!((v[0].key, v[2].key), (Some(Key::Switch(true)), Some(Key::SwitchKey(VK_LEFT.0))));
+        assert!(v[..4].iter().all(|v| v.swallow));
+        assert_eq!(v[4], Verdict { swallow: false, mask: true, key: Some(Key::SwitchDone) });
+        // The next keys are typed, and nothing of all that is left.
+        m.agree(0x46, Held { win: false, alt: false, shift: false, ctrl: false }, 100);
+        assert_eq!(run(&mut m, &ALL, &[(0x46, true), (0x46, false)]), [Verdict::default(), Verdict::default()]);
+    }
+    #[test]
+    fn the_switcher_changes_sides() {
+        // Opened over an ordinary window, and Alt let go over the other.
+        let on = On { switching: true, ..ALL };
+        let mut m = Machine::default();
+        run(&mut m, &ALL, &[(ALT, true), (TAB, true)]);
+        assert_eq!(over(&mut m, &on, &[(ALT, false, WITH_ALT)])[0], Verdict { swallow: false, mask: true, key: Some(Key::SwitchDone) });
+        // And the other way round.
+        let mut m = Machine::default();
+        over(&mut m, &ALL, &[(TAB, true, WITH_ALT)]);
+        let v = run(&mut m, &on, &[(TAB, false), (ALT, false)]);
+        assert_eq!((v[0].swallow, v[1].key), (true, Some(Key::SwitchDone)));
+    }
+    #[test]
+    fn the_windows_key_over_an_administrator() {
+        let mut m = Machine::default();
+        let start = [(LWIN, true, NONE), (LWIN, false, WITH_WIN)];
+        for _ in 0..2 {
+            assert_eq!(over(&mut m, &ALL, &start)[1], Verdict { swallow: false, mask: true, key: Some(Key::Win) });
+        }
+        const V: u16 = 0x56;
+        let v = over(&mut m, &ALL, &[(LWIN, true, NONE), (V, true, WITH_WIN), (V, false, WITH_WIN), (LWIN, false, WITH_WIN)]);
+        assert_eq!(v[1], Verdict { swallow: true, mask: true, key: Some(Key::Clips) });
+        assert_eq!(v[3], Verdict { swallow: false, mask: true, key: None });
+        // Ctrl was held before and is only told.
+        let both = above::Mods { ctrl: true, ..WITH_WIN };
+        let v = over(&mut m, &ALL, &[(LWIN, true, above::Mods { ctrl: true, ..NONE }), (V, true, both), (V, false, both), (LWIN, false, both)]);
+        assert_eq!((v[1].key, v[3].key), (Some(Key::Sound), None));
+        // Win+E is for Windows, and Start does not open after it.
+        let v = over(&mut m, &ALL, &[(LWIN, true, NONE), (VK_E.0, true, WITH_WIN), (VK_E.0, false, WITH_WIN), (LWIN, false, WITH_WIN)]);
+        assert!(v.iter().all(|v| *v == Verdict::default()));
+    }
+    #[test]
+    fn what_nobody_saw_is_no_shortcut_later() {
+        const V: u16 = 0x56;
+        // Win+V, Win let go first, and the V that repeats then is the program's: nobody told us when it went up.
+        let mut m = Machine::default();
+        over(&mut m, &ALL, &[(LWIN, true, NONE), (V, true, WITH_WIN), (LWIN, false, WITH_WIN)]);
+        let v = over(&mut m, &ALL, &[(LWIN, true, NONE), (V, true, WITH_WIN)]);
+        assert_eq!(v[1].key, Some(Key::Clips), "a new press, not a repeat");
+        // Win was let go on the lock screen. The next press counts, and so does its release.
+        let mut m = Machine::default();
+        over(&mut m, &ALL, &[(LWIN, true, NONE), (0x4C, true, WITH_WIN)]);
+        assert_eq!(over(&mut m, &ALL, &[(LWIN, true, NONE), (LWIN, false, WITH_WIN)])[1].key, Some(Key::Win));
+        // Win was pressed before the app began to look: that is not Start.
+        let v = over(&mut Machine::default(), &ALL, &[(V, true, WITH_WIN), (V, false, WITH_WIN), (LWIN, false, WITH_WIN)]);
+        assert_eq!((v[0].key, v[2].key, v[2].mask), (Some(Key::Clips), None, true));
+    }
+    #[test]
+    fn the_same_key_both_ways_counts_once() {
+        assert!(!twice(TAB, true, 1000, false));
+        assert!(twice(TAB, true, 1000, true));
+        assert!(!twice(TAB, false, 1000, true) && !twice(TAB, true, 1001, true));
+        assert!(!twice(TAB, true, 1001, true), "the same way twice is two presses");
+        assert!(twice(TAB, true, 1001, false));
     }
 }

@@ -6,8 +6,10 @@ use crate::{Bitmap, Gfx, Painter};
 use smooth_motion::{Animated, Spring};
 use smooth_shapes::color::Color;
 use smooth_shapes::{rect, Rect};
+use std::cell::Cell;
 use std::ffi::c_void;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -82,6 +84,14 @@ pub struct Stage {
     deck: Deck<Face>,
     tags: Vec<Tag>,
     leaving: Vec<Tag>,
+    /// Windows that have a picture, but not as a visual.
+    refused: Cell<usize>,
+}
+/// Once Windows has given one away, it can. What fails after that is the matter of a single window.
+static GIVES: AtomicBool = AtomicBool::new(false);
+/// Is this a Windows that has no pictures for us, or are there just windows without one? One window says nothing.
+fn gives_none(gave: bool, refused: usize) -> bool {
+    !gave && refused > 1
 }
 
 fn now_there() -> (Instant, i64) {
@@ -120,7 +130,7 @@ impl Stage {
             }
             let ink = surface(gfx, &paint, (INK as u32, INK as u32), 1.0, |p| p.fill(p.area(), 0.0, Color::BLACK))?;
             let shadow = (shadow > 0.0).then(|| surface(gfx, &paint, (160, 100), 1.0, |p| soft(p, shadow))).transpose()?;
-            Ok(Stage { win, gfx: gfx.clone(), dev, paint, _target: target, root, back, hall, fog: None, front, ink, shadow, camera, deck: Deck::default(), tags: vec![], leaving: vec![] })
+            Ok(Stage { win, gfx: gfx.clone(), dev, paint, _target: target, root, back, hall, fog: None, front, ink, shadow, camera, deck: Deck::default(), tags: vec![], leaving: vec![], refused: Cell::new(0) })
         }
     }
 
@@ -191,11 +201,29 @@ impl Stage {
         });
         self.deck = deck;
         done?;
-        for c in &self.deck.cards {
-            self.send(c, at.0, at.1)?;
+        // One that Windows will not move is put where it belongs. That a single one is missing is no reason to have none.
+        let sent: Vec<Result<()>> = self.deck.cards.iter().map(|c| self.send(c, at.0, at.1).or_else(|_| self.put(c))).collect();
+        if sent.iter().all(|r| r.is_err()) {
+            sent.into_iter().collect::<Result<()>>()?;
         }
         self.stack()?;
         self.commit()
+    }
+    /// A card at the end of its way at once.
+    fn put(&self, c: &Card<Face>) -> Result<()> {
+        let to = c.way.target();
+        unsafe {
+            c.face.matrix.SetMatrix(&four(&to.matrix(&self.camera)))?;
+            c.face.dark.SetOpacity2(to.shade)?;
+            if let Some(m) = &c.face.mirror {
+                m.SetOpacity2(to.mirror)?;
+            }
+            c.face.group.SetOpacity2(to.show)
+        }
+    }
+    /// This Windows does not give away live pictures as visuals.
+    pub fn no_pictures(&self) -> bool {
+        gives_none(GIVES.load(Relaxed), self.refused.get())
     }
     /// The visuals in the order of the list.
     fn stack(&self) -> Result<()> {
@@ -232,7 +260,8 @@ impl Stage {
         unsafe { self.dev.Commit() }
     }
 
-    /// One window: its shadow, its reflection, and the picture with something dark over it.
+    /// One window: its shadow, its reflection, and the picture with something dark over it. Whatever of it cannot be had is
+    /// left out: a window may close at this very moment.
     fn face(&self, w: &Want, blank: &dyn Fn(isize, &mut Painter)) -> Result<Face> {
         let (cw, ch) = w.size;
         unsafe {
@@ -242,34 +271,41 @@ impl Stage {
             group.SetTransform3D(&matrix)?;
             visual.SetEffect(&group)?;
             let mut card = Face { visual, matrix, group, dark, mirror: None, pictures: vec![] };
-            if let Some(s) = &self.shadow {
-                let v = d.CreateVisual()?;
-                v.SetContent(s)?;
+            card.mirror = self.shadow.as_ref().and_then(|s| {
+                let v = d.CreateVisual().ok()?;
+                v.SetContent(s).ok()?;
                 let (gx, gy) = (cw * REACH, ch * REACH);
-                v.SetTransform2(&scaled((cw + 2.0 * gx) / 160.0, (ch + 2.0 * gy) / 100.0, -cw / 2.0 - gx, -ch / 2.0 - gy * 0.7))?;
-                let g = d.CreateEffectGroup()?;
-                v.SetEffect(&g)?;
-                card.visual.AddVisual(&v, false, None)?;
-                card.mirror = Some(g);
-            }
-            let picture = self.picture(w);
+                v.SetTransform2(&scaled((cw + 2.0 * gx) / 160.0, (ch + 2.0 * gy) / 100.0, -cw / 2.0 - gx, -ch / 2.0 - gy * 0.7)).ok()?;
+                let g = d.CreateEffectGroup().ok()?;
+                v.SetEffect(&g).ok()?;
+                card.visual.AddVisual(&v, false, None).ok()?;
+                Some(g)
+            });
+            let picture = self.picture(w).and_then(|(v, id, size)| match page(d, &v, size, w.round * size.0 / cw) {
+                Ok(page) => {
+                    card.pictures.push(id);
+                    Some((page, size))
+                }
+                Err(_) => {
+                    let _ = DwmUnregisterThumbnail(id);
+                    None
+                }
+            });
             if w.to.mirror > 0.0 {
-                self.shine(&mut card, w)?;
+                let _ = self.shine(&mut card, w);
             }
             if w.blank || picture.is_none() {
                 let k = (480.0 / cw.max(ch)).min(1.0);
-                let s = surface(&self.gfx, &self.paint, ((cw * k).ceil() as u32, (ch * k).ceil() as u32), 1.0, |p| blank(w.source, p))?;
-                let v = d.CreateVisual()?;
-                v.SetContent(&s)?;
-                v.SetTransform2(&scaled(1.0 / k, 1.0 / k, -cw / 2.0, -ch / 2.0))?;
-                card.visual.AddVisual(&v, false, None)?;
+                let _ = surface(&self.gfx, &self.paint, ((cw * k).ceil() as u32, (ch * k).ceil() as u32), 1.0, |p| blank(w.source, p)).and_then(|s| {
+                    let v = d.CreateVisual()?;
+                    v.SetContent(&s)?;
+                    v.SetTransform2(&scaled(1.0 / k, 1.0 / k, -cw / 2.0, -ch / 2.0))?;
+                    card.visual.AddVisual(&v, false, None)
+                });
             }
             // Over a card without a picture the dark lies as well.
             let (holder, size) = match picture {
-                Some((v, id, size)) => {
-                    card.pictures.push(id);
-                    (page(d, &v, size, w.round * size.0 / cw)?, size)
-                }
+                Some(p) => p,
                 None => (d.CreateVisual()?, (cw, ch)),
             };
             holder.SetTransform2(&scaled(cw / size.0, ch / size.1, -cw / 2.0, -ch / 2.0))?;
@@ -286,8 +322,8 @@ impl Stage {
     }
 
     /// The live picture of a window that is to have this size.
-    fn picture(&self, w: &Want) -> Option<(IDCompositionVisual2, isize, (f32, f32))> {
-        live(&self.dev, self.win, w.source, |size| {
+    fn picture(&self, w: &Want) -> Option<Live> {
+        let got = live(&self.dev, self.win, w.source, |size| {
             // Windows enlarges programs that do not know about scales, and has a small stand-in without edges for a window
             // that was never open.
             let k = size.0 / w.size.0;
@@ -296,7 +332,17 @@ impl Stage {
             } else {
                 (w.hidden.0 * k, w.hidden.1 * k)
             }
-        })
+        });
+        match got {
+            Ok(p) => {
+                GIVES.fetch_or(p.is_some(), Relaxed);
+                p
+            }
+            Err(_) => {
+                self.refused.set(self.refused.get() + 1);
+                None
+            }
+        }
     }
     /// The window once more, upside down from its lower edge on, if there is a floor and it has none yet.
     fn shine(&self, card: &mut Face, w: &Want) -> Result<()> {
@@ -469,18 +515,21 @@ fn surface(gfx: &Rc<Gfx>, paint: &IDCompositionSurfaceFactory, (w, h): (u32, u32
         Ok(s)
     }
 }
+/// See `live`.
+type Live = (IDCompositionVisual2, isize, (f32, f32));
 /// The live picture of a window as a visual, with its number and its size. The visual begins with the invisible edges of
-/// the window, `hidden` of that size to the left and above, although the size does not count them.
-fn live(d: &IDCompositionDesktopDevice, win: HWND, source: isize, hidden: impl Fn((f32, f32)) -> (f32, f32)) -> Option<(IDCompositionVisual2, isize, (f32, f32))> {
+/// the window, `hidden` of that size to the left and above, although the size does not count them. Without a picture there
+/// is nothing; it is an error if there is one that Windows does not give away like this.
+fn live(d: &IDCompositionDesktopDevice, win: HWND, source: isize, hidden: impl Fn((f32, f32)) -> (f32, f32)) -> Result<Option<Live>> {
     const ENABLE_3D: u32 = 0x400_0000;
     let source = HWND(source as _);
     unsafe {
-        let f = shared()?;
-        let plain = DwmRegisterThumbnail(win, source).ok()?;
+        let f = shared().ok_or(Error::from(E_NOTIMPL))?;
+        let Ok(plain) = DwmRegisterThumbnail(win, source) else { return Ok(None) };
         let size = DwmQueryThumbnailSourceSize(plain).unwrap_or_default();
         let _ = DwmUnregisterThumbnail(plain);
         if size.cx <= 0 || size.cy <= 0 {
-            return None;
+            return Ok(None);
         }
         let hidden = hidden((size.cx as f32, size.cy as f32));
         let whole = RECT { left: 0, top: 0, right: size.cx + hidden.0.ceil() as i32, bottom: size.cy + hidden.1.ceil() as i32 };
@@ -493,17 +542,18 @@ fn live(d: &IDCompositionDesktopDevice, win: HWND, source: isize, hidden: impl F
             ..Default::default()
         };
         let (mut v, mut id) = (std::ptr::null_mut::<c_void>(), 0isize);
-        if f(win, source, 2, &p, d.as_raw(), &mut v, &mut id).is_err() || v.is_null() {
-            return None;
+        f(win, source, 2, &p, d.as_raw(), &mut v, &mut id).ok()?;
+        if v.is_null() {
+            return Err(E_POINTER.into());
         }
         match IUnknown::from_raw(v).cast::<IDCompositionVisual2>() {
             Ok(v) => {
                 let _ = v.SetOffsetX2(-hidden.0).and_then(|_| v.SetOffsetY2(-hidden.1));
-                Some((v, id, (size.cx as f32, size.cy as f32)))
+                Ok(Some((v, id, (size.cx as f32, size.cy as f32))))
             }
-            Err(_) => {
+            Err(e) => {
                 let _ = DwmUnregisterThumbnail(id);
-                None
+                Err(e)
             }
         }
     }
@@ -642,5 +692,17 @@ impl Painter<'_> {
             }
         };
         let _ = draw();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_window_without_a_picture_says_nothing_about_windows() {
+        assert!(!gives_none(false, 0), "all are minimised, or there is none");
+        assert!(!gives_none(false, 1), "it may just be closing");
+        assert!(gives_none(false, 2));
+        assert!(!gives_none(true, 9), "it has worked before");
     }
 }

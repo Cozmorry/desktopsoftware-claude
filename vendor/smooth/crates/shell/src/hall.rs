@@ -17,7 +17,7 @@ use smooth_platform::wins;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-use windows::core::Result;
+use windows::core::{Error, Result};
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_DELETE;
 
 /// The wallpaper is kept at this share of the size of the screen; see `jobs::wallpaper`.
@@ -32,6 +32,67 @@ const TYPED: u8 = 4;
 /// Do the settings ask for it?
 pub fn wanted(c: &Config) -> bool {
     c.general.alt_tab && c.switcher.style != SwitchStyle::Grid
+}
+
+/// What did not work, for `switcher.txt`. Never which windows there were.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fault {
+    step: &'static str,
+    error: Error,
+}
+fn at(step: &'static str) -> impl Fn(Error) -> Fault {
+    move |error| Fault { step, error }
+}
+
+/// Try it, and once more at once if it does not work. All that went wrong is in the list.
+fn insist<T>(faults: &mut Vec<Fault>, mut go: impl FnMut(bool) -> std::result::Result<T, Fault>) -> Option<T> {
+    for again in [false, true] {
+        match go(again) {
+            Ok(t) => return Some(t),
+            Err(f) => faults.push(f),
+        }
+    }
+    None
+}
+
+/// Whether the flat switcher stands in. Only until it is closed: the next time everything is tried again.
+#[derive(Default)]
+pub struct StandIn(bool);
+impl StandIn {
+    /// `open`: the switcher is to be there. Says whether to try it with a depth.
+    pub fn wants_hall(&mut self, open: bool) -> bool {
+        self.0 &= open;
+        open && !self.0
+    }
+    pub fn needed(&mut self) {
+        self.0 = true;
+    }
+}
+
+fn stamp(t: i64) -> String {
+    let (d, s) = (smooth_core::date::Date::from_days(t.div_euclid(86400)), t.rem_euclid(86400));
+    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", d.y, d.m, d.d, s / 3600, s / 60 % 60, s % 60)
+}
+/// How many times are kept in the file.
+const NOTES: usize = 20;
+/// One line about what went wrong.
+fn report(when: &str, style: SwitchStyle, windows: usize, faults: &[Fault], there: bool) -> String {
+    let what: Vec<String> = faults.iter().map(|f| format!("{} 0x{:08X}", f.step, f.error.code().0)).collect();
+    format!("{when}  {style:?}, {windows} windows: {}; {}", what.join(", then "), if there { "worked after that" } else { "the grid was shown" })
+}
+/// The line under those that are there already.
+fn add_line(old: &str, line: &str) -> String {
+    let mut all: Vec<&str> = old.lines().filter(|l| !l.trim().is_empty()).chain([line]).collect();
+    all.drain(..all.len().saturating_sub(NOTES));
+    all.join("\n") + "\n"
+}
+/// So that somebody can find out why.
+fn note(line: String) {
+    util::thread("note", move || {
+        let file = util::data_dir().join("switcher.txt");
+        let old = std::fs::read_to_string(&file).unwrap_or_default();
+        let _ = std::fs::write(&file, add_line(&old, &line));
+    });
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,37 +127,50 @@ pub struct Hall {
 }
 
 impl Hall {
-    /// Open it, bring it in line with the state, or send it home. Says whether it is there.
-    pub fn sync(slot: &mut Option<Hall>, gfx: &Rc<Gfx>, st: &State, motion: Motion, at: (&Monitor, f32), scenery: Option<&Bitmap>, on: bool) -> bool {
+    /// Open it, bring it in line with the state, or send it home. Says whether it is there; it is an error if it cannot be.
+    pub fn sync(slot: &mut Option<Hall>, gfx: &Rc<Gfx>, st: &State, motion: Motion, place: (&Monitor, f32), scenery: Option<&Bitmap>, on: bool) -> Result<bool> {
         if !on || st.cfg.switcher.style == SwitchStyle::Grid {
             if let Some(h) = slot.as_mut().filter(|h| !h.leaving()) {
                 h.land(motion, None);
             }
-            return false;
+            return Ok(false);
         }
-        let done = match slot.as_mut().filter(|h| !h.leaving()) {
-            Some(h) => h.update(st, motion),
-            None => {
-                *slot = None;
-                Hall::open(gfx, st, motion, at, scenery).map(|h| *slot = Some(h))
+        let mut faults = vec![];
+        if let Some(h) = slot.as_mut().filter(|h| !h.leaving()) {
+            match h.update(st, motion) {
+                Ok(()) => return Ok(true),
+                Err(e) => faults.push(at("step")(e)),
             }
-        };
-        if done.is_err() {
-            *slot = None;
         }
-        slot.is_some()
+        // One that is still on its way back makes room.
+        *slot = None;
+        // Everybody has seen the windows fly in already.
+        let motion = if faults.is_empty() { motion } else { Motion { reduced: true, ..motion } };
+        *slot = insist(&mut faults, |again| {
+            if again {
+                gfx.renew_space();
+            }
+            Hall::open(gfx, st, motion, place, scenery)
+        });
+        if !faults.is_empty() {
+            note(report(&stamp(util::local_now()), st.cfg.switcher.style, st.switch.len(), &faults, slot.is_some()));
+        }
+        match faults.pop() {
+            Some(f) if slot.is_none() => Err(f.error),
+            _ => Ok(true),
+        }
     }
 
-    fn open(gfx: &Rc<Gfx>, st: &State, motion: Motion, (m, scale): (&Monitor, f32), scenery: Option<&Bitmap>) -> Result<Hall> {
+    fn open(gfx: &Rc<Gfx>, st: &State, motion: Motion, (m, scale): (&Monitor, f32), scenery: Option<&Bitmap>) -> std::result::Result<Hall, Fault> {
         let style = st.cfg.switcher.style;
         let room = Room::new(m.w as f32, m.h as f32, scale);
-        let win = win::stage(m.x, m.y, m.w, m.h)?;
+        let win = win::stage(m.x, m.y, m.w, m.h).map_err(at("window"))?;
         let mut h = Hall { win, stage: None, plan: Plan::new(style, room, st.cfg.switcher.reflections, HashMap::new()), order: st.switch.clone(), seen: Seen::default(), pointed: false, pressed: None, ends: None };
         // In the row the floor shines instead.
         let shadow = if st.cfg.look.shadow && style != SwitchStyle::Cover { st.cfg.look.shadow_strength.clamp(0.0, 1.5) } else { 0.0 };
-        let stage = h.stage.insert(Stage::new(gfx, win, room.camera(), shadow)?);
-        h.plan.homes = st.switch.iter().filter_map(|w| Some((*w, home(stage, &room, *w, (m.x, m.y))?))).collect();
-        stage.backdrop(SCENERY, h.plan.shines.then(|| room.floor()), |p| look::backdrop(p, scenery))?;
+        let stage = h.stage.insert(Stage::new(gfx, win, room.camera(), shadow).map_err(at("stage"))?);
+        h.plan.homes = st.switch.iter().map(|w| (*w, home(stage, &room, *w, (m.x, m.y)).unwrap_or_else(|| nowhere(&room)))).collect();
+        stage.backdrop(SCENERY, h.plan.shines.then(|| room.floor()), |p| look::backdrop(p, scenery)).map_err(at("backdrop"))?;
         win::visible(win, true);
         win::raise(win);
         // First everything where it is anyway, then off from there.
@@ -105,15 +179,16 @@ impl Hall {
         let there = h.plan.visible();
         if on.is_some() {
             let order: Vec<isize> = h.order.iter().filter(|s| there.contains(s)).copied().collect();
-            stage.arrange(&h.plan.start(&order), &[], None, Cross::Dissolve, &|w, p| look::blank(p, st, w))?;
+            stage.arrange(&h.plan.start(&order), &[], None, Cross::Dissolve, &|w, p| look::blank(p, st, w)).map_err(at("start"))?;
         }
-        stage.arrange(&go.wants, &go.exits, on, go.cross, &|w, p| look::blank(p, st, w))?;
-        if !there.is_empty() && stage.pictures().iter().all(|n| *n == 0) {
-            // No live picture of any window: this Windows wants to be asked in another way, which the flat switcher knows.
-            return Err(windows::Win32::Foundation::E_NOTIMPL.into());
+        stage.arrange(&go.wants, &go.exits, on, go.cross, &|w, p| look::blank(p, st, w)).map_err(at("windows"))?;
+        if stage.no_pictures() {
+            // This Windows wants to be asked in another way, which the flat switcher knows. Windows without a picture alone,
+            // minimised for long or just closing, are cards with their icon.
+            return Err(at("pictures")(windows::Win32::Foundation::E_NOTIMPL.into()));
         }
-        stage.dim((1.0, Duration::ZERO, motion.popover()), (1.0, motion.popover(), motion.content_in()))?;
-        h.labels(st, motion, motion.content_in())?;
+        stage.dim((1.0, Duration::ZERO, motion.popover()), (1.0, motion.popover(), motion.content_in())).map_err(at("light"))?;
+        h.labels(st, motion, motion.content_in()).map_err(at("labels"))?;
         Ok(h)
     }
     pub fn leaving(&self) -> bool {
@@ -146,24 +221,25 @@ impl Hall {
             return Ok(());
         }
         let Some(stage) = self.stage.as_mut() else { return Ok(()) };
+        // The windows are what counts. If a text cannot be painted, they are there without it.
         let (k, quick) = (room.k, motion.popover());
         let moved = was.list != now.list || was.chosen != now.chosen;
         if moved || was.title != now.title || was.icon != now.icon {
             let sh = stage.shared();
             let r = room.title(style, look::title_width(&sh, &now.title));
-            stage.tag(TITLE, Some(r), k, after, quick, |p| look::title(p, st))?;
+            let _ = stage.tag(TITLE, Some(r), k, after, quick, |p| look::title(p, st));
         }
         if moved {
             // It waits until the window under it is there.
             self.pointed = false;
             let at = self.plan.front().map(|(_, pose, size)| room.cross(&pose, size));
-            stage.tag(CLOSE, at, k, after.max(quick), quick, |p| look::cross(p, false))?;
+            let _ = stage.tag(CLOSE, at, k, after.max(quick), quick, |p| look::cross(p, false));
         }
         if was.typed != now.typed {
             let sh = stage.shared();
             let r = (!now.typed.is_empty()).then(|| room.typed(sh.measure(&now.typed, 15.0, 400, None).0));
             let time = if was.typed.is_empty() || now.typed.is_empty() { quick } else { Duration::ZERO };
-            stage.tag(TYPED, r, k, Duration::ZERO, time, |p| look::typed(p, &now.typed))?;
+            let _ = stage.tag(TYPED, r, k, Duration::ZERO, time, |p| look::typed(p, &now.typed));
         }
         if style == SwitchStyle::Cover {
             let n = now.list.len();
@@ -171,10 +247,10 @@ impl Hall {
             if was.list.len() != n {
                 // One window needs no bar.
                 let on = |r: Rect| (n > 1).then_some(r);
-                stage.tag(TRACK, on(all), k, after, quick, look::track)?;
-                stage.tag(THUMB, on(own), k, after, quick, look::thumb)?;
+                let _ = stage.tag(TRACK, on(all), k, after, quick, look::track);
+                let _ = stage.tag(THUMB, on(own), k, after, quick, look::thumb);
             } else {
-                stage.slide(THUMB, own.x, motion.shift())?;
+                let _ = stage.slide(THUMB, own.x, motion.shift());
             }
         }
         stage.flush()
@@ -210,7 +286,8 @@ impl Hall {
         if self.ends.is_some_and(|t| t <= now) {
             return None;
         }
-        let next = self.stage.as_mut()?.tick(now).ok()?;
+        // If the device is gone, the next key sees to that. Until then it stays as it is.
+        let next = self.stage.as_mut()?.tick(now).unwrap_or_default();
         Some(next.into_iter().chain(self.ends).min())
     }
     /// At a point of the desktop.
@@ -250,6 +327,12 @@ fn home(stage: &Stage, room: &Room, h: isize, (x, y): (i32, i32)) -> Option<Home
     let round = if s.maximised || !util::win11() { 0.0 } else { 8.0 * s.scale };
     let hidden = ((r.x - s.whole.x).max(0.0), (r.y - s.whole.y).max(0.0));
     Some(Home { hidden, ..Home::new(room, r.offset(-x as f32, -y as f32), round, s.minimised) })
+}
+
+/// Windows does not say where it is. Then it comes out of the middle, and is still there to be chosen.
+fn nowhere(room: &Room) -> Home {
+    let (w, h) = (room.w * 0.5, room.h * 0.5);
+    Home::new(room, smooth_core::rect(w / 2.0, h / 2.0, w, h), 0.0, true)
 }
 
 impl App {
@@ -341,6 +424,45 @@ mod tests {
     use windows::Win32::System::Threading::GetCurrentProcess;
     use windows::Win32::System::WinRT::*;
     use windows::Win32::UI::WindowsAndMessaging::*;
+
+    #[test]
+    fn it_is_tried_twice() {
+        let bad = || at("stage")(E_FAIL.into());
+        let mut faults = vec![];
+        assert_eq!(insist(&mut faults, |again| if again { Ok(7) } else { Err(bad()) }), Some(7));
+        assert_eq!(faults, [bad()]);
+        faults.clear();
+        let mut n = 0;
+        assert_eq!(insist::<()>(&mut faults, |_| { n += 1; Err(bad()) }), None);
+        assert_eq!((n, faults.len()), (2, 2));
+        faults.clear();
+        assert_eq!(insist(&mut faults, Ok), Some(false));
+        assert!(faults.is_empty());
+    }
+    #[test]
+    fn the_grid_stands_in_for_one_time_only() {
+        let mut s = StandIn::default();
+        for _ in 0..10 {
+            assert!(s.wants_hall(true));
+            s.needed();
+            assert!(!s.wants_hall(true), "not in the middle of it");
+            assert!(!s.wants_hall(false));
+        }
+        assert!(s.wants_hall(true), "however often it failed");
+    }
+    #[test]
+    fn what_is_written_down() {
+        let faults = [at("stage")(E_FAIL.into()), at("windows")(E_ACCESSDENIED.into())];
+        let line = report("2026-01-02 03:04:05", SwitchStyle::Flip, 8, &faults, false);
+        assert_eq!(line, "2026-01-02 03:04:05  Flip, 8 windows: stage 0x80004005, then windows 0x80070005; the grid was shown");
+        assert!(report("", SwitchStyle::Cover, 1, &faults[..1], true).ends_with("stage 0x80004005; worked after that"));
+        assert_eq!(stamp(1_767_323_045), "2026-01-02 03:04:05");
+        let mut text = String::new();
+        for i in 0..50 {
+            text = add_line(&text, &i.to_string());
+        }
+        assert_eq!((text.lines().count(), text.lines().next(), text.lines().last()), (NOTES, Some("30"), Some("49")));
+    }
 
     #[link(name = "user32")]
     extern "system" {
@@ -457,14 +579,14 @@ mod tests {
                 });
                 (st.selected, st.heading) = ((st.selected as isize + by).rem_euclid(8) as usize, by);
                 let t = Instant::now();
-                assert!(Hall::sync(&mut slot, &gfx, &st, motion, (&m, 1.0), Some(&wall), true), "a step");
+                assert!(Hall::sync(&mut slot, &gfx, &st, motion, (&m, 1.0), Some(&wall), true).unwrap(), "a step");
                 stepping.push(t.elapsed());
             }
             if round % 3 == 0 {
                 // Type, and close one.
                 st.switch.retain(|h| h % 4 == 0 || *h == windows[4]);
                 st.selected = 0;
-                assert!(Hall::sync(&mut slot, &gfx, &st, motion, (&m, 1.0), Some(&wall), true));
+                assert!(Hall::sync(&mut slot, &gfx, &st, motion, (&m, 1.0), Some(&wall), true).unwrap());
             }
             if round < 2 {
                 pump(Duration::from_millis(700), || {
@@ -473,7 +595,7 @@ mod tests {
                 assert_eq!(slot.as_mut().unwrap().tick(Instant::now()), Some(None), "at rest there is nothing to do");
                 picture(slot.as_ref().unwrap().win, &m, if round == 0 { "stack" } else { "row" });
                 (st.selected, st.heading) = ((st.selected + 1) % st.switch.len(), 1);
-                assert!(Hall::sync(&mut slot, &gfx, &st, motion, (&m, 1.0), Some(&wall), true));
+                assert!(Hall::sync(&mut slot, &gfx, &st, motion, (&m, 1.0), Some(&wall), true).unwrap());
                 pump(Duration::from_millis(60), || {});
                 picture(slot.as_ref().unwrap().win, &m, if round == 0 { "stack-moving" } else { "row-moving" });
             }
@@ -498,6 +620,28 @@ mod tests {
         eprintln!("opening {:?} (at most {:?}), a step {:?} (at most {:?})", opening[opening.len() / 2], opening.last().unwrap(), stepping[stepping.len() / 2], stepping.last().unwrap());
         eprintln!("memory in kB after every six rounds: {used_at:?}");
         assert!(used_at[3] < used_at[1] + 2048, "what was used is given back");
+        // What happens now and then: a window that is gone, one that never was, only such ones, none at all.
+        win::destroy(windows[2]);
+        let gone = [windows[2], 0x7fff_fff0];
+        for (list, pictures) in [(vec![windows[0], gone[0], windows[5], gone[1]], 2), (vec![windows[1]], 1), (vec![gone[0]], 0), (gone.to_vec(), 0), (vec![], 0)] {
+            for style in [SwitchStyle::Flip, SwitchStyle::Cover] {
+                st.cfg.switcher.style = style;
+                (st.switch, st.selected, st.heading) = (list.clone(), 1.min(list.len().saturating_sub(1)), 1);
+                let hall = Hall::open(&gfx, &st, motion, (&m, 1.0), None).unwrap_or_else(|f| panic!("{style:?} {list:?}: {f:?}"));
+                let faces = hall.stage.as_ref().unwrap().pictures();
+                assert_eq!((faces.len(), faces.iter().filter(|n| **n > 0).count()), (list.len(), pictures), "each has a card, with a picture or without");
+            }
+        }
+        // Again while the first is still flying home, with the device gone in between.
+        st.switch = st.wins.iter().map(|w| w.hwnd).filter(|w| *w != windows[2]).collect();
+        slot = None;
+        for _ in 0..4 {
+            assert!(Hall::sync(&mut slot, &gfx, &st, motion, (&m, 1.0), Some(&wall), true).unwrap());
+            slot.as_mut().unwrap().land(motion, Some(windows[0]));
+            gfx.renew_space();
+            pump(Duration::from_millis(20), || {});
+        }
+        drop(slot);
         for w in windows {
             win::destroy(w);
         }

@@ -93,6 +93,15 @@ async fn change(
     .await
 }
 
+/// While the app runs as administrator, Alt+Tab, the Windows key and the other
+/// shortcuts of the widgets also work over programs that do. See
+/// `core_widgets::keys`.
+pub fn hand_over_keys() {
+    if let Ok(desktop) = desktop() {
+        desktop.hand_over_keys();
+    }
+}
+
 /// When the app starts: removes the Smooth that version 1.4.0 downloaded, and
 /// lets widgets still running from before an update make room for the new ones.
 /// `first`: this is the first start of a new installation, which turns them on.

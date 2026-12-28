@@ -112,6 +112,12 @@ impl Desktop {
         imp::running(&self.data)
     }
 
+    /// Lets the widgets' shortcuts work over programs that run as
+    /// administrator, for as long as the app runs. See [`crate::keys`].
+    pub fn hand_over_keys(&self) {
+        crate::keys::start(self.program.clone(), self.data.clone());
+    }
+
     /// Whether `pid` runs the program of this app, and not an older copy.
     fn is_current(&self, pid: u32) -> bool {
         imp::program_of(pid).is_some_and(|path| same(&path, &self.program))
@@ -579,7 +585,7 @@ fn desktop_error(text: impl Into<String>) -> WidgetError {
 }
 
 /// Whether both are the same file, however the path is written.
-fn same(a: &Path, b: &Path) -> bool {
+pub(crate) fn same(a: &Path, b: &Path) -> bool {
     if let (Ok(a), Ok(b)) = (a.canonicalize(), b.canonicalize()) {
         return a == b;
     }

@@ -212,7 +212,34 @@ browsers follow their parent and have not each been tried.
   around UAC. The app therefore creates it as a child of Explorer
   (`core-system/src/user_process.rs`), and closes it again if it turns out to be
   elevated anyway.
+- **Shortcuts over programs that run as administrator.** While such a program is in
+  front, Windows shows the keys to nobody with fewer rights, so that a password typed
+  there can't be read. The widgets would miss Alt+Tab and the Windows key, and the
+  switcher of Windows would open. While the app itself runs as administrator, it helps
+  (`crates/core-widgets/src/keys`): it hears from Windows which window comes to the
+  front, and only while one of such a program is there does it look at the keys. It hands
+  over Tab with Alt held, the keys of the open switcher until Alt is let go, the Windows
+  key and what is pressed with it, and the volume keys, each only if its option is on.
+  Whether Shift and Ctrl are held goes along with these. Everything else, so everything
+  that is typed, stays with the program (`filter.rs`), and nothing about keys is logged
+  or stored. There is no hook at any other time, none over full-screen games, and none
+  on the lock screen or when Windows asks for permission. If the app is closed or runs
+  without those rights, Windows' own switcher and Start open there, as before.
+- **What another program could do with that.** The two talk through window messages, and
+  Windows doesn't say who sent one. A program of yours could pretend to be the app, but
+  the widgets listen only while a program that runs as administrator is in front, and a
+  forged key does what a real one does: open a panel, or act on a window as the switcher
+  does. It could also ask the app to bring a visible window to the front, but only in the
+  1.5 seconds after a shortcut that was handed over. It never gets a key that was typed.
 - **Audit log.** Starting, stopping and changing are recorded.
+
+## When the grid shows instead of Flip 3D or Cover flow
+
+If Windows refuses something these styles need, they are tried a second time at once,
+and only then does the grid stand in, for that one time. What went wrong is written to
+`switcher.txt` in the widgets' folder (`%LOCALAPPDATA%\Smooth`): when, which style, how
+many windows, which step and the error code of Windows, never which windows. The last 20
+are kept.
 
 ## Privacy
 

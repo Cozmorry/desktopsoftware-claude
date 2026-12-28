@@ -315,7 +315,7 @@ export const SETTING_PAGES: SettingPage[] = [
         settings: [
           toggle('replaceTaskbar', 'Replace the Windows taskbar', { hint: 'It is hidden while the widgets run, and comes back when they end, also after a crash.', words: 'hide original' }),
           toggle('winKey', 'Windows key', { hint: 'Opens the new Start. Also Win with 1 to 9, A, B, N and S.', words: 'win start menu shortcut' }),
-          toggle('altTab', 'Alt + Tab', { hint: 'The new window switcher, with live previews. You choose its style under Desktop & lock screen.', words: 'switcher window shortcut' }),
+          toggle('altTab', 'Alt + Tab', { hint: 'The new window switcher, with live previews. You choose its style under Desktop & lock screen. Over programs that run as administrator, it needs this app running as administrator, too.', words: 'switcher window shortcut' }),
           toggle('volumeKeys', 'Volume keys', { hint: 'The pill shows the volume instead of the Windows bubble.', words: 'sound media bubble' }),
           toggle('clipboardKey', 'Win + V', {
             hint: 'The new list of what you copied, with pictures and a search.', words: 'clipboard history shortcut',
