@@ -108,6 +108,12 @@ pub fn run(args: &[String]) -> Result<()> {
             let area = val("area").and_then(|a| a.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).unwrap_or((1920, 1080));
             return desktop(&gfx, &mut st, name == "lockscreen", val("wall"), area, scale, &out);
         }
+        // Utility: the island at the top of the screen.
+        if let Some(form) = name.strip_prefix("notch-") {
+            if crate::notch_picture::run(&gfx, &mut st, form, args, scale)? {
+                return Ok(());
+            }
+        }
         let Some(list) = pick(&mut st, name) else {
             eprintln!("unknown view: {name}");
             std::process::exit(2);
@@ -516,7 +522,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
 }
 
 /// Utility: games on their way, for the pictures.
-fn downloads(st: &mut State, n: usize) {
+pub fn downloads(st: &mut State, n: usize) {
     use os::downloads::{Download, State as Doing};
     use smooth_core::config::DownloadSource as Source;
     const GB: f64 = 1_073_741_824.0;
@@ -750,6 +756,15 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
     for (n, full) in names.iter().enumerate() {
         let (name, value) = full.split_once(':').unwrap_or((full, ""));
         let mut st = demo();
+        // Utility: these are whole pictures.
+        if let Some(form) = name.strip_prefix("notch-") {
+            let file = format!("{n}.png");
+            match crate::notch_picture::layer(gfx, &mut st, form, scale, &dir.join(&file))? {
+                Some((w, h)) => drop(all.insert(full.to_string(), serde_json::json!({ "file": file, "at": [0.0, 0.0, w, h], "radius": 0.0, "sprites": [] }))),
+                None => eprintln!("unknown view: {name}"),
+            }
+            continue;
+        }
         let Some(list) = pick(&mut st, name) else {
             eprintln!("unknown view: {name}");
             continue;
@@ -854,7 +869,7 @@ fn agent(title: &str, phase: Phase) -> Agent {
     Agent { id: title.into(), title: title.into(), project: "Notes".into(), run: String::new(), phase }
 }
 
-fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
+pub fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
     // Utility: as strong as it is set.
     let strength = if st.cfg.look.shadow { st.cfg.look.shadow_strength.clamp(0.0, 1.5) } else { 0.0 };
     for i in (1..=14).rev().filter(|_| strength > 0.0) {
@@ -1093,7 +1108,7 @@ fn tray(st: &mut State) {
 }
 
 /// Utility: a voice chat on the bar, in which somebody speaks or is muted.
-fn call(st: &mut State, muted: bool) {
+pub fn call(st: &mut State, muted: bool) {
     let exe = r"C:\Windows\System32\notepad.exe".to_string();
     let since = Instant::now().checked_sub(Duration::from_secs(754)).unwrap_or_else(Instant::now);
     st.voice = Some(os::voice::Call { name: "Discord", exe, muted, talking: !muted, level: if muted { 0 } else { 13 }, volume: Some(0.7), since });
@@ -1112,7 +1127,7 @@ fn browsers(st: &mut State) {
     st.drafts.insert(Field::Web, TextBox::default());
 }
 
-fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
+pub fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
     cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];

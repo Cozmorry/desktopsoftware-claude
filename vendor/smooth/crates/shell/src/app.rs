@@ -98,6 +98,10 @@ pub enum Tick {
     DeskKeep,
     /// Utility: a new picture for the lock screen.
     Lock,
+    /// Utility: something in the island at the top of the screen opens, closes or runs out.
+    Notch,
+    /// Utility: devices came or went a moment ago.
+    Devices,
 }
 
 struct TrayMenu {
@@ -288,6 +292,8 @@ pub struct App {
     /// Utility: the cards on the desktop and on the lock screen.
     pub desk: crate::desk::Desk,
     pub lock: crate::lock::Lock,
+    /// Utility: the island at the top of the screen.
+    pub notch: crate::notch::Notch,
     quit: bool,
 }
 
@@ -393,6 +399,7 @@ impl App {
             web_window: None,
             desk: Default::default(),
             lock: Default::default(),
+            notch: Default::default(),
             quit: false,
         };
         a.tidy();
@@ -424,6 +431,7 @@ impl App {
             a.at(t, now);
         }
         a.desk_sync();
+        a.notch_calls();
         a.after(Tick::Lock, 20_000);
         a.arrived();
         if !a.st.cfg.general.welcomed && !run.hands_off {
@@ -513,7 +521,8 @@ impl App {
                 next = Some(next.map_or(t, |n| n.min(t)));
             }
         }
-        self.timers.iter().map(|t| t.1).chain(next).min()
+        let notch = self.notch.tick(now);
+        self.timers.iter().map(|t| t.1).chain(next).chain(notch).min()
     }
 
     fn refresh(&mut self, dirty: u32) {
@@ -532,6 +541,7 @@ impl App {
             }
         }
         self.desk_refresh(dirty);
+        self.notch_refresh();
         let wanted: Vec<String> = self.st.wanted.borrow_mut().drain().collect();
         self.take_off();
         if std::mem::take(&mut self.reveal) {
@@ -565,10 +575,11 @@ impl App {
             _ => None,
         };
         use smooth_core::desk::Kind;
-        let batteries = self.desk.shows(Kind::Batteries) || widget == Some(Island::Batteries) || bar && self.st.cfg.bar.order.contains(&Island::Batteries);
+        use smooth_core::notch::Activity;
+        let batteries = self.notch_needs(Activity::Devices) || self.desk.shows(Kind::Batteries) || widget == Some(Island::Batteries) || bar && self.st.cfg.bar.order.contains(&Island::Batteries);
         let _ = self.to.batteries.send(os::batteries::Cmd::On(batteries));
         self.demand_voice(bar, widget);
-        let downloads = widget == Some(Island::Downloads) || bar && self.st.cfg.bar.order.contains(&Island::Downloads);
+        let downloads = self.notch_needs(Activity::Downloads) || widget == Some(Island::Downloads) || bar && self.st.cfg.bar.order.contains(&Island::Downloads);
         let _ = self.to.downloads.send(os::downloads::Cmd::Sources(self.st.cfg.downloads.sources.clone()));
         let _ = self.to.downloads.send(os::downloads::Cmd::On(downloads));
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network | Island::TaskManager);
@@ -595,7 +606,7 @@ impl App {
         if let Some(left) = running {
             let ms = left.subsec_millis() as u64 + 2;
             self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
-        } else if home && playing || widget == Some(Island::Voice) {
+        } else if home && playing || widget == Some(Island::Voice) || self.notch_counts() {
             self.after(Tick::Second, 1000);
         }
         // When does what the pill shows run out?
@@ -639,10 +650,12 @@ impl App {
     /// Utility: who records matters only while the island is wanted, and levels only while somebody sees them.
     fn demand_voice(&mut self, bar: bool, widget: Option<Island>) {
         let on_bar = self.st.cfg.bar.order.contains(&Island::Voice);
-        let wanted = on_bar || widget == Some(Island::Voice);
+        // The island at the top wants to know as well.
+        let (above, opened) = self.notch_listens();
+        let wanted = on_bar || widget == Some(Island::Voice) || self.st.cfg.notch.shows(smooth_core::notch::Activity::Voice);
         let mics = if wanted { self.st.in_use.microphone.clone() } else { vec![] };
         let panel = widget == Some(Island::Voice);
-        let look = (panel || bar && on_bar && self.st.voice.is_some(), panel);
+        let look = (panel || above || bar && on_bar && self.st.voice.is_some(), panel || opened);
         // Only on a change: every word to it makes it read at once.
         if mics != self.voice_told.0 {
             let _ = self.to.voice.send(os::voice::Cmd::Mics(mics.clone()));
@@ -669,6 +682,9 @@ impl App {
                 }
                 if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Widget(Island::Voice)) {
                     self.dirty |= topic::VOICE;
+                }
+                if self.notch_counts() {
+                    self.dirty |= topic::MEDIA;
                 }
                 self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
             }
@@ -799,13 +815,16 @@ impl App {
                 jobs::limits(&self.link, &self.st.cfg.ai);
                 self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
             }
-            Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
-                let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
+            Tick::Agents if self.agents_wanted() != Agents::Off => {
+                let root = smooth_platform::agents::root();
+                let there = root.is_some();
+                let now = root.and_then(|r| smooth_platform::agents::stamp(&r));
                 if now != self.agents_at {
                     self.agents_at = now;
                     jobs::agents(&self.link);
                 }
-                self.after(Tick::Agents, 2000);
+                // Utility: without T3 Code there is no hurry.
+                self.after(Tick::Agents, if there { 2000 } else { 60_000 });
             }
             Tick::Agents => {
                 (self.agents_at, self.st.agents) = (None, None);
@@ -825,6 +844,11 @@ impl App {
             Tick::Display => {
                 self.rebuild();
                 self.desk_sync();
+                self.notch_moved_screens();
+            }
+            Tick::Notch => self.notch_tick(),
+            Tick::Devices => {
+                let _ = self.to.batteries.send(os::batteries::Cmd::Look);
             }
             Tick::Trim => {
                 if self.shown.panel.is_none() {
@@ -858,7 +882,7 @@ impl App {
     // What the system says.
 
     fn event(&mut self, e: Ev) {
-        if self.desk_event(&e) {
+        if self.desk_event(&e) || self.notch_event(&e) {
             return;
         }
         match e {
@@ -975,6 +999,15 @@ impl App {
                 }
             }
             Ev::Call(Call::Arrange) => self.desk_do(crate::desk::Do::Arrange),
+            Ev::Call(Call::Notch) => self.notch_toggle(),
+            Ev::Call(Call::Try(what)) => self.notch_try(what),
+            // Utility: every window of ours says so, and Windows a few times. A headset needs a moment to answer.
+            Ev::Devices => {
+                if self.notch_needs(smooth_core::notch::Activity::Devices) {
+                    self.later(Tick::Devices, 1500);
+                }
+            }
+            Ev::Escape(_) => {}
             Ev::Drop(h, files, text) => self.dropped(h, files, text),
             Ev::Drag(h, at) => self.dragged(h, at),
             Ev::Ask(h, n, a) => self.asked(h, n, a),
@@ -1005,6 +1038,7 @@ impl App {
                     s.raise();
                 }
             }
+            self.notch.raise();
         }
         self.after(Tick::Windows, 40);
     }
@@ -1065,10 +1099,11 @@ impl App {
     /// Another window came to the front.
     fn activated(&mut self) {
         let h = wins::root_owner(wins::foreground());
-        if self.screens.iter().any(|s| s.input == h) || h == 0 {
+        if self.screens.iter().any(|s| s.input == h) || h == 0 || self.notch.owns(h) {
             return;
         }
         if self.st.active != h {
+            self.notch.other_window();
             self.screen_time();
             self.st.active = h;
             self.st.attention.remove(&h);
@@ -1386,11 +1421,13 @@ impl App {
                 self.dirty |= topic::WALL;
             }
             Msg::Batteries(v) => {
-                if v != st.devices {
-                    st.devices = v;
+                self.notch_devices(&v);
+                if v != self.st.devices {
+                    self.st.devices = v;
                     self.dirty |= topic::POWER;
                 }
             }
+            Msg::Ringing(r) => self.ringing(r),
             Msg::Edge(id, colour) => {
                 if let (Some(s), Some(c)) = (self.screens.iter_mut().find(|s| s.m.id == id), colour) {
                     let near = |a: f32, b: f32| (a - b).abs() < 0.03;
@@ -1446,10 +1483,10 @@ impl App {
         self.st.pal = Palette::new(dark, accent, cfg.look.tint);
     }
     /// Without transparency in Windows there is nothing to blur.
-    fn solid(&self) -> bool {
+    pub fn solid(&self) -> bool {
         !self.st.look.transparency || self.st.cfg.look.glass == Glass::Solid
     }
-    fn wallpaper_glass(&self) -> bool {
+    pub fn wallpaper_glass(&self) -> bool {
         self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
     }
     /// Utility: glass behind the windows of other programs.
@@ -1478,6 +1515,7 @@ impl App {
             let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
             let _ = s.restyle(&self.st, self.motion, solid, wall);
         }
+        self.notch_restyle();
         self.dirty = topic::ALL;
     }
     pub fn wallpaper(&self) {
@@ -1586,6 +1624,7 @@ impl App {
             }
         }
         self.wallpaper();
+        self.notch_moved_screens();
         self.look_around();
     }
 
@@ -1808,6 +1847,7 @@ impl App {
             self.close(false);
         }
         self.aside();
+        self.notch_look();
         self.desk_order();
         self.desk_look();
     }
@@ -1906,7 +1946,10 @@ impl App {
         // A code is offered for longer than anyone wants the pill in the way.
         let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > CODE));
         let shot = st.shot.is_some_and(|s| s.until > now);
-        st.volume_until.is_some_and(|t| t > now) || !full && (shot || !st.cfg.alerts.island && st.toast.as_ref().is_some_and(|t| t.until > now) || code)
+        // Utility: what the island at the top says, the pill does not.
+        let gone = |a| st.cfg.notch.takes(a);
+        let code = code && !gone(smooth_core::notch::Activity::Messages);
+        st.volume_until.is_some_and(|t| t > now) && !gone(smooth_core::notch::Activity::Volume) || !full && (shot || !st.cfg.alerts.island && !st.notch_says() && st.toast.as_ref().is_some_and(|t| t.until > now) || code)
     }
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {
@@ -2218,7 +2261,11 @@ impl App {
             notify::Event::Denied => self.st.notes_denied = true,
             notify::Event::All(v, new) => {
                 self.st.notes_denied = false;
+                let gone: Vec<u32> = self.st.notes.iter().map(|n| n.id).filter(|id| !v.iter().any(|n| n.id == *id)).collect();
                 self.st.notes = v;
+                // Utility: one of them may be a call. That one also counts from a program that is muted.
+                let arrived: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id)).cloned().collect();
+                self.notch_notes(&arrived, &gone);
                 // Pictures of people go when their messages do.
                 let notes = &self.st.notes;
                 self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
@@ -2236,6 +2283,11 @@ impl App {
     /// Utility: on which screens the island for notifications shows the new one. Not over what is full screen.
     fn place_note(&mut self) {
         let a = &self.st.cfg.alerts;
+        if self.st.toast.as_ref().is_some_and(|t| self.st.cfg.notch.shows(crate::views::notch::kind_of(t))) {
+            // The island at the top says it.
+            self.shown.notes.clear();
+            return;
+        }
         let used = self.st.wins.iter().find(|w| w.hwnd == self.st.active).map_or_else(|| util::monitor_at(self.last.0, self.last.1), |w| w.monitor);
         let main = self.screens.first().map(|s| s.m.id);
         let one = if a.island_on == NoteOn::Active && self.screens.iter().any(|s| s.m.id == used) { Some(used) } else { main };
@@ -2254,6 +2306,7 @@ impl App {
             if let Some(t) = &mut self.st.toast {
                 t.to = To::Open(crate::views::downloads::place(d.source));
             }
+            self.place_note();
         }
     }
     /// Utility: what a notification looks like.
@@ -2274,7 +2327,7 @@ impl App {
             return;
         }
         // The agents of T3 Code are told about by `agents`, which knows the thread.
-        if self.st.cfg.alerts.agents != Agents::Off && self.st.t3().is_some_and(|a| a.id == self.st.sender(&n)) {
+        if self.agents_wanted() != Agents::Off && self.st.t3().is_some_and(|a| a.id == self.st.sender(&n)) {
             return;
         }
         let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
@@ -2287,7 +2340,9 @@ impl App {
                 return;
             }
         }
-        if (self.st.cfg.alerts.in_pill || self.st.cfg.alerts.island) && !self.quiet() {
+        let above = self.st.cfg.notch.shows(smooth_core::notch::Activity::Messages);
+        if (self.st.cfg.alerts.in_pill || self.st.cfg.alerts.island || above) && !self.quiet() {
+            self.notch_message(&n);
             self.st.toast = Some(Toast { note: n, until: Instant::now() + secs, to: To::Sender });
             self.place_note();
             self.dirty |= topic::NOTES;
@@ -2423,13 +2478,20 @@ impl App {
             }
         }
     }
+    /// Utility: which news of the agents are of interest. The island at the top shows those that wait, whatever the pill tells.
+    fn agents_wanted(&self) -> Agents {
+        match self.st.cfg.alerts.agents {
+            Agents::Off if self.st.cfg.notch.shows(smooth_core::notch::Activity::Agents) => Agents::Needed,
+            a => a,
+        }
+    }
     /// Agents have moved on. What matters most is told, unless the user is looking at T3 Code anyway.
     fn agents(&mut self, now: Option<Vec<Agent>>) {
         let was = std::mem::replace(&mut self.st.agents, now);
         self.dirty |= topic::APPS | topic::PILL;
         let (Some(was), Some(now)) = (was, &self.st.agents) else { return };
         let mut news = smooth_core::agents::news(&was, now);
-        news.retain(|a| a.phase.wanted(self.st.cfg.alerts.agents));
+        news.retain(|a| a.phase.wanted(self.agents_wanted()));
         let Some(a) = news.into_iter().max_by_key(|a| (a.phase.waits(), a.phase == Phase::Failed)).cloned() else { return };
         let app = self.st.t3().map_or(String::new(), |a| a.id.clone());
         let looking = !app.is_empty() && self.st.owner.get(&self.st.active) == Some(&app);
@@ -2441,6 +2503,7 @@ impl App {
         if let Some(t) = &mut self.st.toast {
             (t.note.app, t.note.aumid, t.to) = ("T3 Code".into(), app, To::Thread(a.id));
         }
+        self.place_note();
     }
     // New versions.
 
@@ -2625,6 +2688,11 @@ impl App {
         if was.desktop != now.desktop {
             self.desk_changed(&was.desktop);
         }
+        if was.notch != now.notch {
+            self.notch_changed(&was.notch);
+            // What is shown there is asked for from now on, or no longer.
+            self.after(Tick::Agents, 0);
+        }
         self.dirty = topic::ALL;
     }
 
@@ -2672,6 +2740,7 @@ impl App {
         self.screens.clear();
         crate::sheets::clear();
         self.desk.clear();
+        self.notch_ends();
         if !self.run.trial {
             crate::lock::restore_now(Duration::from_secs(3));
             taskbar::give_back(Duration::from_secs(2));
