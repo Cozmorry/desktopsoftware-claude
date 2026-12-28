@@ -7,6 +7,8 @@ pub mod apps;
 pub mod audio;
 pub mod batteries;
 pub mod browsers;
+/// Utility: somebody is calling.
+pub mod calls;
 mod battery_ids;
 mod mouse_names;
 pub mod clipboard;

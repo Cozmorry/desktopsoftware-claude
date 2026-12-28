@@ -1,6 +1,11 @@
 Changes to Smooth 0.6.0 for Windows All-in-One Utility
 ======================================================
 
+2026-12-29
+- Calls: who is calling, from a notification or a program's call window, and
+  answer or decline through UI Automation where it is sure which button is which
+  (platform calls.rs, docs/calls.md).
+
 2026-12-28
 - A downloads island and its panel for Steam, Epic, the Microsoft Store, other
   launchers and browsers; options [downloads] sources and tell (platform
