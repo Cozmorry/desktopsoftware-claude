@@ -475,7 +475,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Search button"));
             // The browsers are looked up when the panel or the menu of the button is opened.
             let asks = cfg.search.browser.is_empty();
-            l.button(tr("Browser"), "", smooth_platform::browsers::KINDS.iter().find(|k| k.id == cfg.search.browser).map_or(tr("Ask"), |k| k.name), Act::Open(What::Widget(Island::Find)));
+            l.button(tr("Browser"), "", smooth_platform::browsers::KINDS.iter().find(|k| k.id == cfg.search.browser).map_or(tr("Ask"), |k| k.name), Act::WebAsk);
             if !asks {
                 l.button(tr("Ask again which browser"), "", tr("Ask"), Act::Set(Rc::new(|c| c.search.browser.clear())));
             }

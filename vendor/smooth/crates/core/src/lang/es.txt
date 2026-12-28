@@ -758,3 +758,6 @@ Your administrator has chosen the picture there = Tu administrador ha elegido la
 Batteries = Baterías
 Choose a picture for the lock screen in Windows first = Elige antes en Windows una imagen para la pantalla de bloqueo
 Choose a photo from a drive of this computer = Elige una foto de una unidad de este equipo
+Open a browser = Abrir un navegador
+Change browser = Cambiar de navegador
+Close the search window = Cerrar la ventana de búsqueda

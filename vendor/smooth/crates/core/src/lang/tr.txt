@@ -758,3 +758,6 @@ Your administrator has chosen the picture there = Oradaki resmi yöneticiniz se�
 Batteries = Piller
 Choose a picture for the lock screen in Windows first = Önce Windows’ta kilit ekranı için bir resim seçin
 Choose a photo from a drive of this computer = Bu bilgisayardaki bir sürücüden fotoğraf seçin
+Open a browser = Tarayıcı aç
+Change browser = Tarayıcıyı değiştir
+Close the search window = Arama penceresini kapat

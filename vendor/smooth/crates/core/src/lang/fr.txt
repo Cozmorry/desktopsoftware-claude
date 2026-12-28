@@ -756,3 +756,6 @@ Your administrator has chosen the picture there = Votre administrateur y a chois
 Batteries = Batteries
 Choose a picture for the lock screen in Windows first = Choisissez d’abord une image pour l’écran de verrouillage dans Windows
 Choose a photo from a drive of this computer = Choisissez une photo sur un lecteur de cet ordinateur
+Open a browser = Ouvrir un navigateur
+Change browser = Changer de navigateur
+Close the search window = Fermer la fenêtre de recherche

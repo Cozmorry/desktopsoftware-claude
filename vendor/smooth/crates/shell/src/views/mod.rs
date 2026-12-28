@@ -94,7 +94,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Voice) => VOICE,
         What::Widget(I::Voice) => VOICE | ICONS | VIEW,
         What::Island(I::Find) => 0,
-        What::Widget(I::Find) => VIEW | EDIT | ICONS,
+        What::Widget(I::Find) => VIEW | EDIT | ICONS | SEARCH | APPS,
         What::Island(I::Memory | I::Cpu | I::Disk | I::Network | I::TaskManager) => STATS,
         What::Widget(I::TaskManager) => STATS | ICONS | NET | VIEW | EDIT | SCREEN,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
@@ -169,6 +169,8 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Settings(_) if !st.draft(Field::Setting).trim().is_empty() => ("settings".into(), "find".into()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
         What::Widget(I::TaskManager) => ("tasks".into(), format!("{:?}", st.tm.sheet)),
+        // Like Start: typing turns one panel into another.
+        What::Widget(I::Find) => (format!("find{}{}", st.draft(Field::Search).is_empty(), st.web_ask.is_some()), String::new()),
         What::Widget(I::Downloads) => ("downloads".into(), st.download_shown().map_or(String::new(), |d| d.key.clone())),
         What::Note => (st.toast.as_ref().map_or(String::new(), |t| format!("note{}{}", t.note.id, t.note.title)), String::new()),
         w => (format!("{w:?}"), String::new()),

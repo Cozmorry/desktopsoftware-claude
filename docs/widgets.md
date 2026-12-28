@@ -106,16 +106,51 @@ What this can and cannot know:
 
 ### Search button
 
+| On the button | What happens |
+| --- | --- |
+| Click | Opens or closes the panel. While the small browser window is open, brings it forward, or minimises it if it is in front |
+| Middle click | The browser's small window: opens it, or brings it forward or minimises it |
+| Right click | The browsers, a private window, *Close the search window*, *Search* (the panel), Settings |
+
+The panel (`views/widgets.rs`, `find`) uses Start's search (`search.rs`) and Start's
+list: typing finds apps, settings, commands, sums, files (if *Find files* is on), open
+windows and the web, with the arrow keys, Enter, Ctrl + Enter as administrator and the
+same right-click menus. Esc clears what is typed, then closes. With nothing typed it
+shows *Open <browser>*, *Change browser* and up to four of the apps pinned in Start.
+Web results open in the chosen browser's small window (a new tab if it is open);
+everything else behaves as in Start. The question which browser to use appears only when
+the web is first needed.
+
 The browsers are the ones Windows lists (`Clients\StartMenuInternet`, `App Paths`).
 The choice is `search.browser` in `config.toml` (empty: ask), the size of the window
-`search.window` (`small`, `medium`, `large`, `full`). The window is an ordinary
-window of the browser, started with `--new-window` (Firefox: `-new-window`) and then
-placed, because a browser that already runs ignores a size on its command line. It
-comes up with a short rise and fade unless animations are off in Windows; closing is
-left to Windows. A click while it is open brings it forward, or minimises it if it is
-in front. Text typed in the panel opens as a search of the engine chosen under Start
-and search; if the window is open, as a new tab in it. Only an `https` address made
-by the widgets is put on a command line.
+`search.window` (`small`, `medium`, `large`, `full`). The window is an ordinary window
+of the browser, with tabs and address bar, started with `--new-window` (Firefox:
+`-new-window`) and then placed, because a browser that already runs ignores a size on its
+command line. It comes up with a short rise and fade unless animations are off in
+Windows. Only an `https` address made by the widgets is put on a command line.
+
+#### The browser keeps your window size
+
+A browser gives its next window the size and place of the one it saw last, which would be
+the small one. Three things put that right (`core/placement.rs`, `shell/web.rs`):
+
+1. Before the small window is started, the ordinary shape is noted: from an open window
+   of that browser, else (Chromium browsers) from `browser.window_placement` in the
+   profile's `Preferences`, which is only read. It is kept in `browser-windows.json` in
+   the widgets' folder. Nothing is ever written into a browser's profile.
+2. *Close the search window* in the button's menu lets the window sink and fade, gives it
+   the noted shape while it cannot be seen, and then asks it to close, so the browser
+   remembers that shape. A window that asks a question first (several tabs) comes back.
+3. Closed with its own button, the window cannot be caught in time. Instead, a new window
+   of that browser that comes with the small window's size and height is moved to the
+   noted shape as it appears, so it may be seen small for a moment. With nothing noted it
+   is maximised. This also mends what an earlier version left behind.
+
+Limits: the third step needs the widgets to be running. A window of your own with exactly
+that size, at that height above the bar, would be moved too. Firefox and its kind are not
+read from their profile, so with none of their windows seen yet the first mend maximises.
+The other way, an app window (`--app=`), keeps a placement of its own in Chromium, but has
+no tabs or address bar and Firefox has no such mode, so it was not used.
 
 ### Private windows
 
@@ -143,14 +178,18 @@ browsers follow their parent and have not each been tried.
    muted; the island shows a crossed microphone), *Unmute*, *Open Discord* (also with
    Discord closed to the tray).
 4. Try Teams: it records through a web view, and should show as Microsoft Teams.
-5. Search button, first click: the panel lists your browsers with icons, the default
-   marked. Choose one: a small window comes up above the button.
-6. With the browser already running and maximised elsewhere, click again: the new window
-   (not the old one) is placed. Click once more: it minimises; again: it comes back.
-7. Repeat with Firefox, with the bar at the top, on a second screen with another scale,
-   and with animation effects off.
-8. Type words in the panel and press Enter; with the window open they open as a tab.
-9. Right-click the button: browsers, private window, Search the web, Settings.
+5. Search button: the panel opens with the field focused. Type the name of an app and
+   press Enter; try a sum, a setting, a file, and Ctrl + Enter. Esc twice closes it.
+6. Type words and choose the web result with no browser chosen yet: the browsers are
+   listed; pick one and the search opens in a small window above the button.
+7. Maximise a normal browser window, close the whole browser, open the small window,
+   close it with its own X, then start the browser: it must be maximised again (after a
+   blink). Repeat with a window of your own size, and close the small one with *Close the
+   search window*: the browser must open in your size with no blink.
+8. Repeat with Firefox, with the bar at the top, on a second screen with another scale,
+   with several tabs open in the small window, and with animation effects off.
+9. Click while the small window is open: it minimises; again: it comes back. Middle click
+   does the same, and opens it when there is none. Right-click: the menu.
 10. Right-click a browser on the bar and in Start: the private entry opens a private window.
 
 ## Safety

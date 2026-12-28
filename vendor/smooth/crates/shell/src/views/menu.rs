@@ -173,7 +173,10 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             if let Some(b) = crate::web::chosen(st) {
                 v.extend(private(st, &b.exe).map(Some));
             }
-            v.push(i(g::SEARCH, tr("Search the web"), Act::Open(What::Widget(smooth_core::config::Island::Find))));
+            if st.web_small {
+                v.push(i(g::CLOSE, tr("Close the search window"), Act::WebClose));
+            }
+            v.push(i(g::SEARCH, tr("Search"), Act::Open(What::Widget(smooth_core::config::Island::Find))));
             v.push(i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Search))));
             v
         }

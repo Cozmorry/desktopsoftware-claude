@@ -285,6 +285,9 @@ pub struct App {
     voice_told: (Vec<String>, (bool, bool)),
     pub web_pending: Option<crate::web::Pending>,
     pub web_window: Option<(isize, &'static str)>,
+    /// Utility: the windows that were there a moment ago, and what ordinary browser windows looked like.
+    pub web_known: Option<std::collections::HashSet<isize>>,
+    pub web_homes: crate::web::Homes,
     /// Utility: the cards on the desktop and on the lock screen.
     pub desk: crate::desk::Desk,
     pub lock: crate::lock::Lock,
@@ -391,6 +394,8 @@ impl App {
             voice_told: Default::default(),
             web_pending: None,
             web_window: None,
+            web_known: None,
+            web_homes: std::sync::Arc::new(std::sync::Mutex::new(store::load(&file("browser-windows.json")))),
             desk: Default::default(),
             lock: Default::default(),
             quit: false,
@@ -1678,7 +1683,7 @@ impl App {
         self.later(Tick::Apps, ms);
     }
     fn refresh_search(&mut self) {
-        if self.panel() != Some(&What::Start) {
+        if !matches!(self.panel(), Some(What::Start | What::Widget(Island::Find))) {
             return;
         }
         let q = self.st.draft(Field::Search).to_string();
@@ -2077,8 +2082,11 @@ impl App {
         match w {
             What::Widget(Island::Find) => {
                 self.load_browsers();
-                self.st.drafts.insert(Field::Web, TextBox::default());
-                self.set_field(Some(Field::Web));
+                self.st.web_ask = None;
+                self.st.drafts.insert(Field::Search, TextBox::default());
+                (self.st.results, self.st.selected) = (vec![], 0);
+                self.set_field(Some(Field::Search));
+                self.refresh_apps();
             }
             What::Start => {
                 self.st.drafts.insert(Field::Search, TextBox::default());

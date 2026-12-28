@@ -50,6 +50,8 @@ export const MOUSE: [gesture: string, what: string][] = [
   ['Wheel over the pill', 'Volume'],
   ['Middle-click an app', 'A new window'],
   ['Right-click a browser', 'Also a new private window'],
+  ['Click the search button', 'Find apps, settings, files and the web, or open your browser'],
+  ['Middle-click the search button', 'Your browser in a small window'],
   ['Right-click the search button', 'Another browser, or a private window'],
   ['Right-click a process in Task Manager', 'End it, or all it has started'],
   ['Right-click a card on the desktop', 'Arranges the cards, or changes this one'],

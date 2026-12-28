@@ -756,3 +756,6 @@ Your administrator has chosen the picture there = Obrázek tam vybral správce
 Batteries = Baterie
 Choose a picture for the lock screen in Windows first = Nejprve ve Windows vyberte obrázek pro zamykací obrazovku
 Choose a photo from a drive of this computer = Vyberte fotografii z disku tohoto počítače
+Open a browser = Otevřít prohlížeč
+Change browser = Změnit prohlížeč
+Close the search window = Zavřít vyhledávací okno

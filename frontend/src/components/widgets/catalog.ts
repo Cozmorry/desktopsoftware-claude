@@ -60,7 +60,7 @@ export const ISLANDS: IslandInfo[] = [
   { id: 'task-manager', label: 'Task Manager', hint: 'Processes, hardware, startup apps and services', icon: SquareActivity },
   { id: 'batteries', label: 'Device batteries', hint: 'Wireless mice, headsets, keyboards and controllers', icon: BatteryMedium },
   { id: 'voice', label: 'Voice chat', hint: 'Only there while you are in a call, such as on Discord', icon: Headphones },
-  { id: 'search', label: 'Search button', hint: 'Searches the web in a small browser window', icon: Search },
+  { id: 'search', label: 'Search button', hint: 'Finds apps, settings and files, and opens a small browser window', icon: Search },
   { id: 'downloads', label: 'Downloads', hint: 'Games and files on their way. Only there while something downloads', icon: Download },
   { id: 'show-desktop', label: 'Show desktop', hint: 'Hides all windows and brings them back', icon: Monitor },
 ];
@@ -134,7 +134,7 @@ export function partsFor(battery: boolean): { view: string; name: string; what: 
     { view: 'widget-taskmanager', name: 'Task Manager', what: 'Processes, hardware with a graph for each part, app history, startup apps, users, details and services.' },
     { view: 'widget-batteries', name: 'Device batteries', what: 'Your wireless mouse, headset, keyboard and controller, once it is on the bar.' },
     { view: 'widget-voice', name: 'Voice chat', what: 'While you talk on Discord or another program: how long, a level meter, its volume and a button that mutes your microphone.' },
-    { view: 'widget-search', name: 'Search button', what: 'Choose a browser once; a click then opens it in a small window above the bar.' },
+    { view: 'widget-search', name: 'Search button', what: 'Find apps, settings and files as in Start, or open your browser in a small window.' },
     { view: 'widget-downloads', name: 'Downloads', what: 'A game on its way, with its cover, speed and time left.' },
     { view: 'widget-downloads-many', name: 'Several downloads', what: 'All of them added up, each with its own line.' },
     { view: 'note', name: 'Notification island', what: 'Notifications at the top of the screen, if you like.' },

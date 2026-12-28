@@ -219,7 +219,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::TaskManager => w("Task Manager"),
         Island::Batteries => w("Device batteries"),
         Island::Voice => st.voice.as_ref().and_then(|_| w("Voice chat")),
-        Island::Find => Some((tr("Search the web").into(), Act::Web)),
+        Island::Find => Some((tr("Search").into(), Act::Web)),
         Island::Downloads => w("Downloads"),
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),

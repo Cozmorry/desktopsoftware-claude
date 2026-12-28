@@ -6,9 +6,9 @@ use smooth_core::{rect, Rect};
 
 const PAD: f32 = 18.0;
 const COLS: usize = 6;
-const TILE: f32 = 92.0;
+pub(crate) const TILE: f32 = 92.0;
 pub const ROWS: usize = 7;
-const ROW: f32 = 50.0;
+pub(crate) const ROW: f32 = 50.0;
 /// The card next to the results: its picture, names and button, and a line for everything else that can be done.
 const CARD: f32 = 198.0;
 const LINE: f32 = 34.0;
@@ -28,7 +28,7 @@ fn listed(st: &State) -> &[smooth_platform::apps::App] {
         &[]
     }
 }
-fn searching(st: &State) -> bool {
+pub(crate) fn searching(st: &State) -> bool {
     !st.draft(Field::Search).trim().is_empty()
 }
 
@@ -90,7 +90,7 @@ fn recent(st: &State) -> usize {
     }
 }
 
-fn tile(ui: &mut Ui, r: Rect, id: &str) {
+pub(crate) fn tile(ui: &mut Ui, r: Rect, id: &str) {
     let name = ui.st.app_name(id);
     let q = r.inset(4.0, 3.0);
     ui.spot(q, &name, 16.0, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
@@ -140,7 +140,7 @@ pub fn body(ui: &mut Ui) {
 }
 
 /// The list on the left.
-fn hits(ui: &mut Ui) {
+pub(crate) fn hits(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
     if st.results.len() > ROWS {
@@ -175,10 +175,10 @@ fn hits(ui: &mut Ui) {
     }
 }
 
-fn results(ui: &mut Ui, mut a: Rect) {
-    let (st, c) = (ui.st, ui.c);
-    let mut foot = a.cut_bottom(20.0);
-    for (key, what) in [("Enter", tr("Open")), ("Ctrl + Enter", tr("As administrator")), ("↑ ↓", tr("Choose")), ("Esc", tr("Close"))] {
+/// The keys that work in a list of results, along the bottom.
+pub(crate) fn keys(ui: &mut Ui, mut foot: Rect, all: &[(&str, &str)]) {
+    let c = ui.c;
+    for (key, what) in all {
         let w = ui.p.measure(key, 11.0, 600) + 12.0;
         let k = foot.cut_left(w);
         ui.p.fill(k, 6.0, c.track);
@@ -187,6 +187,12 @@ fn results(ui: &mut Ui, mut a: Rect) {
         let w = ui.p.measure(what, 11.5, 400) + 18.0;
         ui.text(what, foot.cut_left(w), 11.5, 400, c.faint);
     }
+}
+
+fn results(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let foot = a.cut_bottom(20.0);
+    keys(ui, foot, &[("Enter", tr("Open")), ("Ctrl + Enter", tr("As administrator")), ("↑ ↓", tr("Choose")), ("Esc", tr("Close"))]);
     a.cut_bottom(12.0);
     let mut side = a.cut_right(a.w * 0.4);
     a.cut_right(14.0);

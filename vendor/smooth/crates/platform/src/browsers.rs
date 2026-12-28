@@ -2,6 +2,7 @@
 //! them Windows opens web pages with. The table and the command lines are pure; only `installed` and `default_exe` look
 //! at the registry.
 use crate::util::{reg_keys, reg_text};
+use smooth_core::placement;
 use windows::Win32::System::Registry::{HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 
 /// How a browser is spoken to on its command line.
@@ -78,8 +79,30 @@ pub fn private_switch(f: Family) -> Option<&'static str> {
     }
 }
 
+/// The window the browser will open next, as it has written it down itself. Read only: nothing of the browser is ever
+/// written to. Firefox and its kind keep theirs another way and are not read.
+pub fn remembered(id: &str, screens: &[placement::Screen]) -> Option<placement::Spot> {
+    let (roaming, folder) = match id {
+        "msedge" => (false, r"Microsoft\Edge\User Data"),
+        "chrome" => (false, r"Google\Chrome\User Data"),
+        "brave" => (false, r"BraveSoftware\Brave-Browser\User Data"),
+        "vivaldi" => (false, r"Vivaldi\User Data"),
+        "chromium" => (false, r"Chromium\User Data"),
+        "opera" => (true, r"Opera Software\Opera Stable"),
+        "opera-gx" => (true, r"Opera Software\Opera GX Stable"),
+        _ => return None,
+    };
+    let root = std::path::PathBuf::from(std::env::var_os(if roaming { "APPDATA" } else { "LOCALAPPDATA" })?).join(folder);
+    // Larger than any of them is in earnest.
+    let read = |p: std::path::PathBuf| std::fs::metadata(&p).ok().filter(|m| m.len() < 64 << 20).and_then(|_| std::fs::read_to_string(p).ok());
+    let profile = read(root.join("Local State")).and_then(|t| placement::profile(&t)).unwrap_or_else(|| "Default".into());
+    // Opera keeps its first profile in the folder itself.
+    let text = read(root.join(profile).join("Preferences")).or_else(|| read(root.join("Preferences")))?;
+    placement::remembered(&text, screens)
+}
+
 /// Only an address made by us goes on a command line: `https`, and nothing that could end the argument.
-fn safe(url: &str) -> bool {
+pub fn safe(url: &str) -> bool {
     url.starts_with("https://") && url.len() < 2000 && url.chars().all(|c| c.is_ascii_graphic() && !matches!(c, '"' | '\\' | '^' | '|' | '<' | '>'))
 }
 

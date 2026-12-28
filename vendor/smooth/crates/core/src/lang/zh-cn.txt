@@ -758,3 +758,6 @@ Your administrator has chosen the picture there = 那里的图片由管理员指
 Batteries = 电池
 Choose a picture for the lock screen in Windows first = 请先在 Windows 中为锁屏界面选择图片
 Choose a photo from a drive of this computer = 请从此电脑的驱动器中选择照片
+Open a browser = 打开浏览器
+Change browser = 更换浏览器
+Close the search window = 关闭搜索窗口

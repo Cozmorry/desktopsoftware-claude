@@ -758,3 +758,6 @@ Your administrator has chosen the picture there = ロック画面の画像は管
 Batteries = バッテリー
 Choose a picture for the lock screen in Windows first = 先に Windows でロック画面の画像を選んでください
 Choose a photo from a drive of this computer = このコンピューターのドライブにある写真を選んでください
+Open a browser = ブラウザーを開く
+Change browser = ブラウザーを変更
+Close the search window = 検索ウィンドウを閉じる

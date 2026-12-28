@@ -755,3 +755,6 @@ Your administrator has chosen the picture there = Obraz wybrał tam administrato
 Batteries = Baterie
 Choose a picture for the lock screen in Windows first = Najpierw wybierz w Windows obraz ekranu blokady
 Choose a photo from a drive of this computer = Wybierz zdjęcie z dysku tego komputera
+Open a browser = Otwórz przeglądarkę
+Change browser = Zmień przeglądarkę
+Close the search window = Zamknij okno wyszukiwania

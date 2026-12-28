@@ -494,6 +494,7 @@ impl App {
                         Act::App(id) if slot == Slot::Bar(Island::Apps) && self.st.cfg.bar.middle_click_closes => self.act(Act::CloseApp(id), at),
                         Act::App(id) => self.act(Act::NewWindow(id), at),
                         Act::Window(w) => self.act(Act::CloseWindow(w), at),
+                        Act::Web => self.act(Act::WebWindow, at),
                         _ => {}
                     },
                 }
@@ -686,8 +687,7 @@ impl App {
     /// The field that has the caret when nothing else does.
     fn home_field(&self) -> Option<Field> {
         match self.panel()? {
-            What::Start => Some(Field::Search),
-            What::Widget(Island::Find) => Some(Field::Web),
+            What::Start | What::Widget(Island::Find) => Some(Field::Search),
             What::Clips => Some(Field::Clips),
             What::Settings(_) => Some(Field::Setting),
             What::Widget(Island::TaskManager) if self.st.tm.sheet != crate::views::taskman::Sheet::Performance => Some(Field::Tasks),
@@ -816,6 +816,10 @@ impl App {
     pub fn edited(&mut self, f: Field) {
         match f {
             Field::Search => {
+                // Typing in the panel of the search button puts the question about browsers away.
+                if self.st.web_ask.take().is_some() {
+                    self.dirty |= topic::VIEW;
+                }
                 (self.st.results, self.st.selected) = (crate::search::results(&self.st, self.st.draft(f)), 0);
                 self.later(Tick::Files, 120);
                 self.reveal = true;
@@ -842,12 +846,12 @@ impl App {
             return;
         }
         let menu = self.shown.menu.is_some();
-        let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
+        let searching = matches!(self.panel(), Some(What::Start | What::Widget(Island::Find))) && !self.st.draft(Field::Search).trim().is_empty();
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
             VK_ESCAPE => {
                 match self.st.field {
-                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Setting | Field::Tasks | Field::Web) => {
+                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Setting | Field::Tasks) => {
                         self.st.drafts.insert(f, TextBox::default());
                         self.dirty |= topic::EDIT;
                         self.edited(f);
@@ -878,7 +882,7 @@ impl App {
                     let hit = self.st.results.get(self.st.selected).cloned();
                     if let Some(h) = hit {
                         let admin = h.more.iter().find(|m| ctrl && matches!(m.2, Act::Admin(_))).map(|m| m.2.clone());
-                        self.act(admin.unwrap_or(h.act), self.keyboard());
+                        self.act(admin.unwrap_or(Act::Result(self.st.selected)), self.keyboard());
                     }
                 } else if let Some(f) = self.st.field {
                     self.submit(f);

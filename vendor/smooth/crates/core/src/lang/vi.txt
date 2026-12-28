@@ -759,3 +759,6 @@ Your administrator has chosen the picture there = Quản trị viên của bạn
 Batteries = Pin
 Choose a picture for the lock screen in Windows first = Trước tiên hãy chọn ảnh cho màn hình khóa trong Windows
 Choose a photo from a drive of this computer = Hãy chọn ảnh từ một ổ đĩa của máy tính này
+Open a browser = Mở trình duyệt
+Change browser = Đổi trình duyệt
+Close the search window = Đóng cửa sổ tìm kiếm

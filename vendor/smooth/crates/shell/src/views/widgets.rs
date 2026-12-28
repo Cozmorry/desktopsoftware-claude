@@ -1,5 +1,6 @@
 //! The panels that open above the smaller islands.
 use super::bar::*;
+use super::start;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Count, Island, Seat};
@@ -36,7 +37,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Downloads => super::downloads::size(st, max),
             Island::Batteries => (340.0, PAD * 2.0 + 34.0 + if st.devices.is_empty() { 96.0 } else { (st.devices.len() as f32 * 54.0).min(max - 90.0) }),
             Island::Voice => (300.0, PAD * 2.0 + 44.0 + 22.0 + if st.voice.as_ref().is_some_and(|c| c.volume.is_some()) { 44.0 } else { 0.0 } + 34.0 * 2.0 + 8.0 + 24.0),
-            Island::Find => (360.0, (PAD * 2.0 + 30.0 + 40.0 + 12.0 + 24.0 + st.browsers.len().max(1) as f32 * 44.0).min(max)),
+            Island::Find => (FIND_W.min(ctx.w - 24.0), find_height(st).min(max)),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
@@ -587,6 +588,9 @@ pub fn body(ui: &mut Ui, w: &What) {
     if *w == What::Widget(Island::Downloads) {
         return super::downloads::body(ui);
     }
+    if *w == What::Widget(Island::Find) {
+        return start::hits(ui);
+    }
     if *w != What::Widget(Island::Wallpaper) {
         return;
     }
@@ -642,12 +646,72 @@ fn voice(ui: &mut Ui, mut a: Rect) {
     ui.button(a.cut_top(34.0), None, &tr("Open {}").replace("{}", call.name), Kind::Normal, Act::VoiceOpen);
 }
 
-/// Utility: what to search for, and which browser the search button opens.
+const FIND_W: f32 = 440.0;
+/// Pinned apps shown under the button for the browser.
+const FIND_PINS: usize = 4;
+
+fn find_height(st: &State) -> f32 {
+    let top = PAD * 2.0 + 40.0 + 12.0;
+    if st.web_ask.is_some() {
+        top + 24.0 + st.browsers.len().max(1) as f32 * 44.0 + 4.0
+    } else if start::searching(st) {
+        // Room for the message when there is nothing.
+        top + (st.results.len().min(start::ROWS) as f32 * start::ROW).max(2.0 * start::ROW) + 12.0 + 20.0
+    } else {
+        top + 52.0 + 6.0 + 34.0 + if start::pinned(st).is_empty() { 0.0 } else { 8.0 + 24.0 + start::TILE }
+    }
+}
+
+/// Utility: the panel of the search button. It finds what Start finds, and leads to the browser.
 fn find(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    title(ui, &mut a, tr("Search the web"), st.cfg.search.engine.name());
-    ui.field(a.cut_top(36.0), Field::Web, tr("Type and press Enter"), Some(g::SEARCH), 14.0);
-    a.cut_top(14.0);
+    ui.field(a.cut_top(40.0), Field::Search, tr("Search apps, files and the web"), Some(g::SEARCH), 14.5);
+    a.cut_top(12.0);
+    if st.web_ask.is_some() {
+        return which_browser(ui, a);
+    }
+    if start::searching(st) {
+        let foot = a.cut_bottom(20.0);
+        a.cut_bottom(12.0);
+        start::keys(ui, foot, &[("Enter", tr("Open")), ("Ctrl + Enter", tr("As administrator")), ("Esc", tr("Close"))]);
+        if st.results.is_empty() {
+            return ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Search));
+        }
+        ui.out.body = Some((a, st.results.len() as f32 * start::ROW));
+        ui.out.bar = st.results.len() > start::ROWS;
+        return;
+    }
+    let chosen = st.browsers.iter().find(|b| b.kind.id == st.cfg.search.browser);
+    let r = a.cut_top(52.0);
+    ui.card(r);
+    let label = chosen.map_or(tr("Open a browser").to_string(), |b| tr("Open {}").replace("{}", b.kind.name));
+    ui.spot(r, &label, 16.0, Act::WebWindow);
+    let mut q = r.inset(14.0, 0.0);
+    match chosen {
+        Some(b) => ui.picture(&IconRef::App(b.exe.clone()), q.cut_left(32.0).center(30.0, 30.0)),
+        None => ui.p.icon(g::GLOBE, q.cut_left(32.0), 22.0, c.accent),
+    }
+    q.cut_left(12.0);
+    ui.p.icon(g::OPEN, q.cut_right(20.0), 14.0, c.dim);
+    ui.text(&label, q, 15.0, 600, c.text);
+    a.cut_top(6.0);
+    let r = a.cut_top(34.0);
+    ui.spot(r, tr("Change browser"), 12.0, Act::WebAsk);
+    let q = r.inset(14.0, 0.0);
+    ui.text(tr("Change browser"), q, 12.5, 400, c.dim);
+    ui.right(st.cfg.search.engine.name(), q, 12.0, 400, c.faint);
+    let pins = start::pinned(st);
+    if !pins.is_empty() {
+        a.cut_top(8.0);
+        ui.text(tr("Pinned"), a.cut_top(24.0).inset(6.0, 0.0), 12.5, 600, c.dim);
+        for (id, r) in pins.iter().zip(a.cut_top(start::TILE).columns(FIND_PINS, 0.0)) {
+            start::tile(ui, r, id);
+        }
+    }
+}
+
+fn which_browser(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
     ui.text(tr("Which browser do you want to search with?"), a.cut_top(20.0), 12.5, 400, c.dim);
     a.cut_top(4.0);
     if st.browsers.is_empty() {

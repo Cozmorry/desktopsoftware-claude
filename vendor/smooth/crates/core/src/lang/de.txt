@@ -756,3 +756,6 @@ Your administrator has chosen the picture there = Dein Administrator hat das Bil
 Batteries = Akkus
 Choose a picture for the lock screen in Windows first = Wähle zuerst in Windows ein Bild für den Sperrbildschirm
 Choose a photo from a drive of this computer = Wähle ein Foto von einem Laufwerk dieses Computers
+Open a browser = Browser öffnen
+Change browser = Browser wechseln
+Close the search window = Suchfenster schließen

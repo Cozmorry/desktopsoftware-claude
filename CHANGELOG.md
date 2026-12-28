@@ -21,8 +21,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
   call on Discord, TeamSpeak, Teams, Zoom, Skype or Slack. It is green while you
   talk and crossed out while you are muted, on Discord also when you mute yourself there.
   Its panel has the time, a level meter, the volume of the program and *Mute microphone*.
-- **A search button on the bar.** Choose a browser once; a click then opens it in a
-  small window above the bar. Right-click it for the other browsers and a private window.
+- **A search button on the bar.** A click opens a small panel that finds the same as
+  Start: apps, settings, commands, sums, files, open windows and the web. From there, or
+  with a middle click, your browser opens in a small window above the bar; you choose the
+  browser the first time the web is needed. The browser keeps the window size you last
+  used: the small window is not passed on to the next one. Right-click the button for the
+  other browsers and a private window.
 - **Colour of the bar**: behind a maximised app the whole bar takes the colour the app
   has right beside it, so both look like one. Or keep the wallpaper, or pick your own
   colour, and choose how much colour there is. Under Widgets > Bar.

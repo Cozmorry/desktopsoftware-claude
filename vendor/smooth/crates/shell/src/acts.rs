@@ -154,14 +154,17 @@ impl App {
             Act::NewWindow(id) => self.launch(id, false),
             Act::Private(exe) => self.private_window(exe),
             Act::Web => self.web_click(at.monitor),
-            Act::Browser(id) => {
-                let words = self.st.draft(Field::Web).trim().to_string();
-                self.set(|c| c.search.browser = id.into());
-                if let Some(b) = self.st.browsers.iter().find(|b| b.kind.id == id).cloned() {
-                    let url = (!words.is_empty()).then(|| self.st.cfg.search.engine.url(&words));
-                    self.web_open(&b, url, at.monitor);
+            Act::WebWindow => self.web_window_wanted(at.monitor),
+            Act::WebClose => self.web_close(),
+            Act::WebAsk => {
+                // The row that shows the browsers hides them again.
+                if self.panel() == Some(&What::Widget(smooth_core::config::Island::Find)) && self.st.web_ask.take().is_some() {
+                    self.dirty |= topic::VIEW;
+                } else {
+                    self.web_ask(None, at.monitor);
                 }
             }
+            Act::Browser(id) => self.web_picked(id, at.monitor),
             Act::VoiceMute(m) => {
                 if let Some(c) = &mut self.st.voice {
                     c.muted = m;
@@ -374,7 +377,11 @@ impl App {
             Act::Submit(f) => self.submit(f),
             Act::Result(i) => {
                 if let Some(h) = self.st.results.get(i).cloned() {
-                    self.act(h.act, at);
+                    // Utility: from the panel of the search button, pages open in its small window.
+                    match h.act {
+                        Act::Url(u) if h.kind == tr("Web") && self.panel() == Some(&What::Widget(smooth_core::config::Island::Find)) && smooth_platform::browsers::safe(&u) => self.web_page(u, at.monitor),
+                        a => self.act(a, at),
+                    }
                 }
             }
 
@@ -616,7 +623,7 @@ impl App {
         self.st.timer = Some(Timer { total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), paused: None, focus });
         self.cancel(Tick::Second);
         self.dirty |= topic::TIMER;
-        if self.panel() == Some(&What::Start) {
+        if matches!(self.panel(), Some(What::Start | What::Widget(smooth_core::config::Island::Find))) {
             self.close(true);
         }
     }
@@ -742,14 +749,6 @@ impl App {
                     });
                 } else if !from.is_empty() {
                     self.say(tr("There is no such file"), &from);
-                }
-            }
-            Field::Web => {
-                if let Some(b) = crate::web::chosen(&self.st).cloned() {
-                    let url = (!text.is_empty()).then(|| self.st.cfg.search.engine.url(&text));
-                    let monitor = self.shown.panel.as_ref().map_or(self.st.monitor, |p| p.monitor);
-                    clear(self);
-                    self.web_open(&b, url, monitor);
                 }
             }
             Field::Name | Field::Font | Field::Github | Field::Device => self.set_field(None),

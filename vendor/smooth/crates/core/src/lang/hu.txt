@@ -756,3 +756,6 @@ Your administrator has chosen the picture there = Ott a képet a rendszergazda v
 Batteries = Akkuk
 Choose a picture for the lock screen in Windows first = Előbb válasszon képet a zárolási képernyőhöz a Windowsban
 Choose a photo from a drive of this computer = Válasszon fényképet a számítógép egyik meghajtójáról
+Open a browser = Böngésző megnyitása
+Change browser = Böngésző váltása
+Close the search window = Keresőablak bezárása

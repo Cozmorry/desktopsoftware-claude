@@ -270,7 +270,7 @@ export const SETTING_PAGES: SettingPage[] = [
           toggle('recentFiles', 'Show recent files', { words: 'start documents' }),
           toggle('findFiles', 'Find files', { hint: 'Uses the index Windows already keeps.', words: 'search index documents' }),
           choose('searchEngine', 'Search the web with', [['google', 'Google'], ['duck-duck-go', 'DuckDuckGo'], ['bing', 'Bing'], ['brave', 'Brave']], { words: 'engine browser internet' }),
-          own('searchBrowser', ['searchBrowser'], 'Browser of the search button', { hint: 'The search button on the bar opens it in a small window. Switch the button on under Bar.', words: 'search round button edge chrome firefox opera brave vivaldi small window' }),
+          own('searchBrowser', ['searchBrowser'], 'Browser of the search button', { hint: 'The search button on the bar opens it in a small window for the web. Switch the button on under Bar.', words: 'search round button edge chrome firefox opera brave vivaldi small window' }),
           choose('searchWindow', 'Size of that window', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['full', 'Full']], { words: 'search browser window' }),
         ],
       },

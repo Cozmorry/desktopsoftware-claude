@@ -758,3 +758,6 @@ Your administrator has chosen the picture there = 那裡的圖片由系統管理
 Batteries = 電池
 Choose a picture for the lock screen in Windows first = 請先在 Windows 中為鎖定畫面選擇圖片
 Choose a photo from a drive of this computer = 請從這部電腦的磁碟機中選擇相片
+Open a browser = 開啟瀏覽器
+Change browser = 變更瀏覽器
+Close the search window = 關閉搜尋視窗

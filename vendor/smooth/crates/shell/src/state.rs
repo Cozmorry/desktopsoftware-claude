@@ -139,8 +139,6 @@ pub enum Field {
     Tasks,
     /// Utility: the name of the device in `State::naming`.
     Device,
-    /// Utility: what to search the web for.
-    Web,
     /// Utility: the note in `DeskState::writing`.
     Desk,
 }
@@ -197,6 +195,10 @@ pub enum Act {
     Private(String),
     /// Utility: the search button, and a browser chosen for it by id.
     Web,
+    /// Utility: the small window of the search button: open it, close it, and the list of browsers.
+    WebWindow,
+    WebClose,
+    WebAsk,
     Browser(&'static str),
     /// Utility: the two buttons of a voice chat.
     VoiceMute(bool),
@@ -443,6 +445,10 @@ pub struct State {
     /// Utility: what the icon of that program says, once it has said anything in this call.
     pub voice_mark: Option<os::voice::Mark>,
     pub browsers: Vec<os::browsers::Browser>,
+    /// Utility: the panel of the search button shows the browsers; inside, the page to open with the one picked.
+    pub web_ask: Option<Option<String>>,
+    /// Utility: its small window is open.
+    pub web_small: bool,
     pub battery: Option<os::power::Battery>,
     pub screens: Vec<os::power::Screen>,
     pub mode: Option<os::power::Mode>,
@@ -568,6 +574,8 @@ impl State {
             voice: None,
             voice_mark: None,
             browsers: vec![],
+            web_ask: None,
+            web_small: false,
             battery: None,
             screens: vec![],
             mode: None,

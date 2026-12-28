@@ -129,6 +129,12 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
 - A search button: asks once which browser, then opens it in a small window above the
   bar; a right-click menu with the browsers (platform/browsers.rs, smallwin.rs,
   shell/web.rs, app.rs, acts.rs, input.rs, state.rs, views, config.rs, lang).
+- The search button opens a panel with the search of Start (views/widgets.rs, start.rs,
+  state.rs, app.rs, acts.rs, input.rs, uia.rs, render.rs); middle click opens the browser.
+- A browser no longer passes the small window on to its next one: a new window of that
+  shape is given the ordinary one back, and closing from the button's menu does so out of
+  sight (core/placement.rs, platform/smallwin.rs, browsers.rs, shell/web.rs, store.rs,
+  lang). Browser profiles are only read.
 - "New private window" (InPrivate, Incognito) in the menu of a browser on the bar and
   in Start (views/menu.rs, platform/browsers.rs).
 - Alt+Tab can show the windows as a stack in space or as a row with the others turned aside

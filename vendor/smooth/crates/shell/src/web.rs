@@ -4,9 +4,17 @@ use crate::app::{App, Tick};
 use crate::state::*;
 use crate::views::topic;
 use smooth_core::config::{Edge, Island, WebSize};
+use smooth_core::placement::{self, Screen, Spot};
+use smooth_core::store;
 use smooth_platform::browsers::{self, Browser, Kind};
 use smooth_platform::{smallwin, util, wins};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
+
+/// By browser: the last window of the ordinary kind that was seen of it, `None` when a small one was opened before any
+/// was seen. Kept in `browser-windows.json`.
+pub type Homes = Arc<Mutex<BTreeMap<String, Option<Spot>>>>;
 
 /// A browser that has been started and whose window has not come yet.
 pub struct Pending {
@@ -53,6 +61,13 @@ pub fn chosen(st: &State) -> Option<&Browser> {
     by_id.or_else(|| st.browsers.iter().find(|b| b.default)).or(st.browsers.first())
 }
 
+/// A place the small window can be, and the pixels in a unit there.
+type Shape = ((i32, i32, i32, i32), f32);
+
+fn small(shapes: &[Shape], r: (i32, i32, i32, i32)) -> bool {
+    shapes.iter().any(|(s, k)| placement::like(*s, r, *k))
+}
+
 /// Where the small window goes: `work` is the room for windows (left, top, right, bottom), `bar` the strip of the bar,
 /// `x` the middle of the button. All in pixels; `k`: pixels for a unit of the interface.
 pub fn place(work: (i32, i32, i32, i32), bar: (i32, i32, i32, i32), bottom: bool, x: i32, size: WebSize, k: f32) -> (i32, i32, i32, i32) {
@@ -90,26 +105,79 @@ impl App {
         self.st.wins.iter().find(|w| w.hwnd == h && browsers::kind_of(&w.exe).is_some_and(|k| k.id == id))
     }
 
-    /// A click on the search button.
+    /// The browser that was chosen for the search button, if it is still here.
+    fn configured(&self) -> Option<Browser> {
+        self.st.browsers.iter().find(|b| b.kind.id == self.st.cfg.search.browser).cloned()
+    }
+
+    /// Bring the small window forward, or put it away if it is in front. `false`: there is none.
+    fn toggle_small(&mut self) -> bool {
+        let Some(b) = self.configured() else { return false };
+        let found = self.small_window().filter(|w| w.exe.eq_ignore_ascii_case(&b.exe) || browsers::kind_of(&w.exe).is_some_and(|k| k.id == b.kind.id)).map(|w| (w.hwnd, w.minimized));
+        let Some((h, minimized)) = found else { return false };
+        self.close(false);
+        if self.st.active == h && !minimized {
+            wins::minimize(h);
+        } else {
+            wins::activate(h);
+        }
+        true
+    }
+
+    /// A click on the search button: the small window if there is one, else the panel.
     pub fn web_click(&mut self, monitor: isize) {
         self.load_browsers();
-        let wanted = &self.st.cfg.search.browser;
-        let Some(b) = self.st.browsers.iter().find(|b| b.kind.id == wanted).cloned() else {
-            let ask = What::Widget(Island::Find);
-            return if self.panel() == Some(&ask) { self.close(true) } else { self.open(ask, Some(monitor), None) };
-        };
-        match self.small_window().filter(|w| w.exe.eq_ignore_ascii_case(&b.exe) || browsers::kind_of(&w.exe).is_some_and(|k| k.id == b.kind.id)).map(|w| (w.hwnd, w.minimized)) {
-            Some((h, minimized)) => {
-                self.close(false);
-                if self.st.active == h && !minimized {
-                    wins::minimize(h);
-                } else {
-                    wins::activate(h);
-                }
-            }
-            // Not another one while the first is still on its way.
-            None if self.web_pending.as_ref().is_some_and(|p| p.id == b.kind.id) => {}
-            None => self.web_open(&b, None, monitor),
+        if self.toggle_small() {
+            return;
+        }
+        let panel = What::Widget(Island::Find);
+        if self.panel() == Some(&panel) {
+            self.close(true)
+        } else {
+            self.open(panel, Some(monitor), None)
+        }
+    }
+
+    /// The browser itself is wanted: a middle click on the button, or the button in the panel.
+    pub fn web_window_wanted(&mut self, monitor: isize) {
+        self.load_browsers();
+        let Some(b) = self.configured() else { return self.web_ask(Some(String::new()), monitor) };
+        // From the panel it only ever comes forward. Not another one while the first is still on its way.
+        let toggled = self.panel() != Some(&What::Widget(Island::Find)) && self.toggle_small();
+        if !toggled && !self.web_pending.as_ref().is_some_and(|p| p.id == b.kind.id) {
+            self.web_open(&b, None, monitor);
+        }
+    }
+
+    /// A page from the results of the panel.
+    pub fn web_page(&mut self, url: String, monitor: isize) {
+        self.load_browsers();
+        match self.configured() {
+            Some(b) => self.web_open(&b, Some(url), monitor),
+            None => self.web_ask(Some(url), monitor),
+        }
+    }
+
+    /// Show the browsers in the panel. `then`: the page to open with the one that is picked (empty: its own start
+    /// page); `None`: only to change the choice.
+    pub fn web_ask(&mut self, then: Option<String>, monitor: isize) {
+        let panel = What::Widget(Island::Find);
+        if self.panel() != Some(&panel) {
+            self.open(panel, Some(monitor), None);
+        }
+        self.st.web_ask = Some(then);
+        self.st.drafts.insert(Field::Search, Default::default());
+        self.st.results.clear();
+        self.dirty |= topic::VIEW | topic::SEARCH | topic::EDIT;
+    }
+
+    /// A browser was picked in the panel.
+    pub fn web_picked(&mut self, id: &'static str, monitor: isize) {
+        let then = self.st.web_ask.take();
+        self.set(|c| c.search.browser = id.into());
+        self.dirty |= topic::VIEW;
+        if let (Some(Some(url)), Some(b)) = (then, self.configured()) {
+            self.web_open(&b, Some(url).filter(|u| !u.is_empty()), monitor);
         }
     }
 
@@ -143,13 +211,29 @@ impl App {
                 self.later(Tick::Web, PATIENCE);
             }
         }
+        // What the browser would open next, noted before the small window takes its place.
+        let (id, homes, now) = (b.kind.id, self.web_homes.clone(), self.home_among_windows(b.kind.id, None));
+        let (shapes, screens) = (self.small_shapes(), self.work_areas());
         util::thread("browser", move || {
+            let home = now.or_else(|| browsers::remembered(id, &screens).filter(|s| s.max || !small(&shapes, (s.x, s.y, s.w, s.h))));
+            let mut all = homes.lock().unwrap_or_else(PoisonError::into_inner);
+            let kept = all.entry(id.into()).or_default();
+            *kept = home.or(*kept);
+            let _ = store::save(&crate::app::file("browser-windows.json"), &*all);
+            drop(all);
             util::run(&exe, &args, false);
         });
     }
 
-    /// The list of windows has changed: is the one that was started among them?
+    /// The list of windows has changed.
     pub fn web_arrived(&mut self) {
+        self.web_small_arrived();
+        self.web_mend();
+        self.st.web_small = self.small_window().is_some();
+    }
+
+    /// Is the one that was started among them?
+    fn web_small_arrived(&mut self) {
         let Some(p) = &self.web_pending else { return };
         let new = self.st.wins.iter().find(|w| !w.minimized && !p.known.contains(&w.hwnd) && browsers::kind_of(&w.exe).is_some_and(|k| k.id == p.id));
         let Some(h) = new.map(|w| w.hwnd) else { return };
@@ -158,6 +242,80 @@ impl App {
         self.web_window = Some((h, p.id));
         let spring = p.spring.map(|(far, s)| (far, s.settle(0.004), Box::new(move |t| s.sample(1.0, 0.0, 0.0, t).0) as _));
         smallwin::show_at(h, p.seen, spring);
+    }
+
+    /// A new window of the browser that has come with the shape of the small one is given the shape of an ordinary one.
+    /// Only looked at when a window is new, so it costs nothing otherwise.
+    fn web_mend(&mut self) {
+        let now = self.st.wins.iter().map(|w| w.hwnd).collect();
+        // What was there when the program started is nobody's business.
+        let Some(known) = self.web_known.replace(now) else { return };
+        let new: Vec<_> = self
+            .st
+            .wins
+            .iter()
+            .filter(|w| !w.minimized && !known.contains(&w.hwnd) && self.web_window.is_none_or(|s| s.0 != w.hwnd))
+            .filter_map(|w| Some((w.hwnd, browsers::kind_of(&w.exe)?.id)))
+            .collect();
+        for (h, id) in new {
+            let kept = self.web_homes.lock().unwrap_or_else(PoisonError::into_inner).get(id).copied();
+            // Only the browser of the button, and those it has used before.
+            if kept.is_none() && id != self.st.cfg.search.browser || self.web_pending.as_ref().is_some_and(|p| p.id == id) {
+                continue;
+            }
+            let (Some(spot), Some(seen)) = (smallwin::spot(h), smallwin::frame(h)) else { continue };
+            if spot.max || !small(&self.small_shapes(), seen) {
+                continue;
+            }
+            // Nothing is known of an ordinary one: maximised, as a browser starts out.
+            let home = self.home_among_windows(id, Some(h)).or_else(|| kept.flatten()).unwrap_or(Spot { max: true, ..Default::default() });
+            smallwin::put(h, home);
+        }
+    }
+
+    /// The shape of the ordinary window of the browser that is open now, the one in front first.
+    fn home_among_windows(&self, id: &str, not: Option<isize>) -> Option<Spot> {
+        let shapes = self.small_shapes();
+        let ordinary = |w: &&wins::Win| {
+            let ours = self.web_window.is_some_and(|s| s.0 == w.hwnd);
+            // A web page installed as an app keeps its own.
+            !ours && Some(w.hwnd) != not && !w.aumid.contains("_crx_") && browsers::kind_of(&w.exe).is_some_and(|k| k.id == id)
+        };
+        let shape = |w: &wins::Win| smallwin::spot(w.hwnd).filter(|s| s.max || !small(&shapes, (s.x, s.y, s.w, s.h)));
+        let front = self.st.wins.iter().filter(ordinary).filter(|w| w.hwnd == self.st.active);
+        front.chain(self.st.wins.iter().filter(ordinary)).find_map(shape)
+    }
+
+    /// The room for windows of every screen.
+    fn work_areas(&self) -> Vec<Screen> {
+        self.screens.iter().filter_map(|s| smallwin::screen(s.m.id)).collect()
+    }
+
+    /// Where the small window can be, in every size it can have: also one that an earlier setting or version left.
+    fn small_shapes(&self) -> Vec<Shape> {
+        let bottom = self.st.cfg.bar.edge == Edge::Bottom;
+        let mut v = vec![];
+        for s in &self.screens {
+            let Some((work, k)) = smallwin::screen(s.m.id) else { continue };
+            for size in [WebSize::Small, WebSize::Medium, WebSize::Large, WebSize::Full] {
+                v.push((place(work, s.area(&self.st), bottom, s.m.x + s.m.w / 2, size, k), k));
+            }
+        }
+        v
+    }
+
+    /// Close the small window from our own menu. It is given an ordinary shape while it is out of sight, so the browser
+    /// remembers that one.
+    pub fn web_close(&mut self) {
+        let Some((h, id)) = self.small_window().map(|w| w.hwnd).zip(self.web_window.map(|w| w.1)) else { return };
+        self.close(false);
+        let kept = self.web_homes.lock().unwrap_or_else(PoisonError::into_inner).get(id).copied().flatten();
+        let home = self.home_among_windows(id, Some(h)).or(kept);
+        let up = if self.st.cfg.bar.edge == Edge::Bottom { RISE } else { -RISE };
+        let k = smallwin::screen(self.st.monitor).map_or(1.0, |s| s.1);
+        smallwin::close_down(h, self.motion.panel().map(|_| up * k), home);
+        self.web_window = None;
+        self.st.web_small = false;
     }
 
     pub fn private_window(&mut self, exe: String) {

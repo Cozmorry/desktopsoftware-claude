@@ -431,8 +431,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             What::Widget(Island::Voice)
         }
-        "widget-search" => {
+        "widget-search" | "widget-search-results" | "widget-search-ask" => {
             browsers(st);
+            if name.ends_with("results") {
+                st.drafts.insert(Field::Search, TextBox::new("no"));
+                st.results = crate::search::results(st, "no");
+                st.selected = 0;
+            }
+            if name.ends_with("ask") {
+                st.web_ask = Some(None);
+            }
+            st.field = Some(Field::Search);
             What::Widget(Island::Find)
         }
         "bar-chat" | "bar-muted" | "bar-quiet" => {
@@ -1109,7 +1118,7 @@ fn browsers(st: &mut State) {
     let edge = one("msedge", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", true);
     st.browsers = [edge, one("firefox", r"C:\Program Files\Mozilla Firefox\firefox.exe", false), one("chrome", r"C:\Program Files\Google\Chrome\Application\chrome.exe", false)].into_iter().flatten().collect();
     st.cfg.search.browser = "msedge".into();
-    st.drafts.insert(Field::Web, TextBox::default());
+    st.drafts.insert(Field::Search, TextBox::default());
 }
 
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {

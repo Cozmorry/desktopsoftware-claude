@@ -755,3 +755,6 @@ Your administrator has chosen the picture there = Изображение там 
 Batteries = Батареи
 Choose a picture for the lock screen in Windows first = Сначала выберите в Windows изображение для экрана блокировки
 Choose a photo from a drive of this computer = Выберите фото с диска этого компьютера
+Open a browser = Открыть браузер
+Change browser = Сменить браузер
+Close the search window = Закрыть окно поиска
