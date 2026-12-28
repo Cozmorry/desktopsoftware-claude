@@ -16,20 +16,22 @@ const FILES: Partial<Record<ViewId, string[]>> = {
   driverBackup: ['DriverBackupPage.tsx'],
   driverHistory: ['DriverHistoryPage.tsx'],
   driverComponents: ['components.rs'],
-  widgets: ['WidgetsPage.tsx'],
-  widgetLook: ['WidgetLookPage.tsx', 'GlassWindows.tsx', 'catalog.ts'],
-  widgetBar: ['WidgetBarPage.tsx', 'catalog.ts'],
-  widgetPanels: ['catalog.ts'],
-  widgetKeys: ['WidgetKeysPage.tsx'],
-  widgetAll: ['allSettings.tsx'],
+  widgets: ['WidgetsPage.tsx', 'ResetButton.tsx'],
+  widgetInside: ['features.ts'],
   settings: ['SettingsPage.tsx'],
 };
 
 describe('places the search knows', () => {
-  it.each(PLACES)('$title is on the page $view', ({ title, view }) => {
+  // The options of the widgets come from the list their pages are made of.
+  it.each(PLACES.filter(({ view }) => FILES[view]))('$title is on the page $view', ({ title, view }) => {
     const files = FILES[view] ?? [];
     const text = Object.entries(sources).filter(([path]) => files.some((file) => path.endsWith(`/${file}`))).map(([, source]) => source).join('\n');
-    expect([`"${title}"`, `'${title}'`].some((quoted) => text.includes(quoted))).toBe(true);
+    expect([`"${title}"`, `'${title}'`, `>${title}<`].some((quoted) => text.includes(quoted))).toBe(true);
+  });
+
+  it('knows the colour picker and other tools of the widgets', () => {
+    expect(PLACES).toContainEqual(expect.objectContaining({ title: 'Colour picker', view: 'widgetInside' }));
+    expect(PLACES).toContainEqual(expect.objectContaining({ title: 'Do not disturb', view: 'widgetAlerts' }));
   });
 
   it('names each option of a page once', () => {

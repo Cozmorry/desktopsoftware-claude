@@ -36,7 +36,7 @@ export function WidgetsAreOn() {
   };
   const look = () => {
     close();
-    navigate('widgetLook');
+    navigate('widgets');
   };
   return (
     <Dialog

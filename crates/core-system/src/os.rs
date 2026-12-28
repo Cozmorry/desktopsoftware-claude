@@ -79,20 +79,41 @@ pub fn has_battery() -> bool {
     false
 }
 
-/// The accent colour chosen in Windows, as `#rrggbb`.
+/// The accent colour of Windows as `#rrggbb`, in the shade Windows itself uses
+/// on dark or on light: its palette holds three lighter shades, the colour and
+/// three darker ones, each as red, green, blue and a zero.
 #[cfg(windows)]
-pub fn accent_colour() -> Option<String> {
-    let abgr: u32 = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+pub fn accent_colour(dark: bool) -> Option<String> {
+    let user = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
+    let plain = user
         .open_subkey(r"Software\Microsoft\Windows\DWM")
-        .ok()?
-        .get_value("AccentColor")
-        .ok()?;
-    Some(hex_of(abgr))
+        .and_then(|key| key.get_value::<u32, _>("AccentColor"))
+        .ok()
+        .map(hex_of);
+    let palette = user
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent")
+        .and_then(|key| key.get_raw_value("AccentPalette"))
+        .map(|value| value.bytes.to_vec())
+        .unwrap_or_default();
+    shade_of(&palette, plain, dark)
 }
 
 #[cfg(not(windows))]
-pub fn accent_colour() -> Option<String> {
+pub fn accent_colour(_dark: bool) -> Option<String> {
     None
+}
+
+/// The shade out of the palette, or the plain colour while the palette is
+/// missing or an old one: some programs change only the colour.
+fn shade_of(palette: &[u8], plain: Option<String>, dark: bool) -> Option<String> {
+    let shade = |index: usize| {
+        let [r, g, b, _] = *palette.as_chunks::<4>().0.get(index)?;
+        Some(format!("#{r:02x}{g:02x}{b:02x}"))
+    };
+    let current = plain.is_none() || shade(3) == plain;
+    shade(if dark { 1 } else { 4 })
+        .filter(|_| current)
+        .or(plain)
 }
 
 /// Whether the transparency effects of Windows are on. Without them there is
@@ -147,6 +168,28 @@ mod tests {
     #[test]
     fn reads_the_byte_order_of_windows_colours() {
         assert_eq!(hex_of(0xffd4_7800), "#0078d4");
+    }
+
+    #[test]
+    fn the_accent_is_the_shade_windows_shows() {
+        let palette: Vec<u8> = [
+            0x99eb_ff00_u32,
+            0x4cc2_ff00,
+            0x0091_f800,
+            0x0078_d400,
+            0x0067_c000,
+            0x003e_9200,
+        ]
+        .into_iter()
+        .flat_map(u32::to_be_bytes)
+        .collect();
+        let plain = || Some("#0078d4".to_owned());
+        assert_eq!(shade_of(&palette, plain(), true).unwrap(), "#4cc2ff");
+        assert_eq!(shade_of(&palette, plain(), false).unwrap(), "#0067c0");
+        assert_eq!(shade_of(&[], plain(), true), plain());
+        let red = Some("#ff0000".to_owned());
+        assert_eq!(shade_of(&palette, red.clone(), true), red);
+        assert_eq!(shade_of(&[], None, true), None);
     }
 
     #[test]

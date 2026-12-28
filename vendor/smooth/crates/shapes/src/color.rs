@@ -72,33 +72,86 @@ impl Color {
     }
 }
 
-/// The hue covering the most of an image, weighted towards colours that read as colours.
-/// `None` for a grey image.
+/// Utility: a colour as the eye sees it (OKLab by Björn Ottosson): lightness, strength and hue in radians. Making one of
+/// these lighter does not turn blue into lilac, as it does with `hsl`.
+fn seen(c: Color) -> (f32, f32, f32) {
+    let f = |c: f32| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+    let (r, g, b) = (f(c.r), f(c.g), f(c.b));
+    let l = (0.412_221_47 * r + 0.536_332_54 * g + 0.051_445_995 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+    let x = 1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s;
+    let y = 0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s;
+    (0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s, x.hypot(y), y.atan2(x))
+}
+/// The other way round. What no screen can show loses strength, not its hue.
+fn as_seen(l: f32, strength: f32, hue: f32) -> Color {
+    let f = |c: f32| if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+    let mut k = strength;
+    loop {
+        let (x, y) = (k * hue.cos(), k * hue.sin());
+        let a = (l + 0.396_337_78 * x + 0.215_803_76 * y).powi(3);
+        let b = (l - 0.105_561_346 * x - 0.063_854_17 * y).powi(3);
+        let c = (l - 0.089_484_18 * x - 1.291_485_5 * y).powi(3);
+        let rgb = [4.076_741_7 * a - 3.307_711_6 * b + 0.230_969_94 * c, -1.268_438 * a + 2.609_757_4 * b - 0.341_319_4 * c, -0.004_196_086 * a - 0.703_418_6 * b + 1.707_614_7 * c];
+        if k <= 0.0 || rgb.iter().all(|v| (-0.0005..=1.0005).contains(v)) {
+            let [r, g, b] = rgb.map(|v| f(v.clamp(0.0, 1.0)));
+            return Color { r, g, b, a: 1.0 };
+        }
+        k = (k - 0.004).max(0.0);
+    }
+}
+
+/// The colour one would name when asked for that of the image: how much of it there is counts, how strong and how
+/// bright it is. `None` for a grey image.
 pub fn accent(rgba: &[u8]) -> Option<Color> {
-    let mut w = [0f32; 36];
-    let mut sum = [(0f32, 0f32, 0f32); 36];
+    const N: usize = 36;
+    #[derive(Clone, Copy, Default)]
+    struct Bin {
+        all: f32,
+        // Weighted once more by strength: the colour itself, not a mean with its dull neighbours.
+        sure: f32,
+        x: f32,
+        y: f32,
+        l: f32,
+        k: f32,
+    }
+    let mut bins = [Bin::default(); N];
     let mut n = 0f32;
     for p in rgba.as_chunks::<4>().0.iter().filter(|p| p[3] > 128) {
-        let c = Color { r: p[0] as f32 / 255.0, g: p[1] as f32 / 255.0, b: p[2] as f32 / 255.0, a: 1.0 };
-        let (h, s, l) = c.hsl();
+        let (l, k, h) = seen(Color { r: p[0] as f32 / 255.0, g: p[1] as f32 / 255.0, b: p[2] as f32 / 255.0, a: 1.0 });
         n += 1.0;
-        let k = s * (1.0 - (2.0 * l - 1.0).abs()).powf(0.7);
-        if k < 0.06 {
+        let w = k * ((k - 0.03) / 0.05).clamp(0.0, 1.0) * l * l;
+        if w <= 0.0 {
             continue;
         }
-        let i = (h / 10.0) as usize % 36;
-        w[i] += k;
-        sum[i].0 += c.r * k;
-        sum[i].1 += c.g * k;
-        sum[i].2 += c.b * k;
+        let b = &mut bins[(h.rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU * N as f32) as usize % N];
+        let q = w * k;
+        *b = Bin { all: b.all + w, sure: b.sure + q, x: b.x + q * k * h.cos(), y: b.y + q * k * h.sin(), l: b.l + q * l, k: b.k + q * k };
     }
-    let smooth = |i: usize| w[i] + 0.6 * (w[(i + 1) % 36] + w[(i + 35) % 36]);
-    let i = (0..36).max_by(|&a, &b| smooth(a).total_cmp(&smooth(b)))?;
-    if w[i] < n * 0.004 || w[i] == 0.0 {
+    let around = |i: usize| [bins[(i + N - 1) % N], bins[i], bins[(i + 1) % N]];
+    let smooth = |i: usize| around(i).iter().map(|b| b.all).sum::<f32>() * 0.6 + bins[i].all * 0.4;
+    let i = (0..N).max_by(|&a, &b| smooth(a).total_cmp(&smooth(b)))?;
+    let of = |f: fn(&Bin) -> f32| around(i).iter().map(f).sum::<f32>();
+    if of(|b| b.all) <= n * 0.0002 {
         return None;
     }
-    let c = Color { r: sum[i].0 / w[i], g: sum[i].1 / w[i], b: sum[i].2 / w[i], a: 1.0 };
-    Some(vivid(c))
+    let sure = of(|b| b.sure);
+    // A dull colour gets a little help, so that a button still looks like one.
+    let strength = of(|b| b.k) / sure;
+    let strength = if strength < 0.13 { (strength * 1.2).clamp(0.07, 0.13) } else { strength.min(0.21) };
+    Some(on_glass(of(|b| b.l) / sure, strength, of(|b| b.y).atan2(of(|b| b.x))))
+}
+/// As light as it is, within what works as an accent, and lighter if it would be lost on dark glass.
+fn on_glass(l: f32, strength: f32, hue: f32) -> Color {
+    let mut l = l.clamp(0.64, 0.88);
+    loop {
+        let c = as_seen(l, strength, hue);
+        if l >= 1.0 || c.contrast(rgb(0x131318)) >= 5.0 {
+            return c;
+        }
+        l += 0.01;
+    }
 }
 
 /// Same hue, in the range where it works as an accent on dark and light glass.
@@ -109,11 +162,10 @@ pub fn vivid(c: Color) -> Color {
 /// Same colour, only lighter where it would be lost on dark glass. A grey one stays grey.
 pub fn readable(mut out: Color) -> Color {
     // Blues and violets look darker than their lightness says.
-    for _ in 0..8 {
-        if out.contrast(rgb(0x131318)) >= 5.0 {
-            break;
-        }
-        out = out.mix(Color::WHITE, 0.08);
+    let (mut l, k, h) = seen(out);
+    while l < 1.0 && out.contrast(rgb(0x131318)) < 5.0 {
+        l = (l + 0.01).min(1.0);
+        out = as_seen(l, k, h);
     }
     out
 }
@@ -216,6 +268,16 @@ mod tests {
         }
     }
     #[test]
+    fn the_eye_sees_the_same_colour_again() {
+        for c in [0x336699, 0xffcc00, 0x10ff80, 0x7f7f7f, 0xd76689, 0x0000ff] {
+            let (l, k, h) = seen(rgb(c));
+            assert_eq!(as_seen(l, k, h).hex(), rgb(c).hex());
+        }
+        // Lighter, and still blue.
+        let (h, ..) = readable(rgb(0x2040d0)).hsl();
+        assert!((215.0..240.0).contains(&h), "{h}");
+    }
+    #[test]
     fn a_dull_colour_becomes_readable_and_keeps_its_hue() {
         let c = readable(rgb(0x7b797d));
         assert!(c.contrast(rgb(0x131318)) >= 5.0);
@@ -231,6 +293,26 @@ mod tests {
         let (h, ..) = accent(&px).unwrap().hsl();
         assert!(!(20.0..=330.0).contains(&h), "{h}");
         assert_eq!(accent(&img(0x404040, 100)), None);
+        // It is the colour that is there, not a paler or a stronger one.
+        let near = |a: Color, b: u32| (a.r - rgb(b).r).abs() < 0.06 && (a.g - rgb(b).g).abs() < 0.06 && (a.b - rgb(b).b).abs() < 0.06;
+        for c in [0x3b8bff, 0xff5c7a, 0x2fc18c] {
+            let got = accent(&img(c, 100)).unwrap();
+            assert!(near(got, c), "{} for {c:06x}", got.hex());
+        }
+        // Few lines of neon under a wide dull sky: the lines are what one remembers.
+        let mut sky = img(0x5a6472, 960);
+        sky.extend(img(0xe8e020, 40));
+        let (h, s, _) = accent(&sky).unwrap().hsl();
+        assert!((52.0..68.0).contains(&h) && s > 0.6, "{h} {s}");
+        // Two shades with a gap between them are not nothing.
+        let mut two = img(0xb8862f, 100);
+        two.extend(img(0x9a9a2c, 100));
+        assert!(accent(&two).is_some());
+        // Much dark blue does not win over the green one sees.
+        let mut glow = img(0x07083a, 700);
+        glow.extend(img(0x12a070, 300));
+        let (h, ..) = accent(&glow).unwrap().hsl();
+        assert!((130.0..180.0).contains(&h), "{h}");
         assert_eq!(accent(&[]), None);
     }
     #[test]

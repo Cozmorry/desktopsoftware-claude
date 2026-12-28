@@ -836,6 +836,7 @@ impl App {
             Ev::Explorer => {
                 // A new taskbar knows nothing about the old one, nor about our strips.
                 if !self.run.trial {
+                    taskbar::forget_told();
                     taskbar::cover_again();
                 }
                 for s in &mut self.screens {
@@ -848,6 +849,8 @@ impl App {
                 for s in &mut self.screens {
                     s.check_strip(&self.st);
                 }
+                // Utility: also said when the user changes how the taskbar of Windows behaves.
+                self.after(Tick::Cover, 1200);
             }
             Ev::Ending => {
                 self.screen_time();
@@ -1281,7 +1284,7 @@ impl App {
             Theme::Auto => sys.dark,
         };
         let accent = match cfg.look.accent.as_str() {
-            "windows" => sys.accent.map(|c| smooth_core::color::readable(smooth_core::color::rgb(c))),
+            "windows" => self.st.windows_accent(),
             c => Color::parse(c),
         };
         let accent = accent.unwrap_or(self.st.accent);
@@ -1383,6 +1386,16 @@ impl App {
             now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m)
         };
         if same {
+            // Utility: a screen without a bar may have come, gone or got another number, and Windows may have moved
+            // our windows while one was away for a moment.
+            self.share_taskbar();
+            if !self.run.trial {
+                taskbar::cover();
+                self.after(Tick::Cover, 1500);
+            }
+            for s in &self.screens {
+                s.put_back();
+            }
             if self.gfx.recover() {
                 for s in &mut self.screens {
                     s.recover_thumbs();
@@ -1411,6 +1424,10 @@ impl App {
                 self.reserve();
             }
             self.failed = 0;
+            if !self.run.trial {
+                // Explorer puts its taskbars in order a little later than the screens.
+                self.after(Tick::Cover, 1500);
+            }
         } else {
             self.after(Tick::Display, 2000);
             self.failed += 1;
@@ -1458,6 +1475,7 @@ impl App {
         let g = &self.st.cfg.general;
         let on = !self.run.trial;
         if on && g.replace_taskbar {
+            taskbar::needs_place(self.needs_place());
             taskbar::hide();
             self.after(Tick::Cover, 500);
             // Better before there is a tray host of ours in between, but not at any price.
@@ -1470,15 +1488,27 @@ impl App {
         }
         self.reserve();
     }
+    fn reserves(&self) -> bool {
+        let c = &self.st.cfg;
+        c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial
+    }
+    /// Utility: whether the hidden taskbar of Windows would leave an empty place on one of our screens.
+    fn needs_place(&self) -> bool {
+        let on = self.reserves();
+        !self.screens.iter().all(|s| s.covers_taskbar(&self.st, on))
+    }
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
         wins::FOLLOW.store(c.bar.hide == Hide::Covered || c.bar.shelf == Shelf::Maximised, Relaxed);
-        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
+        let on = self.reserves();
+        if c.general.replace_taskbar && !self.run.trial && taskbar::needs_place(self.needs_place()) {
+            taskbar::cover_again();
+        }
         for s in &mut self.screens {
             s.reserve(&self.st, on);
         }
-        if on && taskbar::shared() {
+        if on {
             // Once Explorer has done it, to see how much is taken in all.
             self.after(Tick::Display, 1500);
         }
@@ -1611,9 +1641,6 @@ impl App {
             } else {
                 self.take_over();
             }
-            for s in &self.screens {
-                s.vanish(game);
-            }
             self.dirty |= topic::CLOCK;
         }
         if let Some(m) = self.revealed {
@@ -1639,6 +1666,9 @@ impl App {
             let id = self.screens[n].m.id;
             let full = self.covered.contains(&id) || self.game && self.covered.is_empty();
             self.screens[n].keep_off(&self.st, full);
+            // Utility: only where the game is. The bars of the other screens go on answering.
+            let open = self.shown.panel.as_ref().is_some_and(|p| p.monitor == id);
+            self.screens[n].vanish(self.game && full && !open);
             let s = &self.screens[n];
             let away = full || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&id);
             // It does not leave from under the pointer, except for something that is full screen.
@@ -1945,9 +1975,7 @@ impl App {
         }
         self.before = 0;
         if self.game {
-            if let Some(screen) = self.screen(p.monitor) {
-                screen.vanish(true);
-            }
+            self.aside();
         }
     }
     pub fn forget_password(&mut self) {

@@ -1,24 +1,28 @@
-import { ExternalLink, Laptop, Monitor, Play, Power, Settings2, Undo2 } from 'lucide-react';
+import {
+  AppWindow, BellRing, ChevronRight, CloudSun, Keyboard, LayoutPanelLeft, Palette, PanelBottom, Play, Power, Sparkles, Undo2,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { useState } from 'react';
-import { openLink } from '../../lib/links';
+import type { ReactNode } from 'react';
+import { useControlLevel } from '../../stores/controlLevel';
 import { useUiStore } from '../../stores/uiStore';
 import { useWidgetsStore } from '../../stores/widgetsStore';
+import type { ViewId } from '../../types/models';
 import type { WidgetOptions, WidgetStatus } from '../../types/widgets';
 import { Button } from '../ui/Button';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { StatusDot } from '../ui/Display';
 import { GlassCard } from '../ui/GlassCard';
+import { AGREED } from './agreed';
 import { supportWarning } from './catalog';
 import { DesktopPreview } from './DesktopPreview';
-import { useRendering } from './rendering';
-import { Row, Rows } from './rows';
-import { WidgetGallery } from './WidgetGallery';
+import { MinimalControls, StylePicker } from './Minimal';
+import { SettingRow } from './SettingRow';
+import { settingsOf } from './settings';
+import type { Setting } from './settings';
+import { summaryOf } from './summary';
 import { WidgetsLogo } from './WidgetsLogo';
 import { Note, WidgetsFrame } from './WidgetsFrame';
-
-const SOURCE = 'https://github.com/rafatahmed210907/desktopsoftware-claude/tree/main/vendor/smooth';
-/** Set once the user has agreed to swap the taskbar; it isn't asked again. */
-const AGREED = 'widgets-agreed';
 
 function stateOf(status: WidgetStatus): { title: string; text: string } {
   if (status.trial) return { title: 'You’re trying the widgets', text: 'They run beside your taskbar and take no keys.' };
@@ -26,9 +30,9 @@ function stateOf(status: WidgetStatus): { title: string; text: string } {
   return { title: 'Widgets are off', text: 'Swap the taskbar and Start for a floating glass bar in the colours of your wallpaper.' };
 }
 
-function Hero({ status, options }: { status: WidgetStatus; options: WidgetOptions }) {
+/** The desktop as it looks, and the big switch. `children` stand below it. */
+function Hero({ status, options, children }: { status: WidgetStatus; options: WidgetOptions; children: ReactNode }) {
   const { busy, start, stop } = useWidgetsStore();
-  const navigate = useUiStore((s) => s.navigate);
   const [asking, setAsking] = useState(false);
   const { title, text } = stateOf(status);
   const warning = supportWarning(status);
@@ -37,60 +41,48 @@ function Hero({ status, options }: { status: WidgetStatus; options: WidgetOption
   const idle = (task: typeof busy) => busy !== null && busy !== task;
   return (
     <GlassCard>
-      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-3">
-        <WidgetsLogo size={52} />
-        <div className="min-w-[240px] flex-1">
-          <h2 className="flex items-center gap-2.5 font-display text-[19px] font-semibold tracking-tight text-text">
-            {status.running && <StatusDot tone={status.trial ? 'accent' : 'good'} />}
-            {title}
-          </h2>
-          <p className="mt-0.5 max-w-[68ch] text-[12.5px] text-muted">{text}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {status.running ? (
-            <Button variant="secondary" icon={Settings2} onClick={() => navigate('widgetAll')}>
-              All settings
-            </Button>
-          ) : (
-            <Button variant="secondary" icon={Play} onClick={() => void start(true)} loading={busy === 'try'} disabled={blocked || idle('try')}>
-              Try beside the taskbar
-            </Button>
+      <div className="grid grid-cols-1 items-start gap-x-6 gap-y-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        <DesktopPreview options={options} />
+        <div className="flex min-w-0 flex-col gap-4">
+          <div className="flex items-center gap-3.5">
+            <WidgetsLogo size={48} />
+            <div className="min-w-0 flex-1">
+              <h2 className="flex items-center gap-2.5 font-display text-[20px] font-semibold tracking-tight text-text">
+                {status.running && <StatusDot tone={status.trial ? 'accent' : 'good'} />}
+                {title}
+              </h2>
+              <p className="mt-0.5 text-[12.5px] leading-snug text-muted">{text}</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {(!status.running || status.trial) && (
+              <Button size="lg" variant="primary" icon={Power} onClick={turnOn} loading={busy === 'start'} disabled={blocked || idle('start')}>
+                Turn on
+              </Button>
+            )}
+            {status.running ? (
+              <Button size="lg" variant="secondary" icon={Power} onClick={() => void stop()} loading={busy === 'stop'} disabled={idle('stop')}>
+                {status.trial ? 'Stop trying' : 'Turn off'}
+              </Button>
+            ) : (
+              <Button size="lg" variant="secondary" icon={Play} onClick={() => void start(true)} loading={busy === 'try'} disabled={blocked || idle('try')}>
+                Try beside the taskbar
+              </Button>
+            )}
+          </div>
+          {!status.available && <Note tone="bad">The widgets program is missing from the app’s folder. Install the app again to get it back.</Note>}
+          {warning && <Note tone={status.support === 'none' ? 'bad' : 'warn'}>{warning}</Note>}
+          {status.taskbarHidden && !status.running && (
+            <Note tone="warn">
+              <span className="flex flex-wrap items-center gap-3">
+                The Windows taskbar is still hidden.
+                <Button size="sm" variant="secondary" icon={Undo2} onClick={() => void stop()} disabled={busy !== null}>Bring it back now</Button>
+              </span>
+            </Note>
           )}
-          {status.running && (
-            <Button variant={status.trial ? 'secondary' : 'primary'} icon={Power} onClick={() => void stop()} loading={busy === 'stop'} disabled={idle('stop')}>
-              {status.trial ? 'Stop trying' : 'Turn off'}
-            </Button>
-          )}
-          {(!status.running || status.trial) && (
-            <Button variant="primary" icon={Power} onClick={turnOn} loading={busy === 'start'} disabled={blocked || idle('start')}>
-              Turn on
-            </Button>
-          )}
+          {children}
         </div>
       </div>
-      {!status.available && (
-        <div className="mb-4">
-          <Note tone="bad">The widgets program is missing from the app’s folder. Install the app again to get it back.</Note>
-        </div>
-      )}
-      {warning && (
-        <div className="mb-4">
-          <Note tone={status.support === 'none' ? 'bad' : 'warn'}>{warning}</Note>
-        </div>
-      )}
-      {status.taskbarHidden && !status.running && (
-        <div className="mb-4">
-          <Note tone="warn">
-            <span className="flex flex-wrap items-center gap-3">
-              The Windows taskbar is still hidden.
-              <Button size="sm" variant="secondary" icon={Undo2} onClick={() => void stop()} disabled={busy !== null}>
-                Bring it back now
-              </Button>
-            </span>
-          </Note>
-        </div>
-      )}
-      <DesktopPreview options={options} />
       <ConfirmDialog
         open={asking}
         title="Turn on the widgets?"
@@ -113,52 +105,93 @@ function Hero({ status, options }: { status: WidgetStatus; options: WidgetOption
   );
 }
 
-function Controls({ status }: { status: WidgetStatus }) {
-  const { busy, stop } = useWidgetsStore();
-  const Device = status.hasBattery ? Laptop : Monitor;
-  const windows = (status.windowsBuild ?? 0) >= 22000 ? 'Windows 11' : 'Windows 10';
+/** Pages of Advanced control, as cards that say how things are now. */
+const CARDS: { view: ViewId; title: string; what: string; icon: LucideIcon }[] = [
+  { view: 'widgetBar', title: 'Bar', what: 'What is on it, and where it sits', icon: PanelBottom },
+  { view: 'widgetLook', title: 'Look', what: 'Colour, glass, size and movement', icon: Palette },
+  { view: 'widgetWindows', title: 'Window glass', what: 'Glass behind your other apps', icon: AppWindow },
+  { view: 'widgetPanels', title: 'Panels and search', what: 'The home panel and Start', icon: LayoutPanelLeft },
+  { view: 'widgetAlerts', title: 'Notifications', what: 'Where they appear, and when not', icon: BellRing },
+  { view: 'widgetKeys', title: 'Keys and privacy', what: 'What the widgets take over and keep', icon: Keyboard },
+  { view: 'widgetAccounts', title: 'Weather and accounts', what: 'Town, calendars, language, AI limits', icon: CloudSun },
+  { view: 'widgetInside', title: 'What’s inside', what: 'Every widget, tool and shortcut', icon: Sparkles },
+];
+
+function PageCard({ card, options }: { card: (typeof CARDS)[number]; options: WidgetOptions }) {
+  const navigate = useUiStore((s) => s.navigate);
+  const { view, title, what, icon: Icon } = card;
+  const now = summaryOf(view, options);
   return (
-    <GlassCard>
-      <div className="grid grid-cols-1 gap-x-10 lg:grid-cols-2">
-        <Rows>
-          <Row title="Taskbar missing?" hint="Ends the widgets and brings the Windows taskbar back. It normally returns by itself.">
-            <Button size="sm" variant="secondary" icon={Undo2} onClick={() => void stop()} disabled={busy !== null || !(status.running || status.taskbarHidden)}>
-              Bring it back
-            </Button>
-          </Row>
-        </Rows>
-        <Rows>
-          <Row
-            icon={Device}
-            title={`This ${status.hasBattery ? 'laptop' : 'desktop PC'} has ${windows}${status.windowsBuild ? `, build ${status.windowsBuild}` : ''}`}
-            hint={status.hasBattery ? 'The widgets show its battery and power saving.' : 'It has no battery, so the widgets leave battery and power saving out.'}
-          />
-          <Row title={`Made with Smooth ${status.smoothVersion} by fursonek`} hint="Thank you, fursonek, for making it open source (GPL-3.0). The source used here comes with this app’s.">
-            <Button size="sm" variant="ghost" icon={ExternalLink} onClick={() => openLink('https://github.com/fursonek/smooth')}>
-              Smooth on GitHub
-            </Button>
-            <Button size="sm" variant="ghost" icon={ExternalLink} onClick={() => openLink(SOURCE)}>
-              Source used here
-            </Button>
-          </Row>
-        </Rows>
+    <button
+      type="button" onClick={() => navigate(view)}
+      className="panel glass group flex min-h-[118px] flex-col gap-2 p-4 text-left transition-transform active:scale-[0.98]"
+    >
+      <span className="flex items-center gap-2.5">
+        <Icon size={18} className="shrink-0 text-accent" aria-hidden />
+        <span className="flex-1 font-display text-[15px] font-semibold tracking-tight text-text">{title}</span>
+        <ChevronRight size={15} className="shrink-0 text-faint transition-transform group-hover:translate-x-0.5" aria-hidden />
+      </span>
+      <span className="text-[12px] leading-snug text-muted">{what}</span>
+      <span className="mt-auto line-clamp-2 text-[12.5px] font-medium leading-snug text-text">{now}</span>
+    </button>
+  );
+}
+
+/** What helps when something is wrong, in both levels. */
+function Help({ status }: { status: WidgetStatus }) {
+  const { busy, stop, openSettings } = useWidgetsStore();
+  const item = (title: string, hint: string, control: ReactNode) => (
+    <div className="flex min-w-[260px] flex-1 flex-col items-start gap-2">
+      <div className="flex-1">
+        <p className="text-[13px] font-medium text-text">{title}</p>
+        <p className="mt-0.5 text-[11.5px] leading-snug text-muted">{hint}</p>
+      </div>
+      {control}
+    </div>
+  );
+  return (
+    <GlassCard title="If something is not right">
+      <div className="flex flex-wrap gap-x-10 gap-y-5">
+        {item('Taskbar missing?', 'Ends the widgets and brings the Windows taskbar back. It normally returns by itself.', (
+          <Button size="sm" icon={Undo2} onClick={() => void stop()} disabled={busy !== null || !(status.running || status.taskbarHidden)}>Bring it back</Button>
+        ))}
+        {item('Tray icons and Claude Code', 'Choosing single tray icons, names for your devices and connecting Claude Code are in the widgets’ own window.', (
+          <Button size="sm" icon={AppWindow} onClick={() => void openSettings()} disabled={!status.running}>{status.running ? 'Open that window' : 'Turn the widgets on first'}</Button>
+        ))}
       </div>
     </GlassCard>
   );
 }
 
-function Overview({ status, options }: { status: WidgetStatus; options: WidgetOptions }) {
-  const { rendering } = useRendering(options);
+const find = (view: ViewId, title: string): Setting[] => settingsOf(view).filter((setting) => setting.title === title);
+/** What decides about the widgets as a whole, at hand on the first page. */
+const FIRST = [...find('widgetKeys', 'Start with Windows')];
+
+function Home({ status, options }: { status: WidgetStatus; options: WidgetOptions }) {
+  const advanced = useControlLevel((s) => s.level === 'advanced');
+  if (!advanced) {
+    return (
+      <>
+        <Hero status={status} options={options}><StylePicker options={options} /></Hero>
+        <MinimalControls options={options} />
+        <Help status={status} />
+      </>
+    );
+  }
   return (
     <>
-      <Hero status={status} options={options} />
-      {rendering && <WidgetGallery rendering={rendering} options={options} />}
-      <Controls status={status} />
+      <Hero status={status} options={options}>
+        <div className="border-t border-[var(--border)]">{FIRST.map((setting) => <SettingRow key={setting.title} setting={setting} options={options} />)}</div>
+      </Hero>
+      <nav aria-label="Pages of the widgets" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {CARDS.map((card) => <PageCard key={card.view} card={card} options={options} />)}
+      </nav>
+      <Help status={status} />
     </>
   );
 }
 
 export function WidgetsPage() {
   const status = useWidgetsStore((s) => s.status);
-  return <WidgetsFrame>{(options) => status && <Overview status={status} options={options} />}</WidgetsFrame>;
+  return <WidgetsFrame>{(options) => status && <Home status={status} options={options} />}</WidgetsFrame>;
 }

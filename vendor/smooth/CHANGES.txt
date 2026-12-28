@@ -87,4 +87,20 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
 - A window with glass is a normal one while it moves or Windows animates it, and while
   others cover it. The glass comes back once it rests, and is the blurred wallpaper
   unless "Live" is chosen (sheets.rs, glassed.rs, pane.rs, app.rs, config.rs, lang).
+- The setting "Automatically hide the taskbar" of Windows is only switched on where the
+  place of the hidden taskbar would be left empty, follows the user when they change it,
+  and is checked when it is given back (taskbar.rs, app.rs, overlay.rs).
+- With several screens: only the bar on the screen with the game steps aside, screens
+  that come and go keep the right taskbar, and the windows of the bar are put back after
+  sleep (app.rs, overlay.rs, taskbar.rs).
+- The shadow is softer, has nothing below the glass, ends at the next island and is also
+  at the glass behind the whole bar; that of dragged things follows the setting (glass.rs,
+  play.rs, overlay.rs, clips.rs, render.rs).
+- The accent of a picture is the colour one sees in it, worked out in OKLab (after Björn
+  Ottosson, public domain); that of Windows is the shade Windows shows. The blurred
+  wallpaper keeps its colours and lies as Windows shows it (shapes/color.rs, util.rs,
+  wallpaper.rs, image.rs, jobs.rs, state.rs, app.rs, views/settings.rs).
+- A notification in the home panel has a right-click menu, with muting its program
+  (state.rs, views/home.rs, views/menu.rs).
+- The task manager names the guard as a helper (views/taskman.rs, lang).
 - The name of the program in Windows (build.rs).

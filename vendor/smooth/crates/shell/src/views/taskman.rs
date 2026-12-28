@@ -731,7 +731,9 @@ fn programs(st: &State, find: &str) -> Vec<Item> {
         for s in group {
             let open = st.tm.open.contains(&s.key);
             let first = s.all[0];
-            let count = if s.all.len() > 1 { format!(" ({})", s.all.len()) } else { String::new() };
+            // Utility: the helper of the widgets is not a second copy of them.
+            let copies = s.all.iter().filter(|p| !is_helper(p)).count();
+            let count = if copies > 1 { format!(" ({copies})") } else { String::new() };
             let all = |f: fn(&Proc) -> bool| s.all.iter().all(|p| f(p));
             let status = if all(|p| p.suspended) {
                 tr("Suspended")
@@ -752,7 +754,7 @@ fn programs(st: &State, find: &str) -> Vec<Item> {
             if open && s.all.len() > 1 {
                 out.extend(s.all.iter().map(|p| {
                     let cells = [vec![(condition(p).to_string(), 0.0)], numbers(p.cpu, p.memory, p.disk).to_vec()].concat();
-                    Item::Row(Row { key: Key::Process(which(p)), inset: true, fold: None, icon: icon(p.exe()), name: format!("{}  {}", p.file, p.pid), cells, dim: p.suspended })
+                    Item::Row(Row { key: Key::Process(which(p)), inset: true, fold: None, icon: icon(p.exe()), name: if is_helper(p) { tr("Helper: brings the Windows taskbar back").into() } else { format!("{}  {}", p.file, p.pid) }, cells, dim: p.suspended })
                 }));
             }
         }
@@ -760,6 +762,12 @@ fn programs(st: &State, find: &str) -> Vec<Item> {
     out
 }
 
+/// Utility: the small second process of the widgets (guard.rs). This one is the first.
+fn is_helper(p: &Proc) -> bool {
+    use std::sync::LazyLock;
+    static US: LazyLock<String> = LazyLock::new(|| std::env::current_exe().unwrap_or_default().to_string_lossy().to_lowercase());
+    p.pid != std::process::id() && !US.is_empty() && p.exe().to_lowercase() == *US
+}
 /// Black or white, whichever can be read better on that colour.
 fn over(c: Color) -> Color {
     if c.contrast(Color::BLACK) >= c.contrast(Color::WHITE) {

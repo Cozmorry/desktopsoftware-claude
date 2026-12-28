@@ -1,4 +1,7 @@
 import { useEffect, useMemo } from 'react';
+import { useControlLevel } from '../../stores/controlLevel';
+import type { ControlLevel } from '../../stores/controlLevel';
+import { useUiStore } from '../../stores/uiStore';
 import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions } from '../../types/widgets';
 
@@ -24,4 +27,14 @@ export function useWidgetOptions(): WidgetOptions | null {
   const saved = useWidgetsStore((s) => s.status?.options ?? null);
   const pending = useWidgetsStore((s) => s.pending);
   return useMemo(() => (saved ? { ...saved, ...pending } : null), [saved, pending]);
+}
+
+/** Shows a few big choices or everything. No setting changes by that. */
+export function useSwitchLevel(): (level: ControlLevel) => void {
+  const setLevel = useControlLevel((s) => s.setLevel);
+  const navigate = useUiStore((s) => s.navigate);
+  return (level) => {
+    setLevel(level);
+    navigate('widgets');
+  };
 }

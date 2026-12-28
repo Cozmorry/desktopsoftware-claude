@@ -1,0 +1,372 @@
+import type { ViewId } from '../../types/models';
+import type { WidgetOptions } from '../../types/widgets';
+import { GLASS_APPS, ISLANDS, PANELS } from './catalog';
+
+/*
+ * Every option of the widgets, once: where it is, what it is called and what
+ * kind of control it has. The pages, the search of the app, Undo and "Back to
+ * default" all read this list, so none of them can forget an option
+ * (settings.test.ts checks that).
+ */
+
+export type OptionKey = keyof WidgetOptions;
+type KeysOf<V> = { [K in OptionKey]: WidgetOptions[K] extends V ? K : never }[OptionKey];
+
+/** Controls that are more than a switch, a choice or a slider (SettingControl.tsx). */
+export type OwnControl =
+  | 'accent' | 'language' | 'name' | 'font' | 'github' | 'town' | 'calendars' | 'aiSources' | 'hiddenApps' | 'muted'
+  | 'screens' | 'islands' | 'glassNamed' | 'glassWindows' | 'glassPrograms' | 'autostart';
+
+export type Control =
+  | { kind: 'toggle'; key: KeysOf<boolean> }
+  | { kind: 'choice'; key: KeysOf<string | number>; choices: [value: string | number, label: string][] }
+  | { kind: 'slider'; key: KeysOf<number>; min: number; max: number; step: number; unit: 'percent' | 'pixels' | 'share' }
+  | { kind: 'own'; id: OwnControl };
+
+/** What an option depends on. Without it the control is shown, but can't be used. */
+export interface Need {
+  ok: (options: WidgetOptions) => boolean;
+  text: string;
+  /** One click that makes it work, when that is not right above it. */
+  fix?: { label: string; patch: Partial<WidgetOptions> };
+}
+
+export interface Setting {
+  title: string;
+  hint?: string;
+  /** Instead of `hint`, for a choice: what the chosen value does. */
+  hints?: Record<string, string>;
+  /** Other words people may look for. */
+  words?: string;
+  /** What it changes. Empty only for what belongs to Windows and not to the settings of the widgets. */
+  keys: OptionKey[];
+  control: Control;
+  needs?: Need;
+  /** The control stands below the text and takes the whole width. */
+  wide?: boolean;
+}
+
+export interface SettingGroup {
+  title: string;
+  hint?: string;
+  settings: Setting[];
+  /** A card over the whole width. */
+  wide?: boolean;
+}
+
+export interface SettingPage {
+  view: ViewId;
+  groups: SettingGroup[];
+}
+
+type More = Pick<Setting, 'hint' | 'hints' | 'words' | 'needs'>;
+
+const toggle = (key: KeysOf<boolean>, title: string, more: More = {}): Setting => ({ title, keys: [key], control: { kind: 'toggle', key }, ...more });
+const choose = <K extends KeysOf<string | number>>(key: K, title: string, choices: [WidgetOptions[K] & (string | number), string][], more: More = {}): Setting => ({
+  title, keys: [key], control: { kind: 'choice', key, choices }, ...more,
+});
+const slide = (key: KeysOf<number>, title: string, [min, max, step]: [number, number, number], unit: 'percent' | 'pixels' | 'share', more: More = {}): Setting => ({
+  title, keys: [key], control: { kind: 'slider', key, min, max, step, unit }, ...more,
+});
+const own = (id: OwnControl, keys: OptionKey[], title: string, more: Omit<Setting, 'title' | 'keys' | 'control'> = {}): Setting => ({ title, keys, control: { kind: 'own', id }, ...more });
+
+const GLASS: Need = { ok: ({ glass }) => glass !== 'solid', text: 'Only while the widgets have glass.' };
+const SHADOW: Need = { ok: ({ shadow }) => shadow, text: 'The shadow is off.' };
+const NOTE_ISLAND: Need = { ok: ({ noteIsland }) => noteIsland, text: 'Only for notifications at the top of the screen.' };
+const IN_PILL: Need = { ok: ({ alertsInPill, noteIsland }) => alertsInPill || noteIsland, text: 'Notifications are not shown at all now.', fix: { label: 'Show them', patch: { alertsInPill: true } } };
+const AI: Need = { ok: ({ islands }) => islands.includes('ai'), text: 'AI limits are not on the bar. You switch them on under Bar.' };
+
+export const SETTING_PAGES: SettingPage[] = [
+  {
+    view: 'widgetBar',
+    groups: [
+      {
+        title: 'Widgets on the bar', hint: 'From left to right. You can also drag them on the bar itself.', wide: true,
+        settings: [own('islands', ['islands', 'shrink'], 'Widgets on the bar', { wide: true, words: 'islands order add remove disks memory processor network github screen time wallpaper tray show desktop task manager batteries make room fit shrink' })],
+      },
+      {
+        title: 'Place',
+        settings: [
+          choose('edge', 'Place on the screen', [['bottom', 'Bottom'], ['top', 'Top']], { words: 'position edge' }),
+          choose('hide', 'Hide by itself', [['never', 'Never'], ['covered', 'When covered'], ['always', 'Always']], {
+            hints: { never: 'The bar is always there.', covered: 'It leaves when a window needs its place. Touch the edge of the screen to bring it back.', always: 'It comes when you touch the edge of the screen.' }, words: 'autohide auto-hide taskbar',
+          }),
+          toggle('reserveSpace', 'Keep space for the bar', {
+            hint: 'Maximised windows end where it begins.', words: 'maximised windows reserve overlap',
+            needs: { ok: ({ hide }) => hide === 'never', text: 'Only for a bar that never hides.', fix: { label: 'Never hide it', patch: { hide: 'never' } } },
+          }),
+          toggle('appsInMiddle', 'Keep the apps in the middle', { hint: 'Always in the middle of the screen. When one side is full, the widgets at its end move to the other side.', words: 'centre center align balance taskbar icons' }),
+        ],
+      },
+      {
+        title: 'Screens', hint: 'The other screens keep the Windows taskbar.',
+        settings: [
+          own('screens', ['allScreens', 'screensOff'], 'Screens with the bar', { wide: true, words: 'monitor display second every multiple choose taskbar' }),
+          choose('appsOn', 'Open apps on each screen', [['everywhere', 'All'], ['main-and-own', 'All on main'], ['own', 'Only its own']], {
+            words: 'monitor display windows', needs: { ok: ({ allScreens }) => allScreens, text: 'Only with the bar on more than one screen.' },
+          }),
+        ],
+      },
+      {
+        title: 'App icons',
+        settings: [
+          slide('iconSize', 'Size of the icons', [16, 32, 1], 'pixels', { words: 'app icons bigger smaller' }),
+          toggle('magnify', 'Icons grow under the pointer', { words: 'magnify zoom dock mac hover' }),
+          toggle('labels', 'Show names while pointing', { words: 'tooltip label' }),
+          toggle('middleClickCloses', 'Middle-click to close an app', { hint: 'Closes all its windows instead of opening a new one.', words: 'mouse wheel' }),
+          own('hiddenApps', ['hiddenApps'], 'Hidden from the bar', { hint: 'You hide an app with a right-click on it. Remove it here to show it again.', wide: true, words: 'apps' }),
+        ],
+      },
+      {
+        title: 'Glass behind the whole bar', hint: 'A strip of glass from one side of the screen to the other. The widgets lie on it.',
+        settings: [
+          choose('barGlass', 'When it is there', [['maximised', 'Maximised'], ['open', 'Window open'], ['always', 'Always'], ['never', 'Never']], {
+            hints: { maximised: 'While an app is maximised.', open: 'While any window is open on that screen.', always: 'Always, like the taskbar of Windows.', never: 'Only the widgets themselves are glass.' },
+            words: 'background of the bar blur taskbar strip',
+          }),
+          slide('barGlassStrength', 'How strong it is', [0.15, 1, 0.01], 'percent', {
+            hint: 'Less lets more of the wallpaper through.', words: 'glass behind the bar opacity transparency',
+            needs: { ok: ({ barGlass }) => barGlass !== 'never', text: 'There is no glass behind the bar now.' },
+          }),
+        ],
+      },
+      {
+        title: 'More',
+        settings: [
+          toggle('trayAuto', 'Show new tray icons by themselves', { hint: 'Those you switch off in quick settings stay off.', words: 'background automatic pin notification area systray' }),
+          toggle('floatingPanels', 'Floating panels', { hint: 'Panels open above the bar, so nothing on it moves.', words: 'popover' }),
+          choose('diskShows', 'On the disk widget', [['free', 'Free space'], ['activity', 'Activity']], {
+            words: 'disks', needs: { ok: ({ islands }) => islands.includes('disk'), text: 'Disks are not on the bar now.' },
+          }),
+        ],
+      },
+    ],
+  },
+  {
+    view: 'widgetLook',
+    groups: [
+      {
+        title: 'Colour',
+        settings: [
+          choose('theme', 'Theme', [['auto', 'Like Windows'], ['dark', 'Dark'], ['light', 'Light']], { words: 'dark light mode colours' }),
+          own('accent', ['accent'], 'Accent', { wide: true, hint: 'The colour of buttons and charts. Wallpaper takes the one you see most in your picture and follows it when it changes.', words: 'colour color highlight match windows' }),
+          toggle('albumColour', 'Colour from the album cover', { hint: 'While music plays, in the music card.', words: 'song cover' }),
+        ],
+      },
+      {
+        title: 'Glass and shadow',
+        settings: [
+          choose('glass', 'Glass', [['live', 'Live'], ['wallpaper', 'Wallpaper'], ['solid', 'Solid']], {
+            hints: { live: 'Blurs the windows behind it. Windows 11 only.', wallpaper: 'Shows your blurred wallpaper. Easier on the graphics card and the battery.', solid: 'No transparency.' }, words: 'background transparent blur',
+          }),
+          slide('tint', 'Tint', [0.3, 0.95, 0.01], 'share', { hint: 'How strongly the glass is coloured, here and behind other windows. Less is clearer.', words: 'transparency opacity clear strength', needs: { ok: ({ glass }) => glass !== 'solid', text: 'Only for glass.' } }),
+          toggle('shadow', 'Shadow', { hint: 'Soft shadow around the bar and the panels.', words: 'depth dark edge off' }),
+          slide('shadowStrength', 'Strength of the shadow', [0, 1.5, 0.01], 'percent', { words: 'depth dark percent slider', needs: SHADOW }),
+        ],
+      },
+      {
+        title: 'Size and text',
+        settings: [
+          choose('size', 'Size of everything', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large'], ['larger', 'Larger']], { words: 'scale zoom' }),
+          own('font', ['font'], 'Typeface', { hint: 'Name of an installed font; empty for the one of Windows.', words: 'font text' }),
+        ],
+      },
+      {
+        title: 'Movement', hint: 'Nothing moves while animations are off in Windows.',
+        settings: [
+          choose('motion', 'Style', [['springy', 'Springy'], ['calm', 'Calm']], { words: 'movement animation bounce' }),
+          choose('speed', 'Speed', [['relaxed', 'Relaxed'], ['normal', 'Normal'], ['snappy', 'Snappy']], { words: 'movement animation fast slow' }),
+          toggle('scrollTitles', 'Scroll long titles', { words: 'marquee song' }),
+        ],
+      },
+    ],
+  },
+  {
+    view: 'widgetWindows',
+    groups: [
+      {
+        title: 'Which windows', hint: 'Only the background of their windows changes. Games, full-screen windows and programs running as administrator are left alone.',
+        settings: [
+          own('glassNamed', ['glassApps'], 'Programs of Windows and all others', { wide: true, needs: GLASS, words: 'windows with glass file explorer settings notepad calculator terminal menus transparent blur acrylic mica' }),
+          own('glassWindows', ['glassAlso'], 'Apps that come with Windows', { wide: true, needs: GLASS, words: 'windows apps paint snipping tool photos store clock camera edge transparent blur background glass' }),
+          own('glassPrograms', ['glassExcept'], 'Your own apps', {
+            wide: true, words: 'which apps programs list exclude discord browser steam glass transparent blur',
+            needs: { ok: ({ glassApps, glass }) => glass !== 'solid' && glassApps.includes('others'), text: 'Switch on “Every other app” above to choose single ones.' },
+          }),
+        ],
+      },
+      {
+        title: 'How it looks',
+        settings: [
+          choose('glassText', 'Text on the glass', [['clear', 'Easy to read'], ['balanced', 'Balanced'], ['glass', 'More glass']], {
+            hints: { clear: 'Text comes first; only a hint of the glass is left.', balanced: 'The window you use is a little clearer than the ones behind it.', glass: 'As much glass as possible. Grey text gets harder to read.' },
+            words: 'readable contrast font clear', needs: GLASS,
+          }),
+          choose('glassBehind', 'What shines through', [['wallpaper', 'Wallpaper'], ['live', 'Live']], {
+            hints: { wallpaper: 'Your blurred wallpaper. Light and smooth on every PC.', live: 'Whatever is behind the window, blurred live. Needs more of the graphics card.' }, words: 'glass lag smooth performance', needs: GLASS,
+          }),
+          toggle('glassMotion', 'Springy opening', { hint: 'New windows spring up like the panels of the bar. This moves the windows of other programs, which can stutter in large ones.', words: 'animation window explorer', needs: GLASS }),
+        ],
+      },
+    ],
+  },
+  {
+    view: 'widgetPanels',
+    groups: [
+      { title: 'Home panel', hint: 'Opens when you click the pill in the middle of the bar.', settings: [
+        ...PANELS.map(({ key, label, hint }) => toggle(key, label, { hint, words: 'home panel pill' })),
+        choose('focusMinutes', 'Length of a focus session', [[15, '15'], [25, '25'], [45, '45'], [60, '60'], [90, '90']], {
+          hint: 'In minutes.', words: 'timer pomodoro', needs: { ok: ({ timer }) => timer, text: 'Timer and focus are not in the panel now.' },
+        }),
+      ] },
+      {
+        title: 'Start and search', hint: 'Opens with the Windows key or the first button of the apps.',
+        settings: [
+          choose('startAt', 'Start opens', [['apps', 'Apps'], ['pill', 'Pill'], ['left', 'Left'], ['middle', 'Middle'], ['right', 'Right']], {
+            hints: { apps: 'Above the app icons.', pill: 'Out of the pill, wherever that is on the bar.', left: 'At the left of the screen.', middle: 'In the middle of the screen.', right: 'At the right of the screen.' }, words: 'start menu position centre',
+          }),
+          toggle('allApps', 'Show all apps', { hint: 'Without them only the pinned ones; search still finds everything.', words: 'start list' }),
+          toggle('recentFiles', 'Show recent files', { words: 'start documents' }),
+          toggle('findFiles', 'Find files', { hint: 'Uses the index Windows already keeps.', words: 'search index documents' }),
+          choose('searchEngine', 'Search the web with', [['google', 'Google'], ['duck-duck-go', 'DuckDuckGo'], ['bing', 'Bing'], ['brave', 'Brave']], { words: 'engine browser internet' }),
+        ],
+      },
+    ],
+  },
+  {
+    view: 'widgetAlerts',
+    groups: [
+      {
+        title: 'Quiet',
+        settings: [
+          toggle('doNotDisturb', 'Do not disturb', { hint: 'New notifications wait quietly in the home panel. The same as Quiet in quick settings.', words: 'quiet silent focus' }),
+          own('muted', ['muted'], 'Muted programs', { hint: 'You mute a program with a right-click on its notification in the home panel. Remove it here to hear from it again.', wide: true, words: 'silent block' }),
+        ],
+      },
+      {
+        title: 'In the pill',
+        settings: [
+          toggle('alertsInPill', 'Show them in the pill', { hint: 'New notifications appear in the middle of the bar.', words: 'banner' }),
+          choose('alertSeconds', 'For how long', [[4, '4 s'], [6, '6 s'], [10, '10 s'], [20, '20 s']], { words: 'seconds time', needs: IN_PILL }),
+          toggle('loginCodes', 'Offer login codes', { hint: 'A code from a message is one click from the clipboard.', words: 'otp 2fa verification' }),
+          toggle('screenshots', 'Screenshots', { hint: 'They wait in the pill for a moment, to be dragged where you need them.', words: 'pill drag picture' }),
+          choose('agents', 'Agents in T3 Code', [['off', 'Off'], ['needed', 'When needed'], ['all', 'Also when done']], { hint: 'Only if you use T3 Code.', words: 'ai' }),
+        ],
+      },
+      {
+        title: 'At the top of the screen',
+        settings: [
+          toggle('noteIsland', 'Notification island', { hint: 'Notifications glide in at the top of the screen instead of in the pill.', words: 'top dynamic toast banner message' }),
+          choose('noteIslandOn', 'Show it on', [['main', 'Main screen'], ['active', 'Screen in use'], ['every', 'Every screen']], { words: 'notification monitor display', needs: NOTE_ISLAND }),
+          choose('noteIslandSize', 'Size of the island', [['auto', 'Auto'], ['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], { words: 'notification', needs: NOTE_ISLAND }),
+          choose('noteIslandSpeed', 'How fast it moves', [['fast', 'Fast'], ['smooth', 'Smooth'], ['slow', 'Very smooth']], { hint: 'To see one, open the widgets’ own window and press Send under Notifications.', words: 'notification animation speed test', needs: NOTE_ISLAND }),
+        ],
+      },
+    ],
+  },
+  {
+    view: 'widgetKeys',
+    groups: [
+      {
+        title: 'What they take over', hint: 'Switch one off to get the Windows version back.',
+        settings: [
+          toggle('replaceTaskbar', 'Replace the Windows taskbar', { hint: 'It is hidden while the widgets run, and comes back when they end, also after a crash.', words: 'hide original' }),
+          toggle('winKey', 'Windows key', { hint: 'Opens the new Start. Also Win with 1 to 9, A, B, N and S.', words: 'win start menu shortcut' }),
+          toggle('altTab', 'Alt + Tab', { hint: 'The new window switcher, with live previews.', words: 'switcher window shortcut' }),
+          toggle('volumeKeys', 'Volume keys', { hint: 'The pill shows the volume instead of the Windows bubble.', words: 'sound media bubble' }),
+          toggle('clipboardKey', 'Win + V', {
+            hint: 'The new list of what you copied, with pictures and a search.', words: 'clipboard history shortcut',
+            needs: { ok: ({ clipboardHistory }) => clipboardHistory, text: 'They don’t remember what you copy now.', fix: { label: 'Remember it', patch: { clipboardHistory: true } } },
+          }),
+        ],
+      },
+      {
+        title: 'Windows and games',
+        settings: [
+          own('autostart', [], 'Start with Windows', { hint: 'If the widgets are on when you shut down or restart, they come back after you sign in.', words: 'autostart sign in boot restart come back' }),
+          toggle('stepAside', 'Step aside for games', { hint: 'Hides the bar on the screen with a full-screen game.', words: 'fullscreen gaming hide' }),
+        ],
+      },
+      {
+        title: 'Privacy', hint: 'No account and no tracking. Weather, calendars and GitHub use the internet only once you set them up.',
+        settings: [
+          toggle('clipboardHistory', 'Remember what you copy', { hint: 'Texts and pictures you copy are kept in a folder on this PC and never sent anywhere. What password managers mark as private is left out.', words: 'clipboard history privacy' }),
+        ],
+      },
+    ],
+  },
+  {
+    view: 'widgetAccounts',
+    groups: [
+      {
+        title: 'Weather',
+        settings: [
+          own('town', ['town'], 'Town', { wide: true, hint: 'The weather comes from Open-Meteo once you choose one. What you type here is sent there to find it.', words: 'weather city location place' }),
+          choose('units', 'Units', [['celsius', '°C'], ['fahrenheit', '°F']], { words: 'weather temperature celsius fahrenheit' }),
+        ],
+      },
+      {
+        title: 'You and your region',
+        settings: [
+          own('name', ['name'], 'What to call you', { hint: 'Used when the pill greets you.', words: 'name greeting' }),
+          own('language', ['language'], 'Language', { words: 'translation locale german french spanish' }),
+          choose('clock', 'Clock', [['auto', 'Automatic'], ['h24', '24 h'], ['h12', '12 h']], { words: 'time 24 hour 12 hour am pm' }),
+          toggle('weekStartsMonday', 'Week starts on Monday', { words: 'calendar sunday' }),
+        ],
+      },
+      {
+        title: 'Calendars and GitHub',
+        settings: [
+          own('calendars', ['calendars'], 'Calendars', { wide: true, hint: 'The private .ics address from Google, Outlook or Apple.', words: 'events agenda google outlook apple' }),
+          own('github', ['github'], 'GitHub', { hint: 'Shows the public contributions of this user.', words: 'activity user' }),
+        ],
+      },
+      {
+        title: 'AI limits',
+        settings: [
+          toggle('aiClaude', 'Claude', { hint: 'Reads what the Claude app and Claude Code write down on this PC, never your account.', words: 'ai limits' }),
+          toggle('aiCodex', 'Codex', { hint: 'Reads what it writes down on this PC.', words: 'ai limits' }),
+          toggle('aiT3', 'T3 Code', { hint: 'It knows the limits of all accounts you use in it.', words: 'ai limits' }),
+          own('aiSources', ['aiSources'], 'Something else', { wide: true, hint: 'A JSON file or an https:// address with limits.', words: 'ai limits source' }),
+          toggle('aiWarn', 'Tell me about my limits', { hint: 'When one is nearly used up, and when it is back.', words: 'ai warning' }),
+          choose('aiDetail', 'How much to show', [['rings', 'Only rings'], ['numbers', 'Numbers'], ['names', 'Names too']], { hint: 'A click always shows everything.', words: 'ai limits', needs: AI }),
+          choose('aiCount', 'Numbers and rings show', [['left', 'What is left'], ['used', 'What is used']], { words: 'ai limits', needs: AI }),
+          choose('aiLimit', 'Which limit', [['fullest', 'The most used'], ['session', 'Session'], ['week', 'Week']], { words: 'ai limits', needs: AI }),
+        ],
+      },
+    ],
+  },
+];
+
+export const settingsOf = (view: ViewId): Setting[] => SETTING_PAGES.find((page) => page.view === view)?.groups.flatMap((group) => group.settings) ?? [];
+
+/** What belongs to the user and not to the look: kept when everything goes back to default. */
+export const PERSONAL: OptionKey[] = ['name', 'town', 'calendars', 'github', 'aiSources', 'muted', 'hiddenApps', 'screensOff', 'glassExcept', 'glassAlso', 'clipboardHistory'];
+
+export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Those of `keys` that are not as they come, with their default. */
+export function toDefaults(options: WidgetOptions, defaults: WidgetOptions, keys: OptionKey[]): Partial<WidgetOptions> {
+  return Object.fromEntries(keys.filter((key) => !PERSONAL.includes(key) && !same(options[key], defaults[key])).map((key) => [key, defaults[key]]));
+}
+
+/** "62 %", "26 px"; `share` counts from the least to the most. */
+export function shownValue(value: number, { unit, min, max }: Pick<Extract<Control, { kind: 'slider' }>, 'unit' | 'min' | 'max'>): string {
+  if (unit === 'pixels') return `${Math.round(value)} px`;
+  return `${Math.round((unit === 'share' ? (value - min) / (max - min) : value) * 100)} %`;
+}
+
+/** One option for the search of the app. */
+export interface FoundSetting {
+  title: string;
+  view: ViewId;
+  words: string;
+}
+
+/** All options, and the parts of those that are a list, for the search. */
+export const FOUND_SETTINGS: FoundSetting[] = [
+  ...SETTING_PAGES.flatMap(({ view, groups }) => groups.flatMap((group) => group.settings.map(({ title, words = '', hint = '' }) => ({ title, view, words: `${words} ${group.title} ${hint}` })))),
+  { title: 'Make room for all widgets', view: 'widgetBar', words: 'overlap overlapping full fit shrink smaller space too many' },
+  ...ISLANDS.map(({ label, hint }) => ({ title: label, view: 'widgetBar' as const, words: `bar island widget ${hint}` })),
+  ...GLASS_APPS.map(({ label, hint = '' }) => ({ title: label, view: 'widgetWindows' as const, words: `glass blur transparent background ${hint}` })),
+];

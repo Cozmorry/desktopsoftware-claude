@@ -1,4 +1,4 @@
-import { ChevronDown, Gauge, HardDrive, History, LayoutGrid, LayoutPanelLeft, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, Rocket, Settings2, ShieldCheck, SlidersHorizontal, Trash2, Wrench } from 'lucide-react';
+import { ChevronDown, Gauge, HardDrive, History, LayoutGrid, PanelLeftClose, PanelLeftOpen, PanelsTopLeft, Rocket, ShieldCheck, SlidersHorizontal, Trash2, Wrench } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '../../lib/cn';
@@ -11,12 +11,13 @@ import { useUnreadCount } from '../../stores/notificationStore';
 import { saveSettings, useSettingsStore } from '../../stores/settingsStore';
 import { issueCount, updateCount, useDriverStore } from '../../stores/driverStore';
 import { useUiStore } from '../../stores/uiStore';
-import { useWidgetsStore } from '../../stores/widgetsStore';
 import { WidgetsLogo } from '../widgets/WidgetsLogo';
+import { WidgetNav, WidgetsCard } from './WidgetNav';
+import { Label, NavItem } from './NavItem';
 import type { ViewId } from '../../types/models';
 import { GROUP_LABEL, GROUP_ORDER, ROUTES, routeFor } from '../app-shell/routes';
 import type { AppMode, RouteDef, RouteGroup } from '../app-shell/routes';
-import { Badge, StatusDot } from '../ui/Display';
+import { Badge } from '../ui/Display';
 import { RingGauge } from '../ui/RingGauge';
 import { Tooltip } from '../ui/Tooltip';
 
@@ -36,71 +37,6 @@ function useBadges(): Partial<Record<ViewId, string>> {
   return badges;
 }
 
-/** Text that fades out while the rail narrows, so labels never wrap mid-animation. */
-function Label({ show, children, className }: { show: boolean; children: React.ReactNode; className?: string }) {
-  return (
-    <AnimatePresence initial={false}>
-      {show && (
-        <motion.span
-          initial={{ opacity: 0, x: -4 }}
-          animate={{ opacity: 1, x: 0, transition: { delay: 0.06, duration: 0.16 } }}
-          exit={{ opacity: 0, transition: { duration: 0.06 } }}
-          className={cn('truncate whitespace-nowrap', className)}
-        >
-          {children}
-        </motion.span>
-      )}
-    </AnimatePresence>
-  );
-}
-
-function NavItem({ route, expanded, active, badge, onSelect }: { route: RouteDef; expanded: boolean; active: boolean; badge: string | undefined; onSelect: () => void }) {
-  const Icon = route.icon;
-  const button = (
-    <button
-      type="button"
-      onClick={onSelect}
-      aria-current={active ? 'page' : undefined}
-      aria-label={expanded ? undefined : route.label}
-      className={cn(
-        'relative flex h-9 w-full items-center gap-3 rounded-[12px] text-left text-[13px] font-medium outline-none transition-colors',
-        expanded ? 'px-3' : 'justify-center px-0',
-        active ? 'text-text' : 'text-muted hover:bg-[var(--hover)] hover:text-text',
-      )}
-    >
-      {active && (
-        <motion.span
-          layoutId="nav-active-pill"
-          transition={springSnappy}
-          className="absolute inset-0 rounded-[12px]"
-          style={{ background: 'var(--surface-2)', border: '1px solid var(--glass-border)' }}
-          aria-hidden
-        />
-      )}
-      <Icon size={17} strokeWidth={active ? 2.2 : 1.8} className={cn('relative shrink-0', active && 'text-accent')} aria-hidden />
-      <Label show={expanded} className="relative flex-1">
-        {route.label}
-      </Label>
-      {expanded && route.soon && (
-        <span className="relative rounded-full px-1.5 text-[9.5px] font-semibold uppercase tracking-wider text-faint" style={{ background: 'var(--surface-sunken)' }}>
-          Soon
-        </span>
-      )}
-      {badge && expanded && (
-        <Badge tone={route.id === 'notifications' ? 'accent' : 'neutral'} className="relative">
-          {badge}
-        </Badge>
-      )}
-      {badge && !expanded && <span className="absolute right-3 top-2 h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />}
-    </button>
-  );
-  return expanded ? button : (
-    <Tooltip content={badge ? `${route.label} · ${badge}` : route.label} side="right">
-      {button}
-    </Tooltip>
-  );
-}
-
 /** Icon for each expandable group's parent row. */
 const GROUP_ICON: Record<RouteGroup, typeof Gauge> = {
   home: LayoutGrid,
@@ -112,8 +48,9 @@ const GROUP_ICON: Record<RouteGroup, typeof Gauge> = {
   booster: Rocket,
   care: ShieldCheck,
   desktop: PanelsTopLeft,
-  control: LayoutPanelLeft,
-  all: Settings2,
+  see: PanelsTopLeft,
+  open: PanelsTopLeft,
+  work: PanelsTopLeft,
   system: Wrench,
 };
 
@@ -301,58 +238,6 @@ function DriverCard({ expanded }: { expanded: boolean }) {
   );
 }
 
-/** Bottom card in Widgets mode: whether they are on. */
-function WidgetsCard({ expanded }: { expanded: boolean }) {
-  const navigate = useUiStore((s) => s.navigate);
-  const status = useWidgetsStore((s) => s.status);
-  const text = !status ? 'Checking…' : status.trial ? 'Trying them' : status.running ? 'On' : 'Off';
-  return (
-    <button
-      type="button"
-      onClick={() => navigate('widgets')}
-      aria-label={`Widgets: ${text}`}
-      className={cn('flex w-full items-center gap-3 rounded-[16px] p-2 text-left transition-colors hover:bg-[var(--hover)]', !expanded && 'justify-center')}
-      style={{ background: expanded ? 'var(--surface-sunken)' : undefined }}
-    >
-      <WidgetsLogo size={38} />
-      <Label show={expanded} className="flex min-w-0 flex-col">
-        <span className="text-[12px] font-semibold text-text">Widgets</span>
-        <span className="flex items-center gap-1.5 text-[11px] text-muted">
-          {status?.running && <StatusDot tone={status.trial ? 'accent' : 'good'} />}
-          {text}
-        </span>
-      </Label>
-    </button>
-  );
-}
-
-/** The page with every setting of the widgets, below the pages with the most used ones. */
-function AllWidgetSettings({ expanded }: { expanded: boolean }) {
-  const active = useUiStore((s) => s.view === 'widgetAll');
-  const navigate = useUiStore((s) => s.navigate);
-  return (
-    <Tooltip content="Every setting of the widgets" side="right">
-      <button
-        type="button"
-        onClick={() => navigate('widgetAll')}
-        aria-current={active ? 'page' : undefined}
-        aria-label="All settings of the widgets"
-        className={cn(
-          'flex h-9 w-full items-center gap-3 rounded-[12px] text-left text-[13px] font-medium outline-none transition-colors',
-          active ? 'text-text' : 'text-muted hover:bg-[var(--hover)] hover:text-text',
-          expanded ? 'px-3' : 'justify-center px-0',
-        )}
-        style={{ background: active ? 'var(--surface-2)' : undefined }}
-      >
-        <Settings2 size={17} strokeWidth={1.8} className={cn('shrink-0', active && 'text-accent')} aria-hidden />
-        <Label show={expanded} className="flex-1">
-          All settings
-        </Label>
-      </button>
-    </Tooltip>
-  );
-}
-
 /** Which way a section slides in: from the side of its button. */
 const slideOf = (mode: AppMode) => (mode === 'utility' ? -14 : 14);
 
@@ -427,7 +312,8 @@ export function Sidebar() {
               expanded ? 'pr-0.5' : '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
             )}
           >
-          {GROUP_ORDER[mode].map((group) => {
+          {mode === 'widgets' && <WidgetNav view={view} expanded={expanded} onSelect={select} />}
+          {mode !== 'widgets' && GROUP_ORDER[mode].map((group) => {
             const routes = ROUTES.filter((route) => route.group === group);
             // Top-level pages (Dashboard) and the narrow rail are flat lists.
             if (group === 'home' || !expanded) {
@@ -485,7 +371,6 @@ export function Sidebar() {
               </div>
             );
           })}
-          {mode === 'widgets' && <AllWidgetSettings expanded={expanded} />}
           </motion.div>
         </AnimatePresence>
 

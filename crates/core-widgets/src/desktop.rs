@@ -155,7 +155,8 @@ impl Desktop {
         self.check()?;
         let windows;
         let accent = if accent == "windows" {
-            windows = core_system::os::accent_colour().unwrap_or_else(|| DEFAULT_ACCENT.to_owned());
+            windows =
+                core_system::os::accent_colour(dark).unwrap_or_else(|| DEFAULT_ACCENT.to_owned());
             &windows
         } else {
             accent

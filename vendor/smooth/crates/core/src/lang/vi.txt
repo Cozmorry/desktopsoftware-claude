@@ -685,3 +685,4 @@ Manage accounts = Quản lý tài khoản
 Writing the memory of {} to a file = Đang ghi bộ nhớ của {} vào tệp
 The memory of {} is in a file = Bộ nhớ của {} đã ở trong tệp
 Programs with administrator rights need the Task Manager of Windows = Chương trình có quyền quản trị cần Trình quản lý tác vụ của Windows
+Helper: brings the Windows taskbar back = Trợ giúp: đưa thanh tác vụ Windows trở lại

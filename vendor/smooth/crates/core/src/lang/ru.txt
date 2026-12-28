@@ -681,3 +681,4 @@ Manage accounts = Управление учётными записями
 Writing the memory of {} to a file = Память {} записывается в файл
 The memory of {} is in a file = Память {} сохранена в файл
 Programs with administrator rights need the Task Manager of Windows = Для программ с правами администратора нужен диспетчер задач Windows
+Helper: brings the Windows taskbar back = Помощник: возвращает панель задач Windows

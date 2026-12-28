@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WIDGET_DEFAULTS } from '../../lib/widgetDefaults';
 import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions, WidgetStatus } from '../../types/widgets';
-import { Islands } from './WidgetBarPage';
+import { Islands } from './Islands';
 import { ISLANDS } from './catalog';
 import { balanced, barFit, LEAST_FIT, smaller } from './fit';
 

@@ -45,6 +45,16 @@ impl Pixels {
         }
         Pixels { w, h, bgra: out }
     }
+    /// Utility: stronger or paler colours; 1 leaves them as they are.
+    pub fn saturate(&mut self, by: f32) {
+        for p in self.bgra.as_chunks_mut::<4>().0 {
+            let [b, g, r, _] = p.map(|v| v as f32);
+            let grey = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            for (v, c) in p.iter_mut().zip([b, g, r]) {
+                *v = (grey + (c - grey) * by).clamp(0.0, 255.0).round() as u8;
+            }
+        }
+    }
     /// Three box passes: close to a Gaussian and fast.
     pub fn blur(&mut self, radius: usize) {
         let (w, h) = (self.w as usize, self.h as usize);
@@ -244,6 +254,13 @@ mod tests {
         let t = trim(p);
         assert_eq!((t.w, t.h), (16, 16));
         assert_eq!(t.bgra.as_chunks::<4>().0.iter().filter(|q| q[3] == 255).count(), 8 * 16);
+    }
+    #[test]
+    fn stronger_colours_leave_grey_alone() {
+        let mut p = Pixels { w: 2, h: 1, bgra: vec![90, 90, 90, 255, 60, 100, 140, 255] };
+        p.saturate(1.4);
+        assert_eq!(p.bgra[..4], [90, 90, 90, 255]);
+        assert!(p.bgra[4] < 60 && p.bgra[6] > 140 && p.bgra[7] == 255);
     }
     #[test]
     fn blur_keeps_brightness() {

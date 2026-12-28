@@ -4,6 +4,8 @@ import { css, homeBands } from './rendering';
 import type { Rendering } from './rendering';
 import { vividColour } from './useWallpaper';
 
+const many = (hex: number, count: number) => Array.from({ length: count }, () => [hex >> 16, (hex >> 8) & 255, hex & 255, 255]).flat();
+
 vi.mock('../../lib/bridge', () => ({ invoke: vi.fn() }));
 
 // The places Smooth reports for its home panel.
@@ -58,5 +60,12 @@ describe('colours', () => {
     expect(r).toBeGreaterThan(g);
     expect(Math.min(r, g, b)).toBeGreaterThan(90);
     expect(vividColour(picture([10, 10, 10], [200, 200, 200]))).toBeNull();
+  });
+
+  it('picks the colour one would name, as the widgets do', () => {
+    // The same pictures as in shapes/color.rs.
+    const neon = vividColour([...many(0x5a6472, 960), ...many(0xe8e020, 40)])!;
+    expect(neon).toMatch(/^#[c-f][0-9a-f][c-f][0-9a-f][0-6]/);
+    expect(vividColour(many(0x3b8bff, 100))).toMatch(/^#[34][0-9a-f]8[0-9a-f]f/);
   });
 });

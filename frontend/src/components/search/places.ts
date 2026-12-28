@@ -1,5 +1,6 @@
 import type { ViewId } from '../../types/models';
-import { GLASS_APPS, ISLANDS, PANELS } from '../widgets/catalog';
+import { TOOLS } from '../widgets/features';
+import { FOUND_SETTINGS } from '../widgets/settings';
 
 /** One option on a page. The search opens the page and points at the text that reads like `title`. */
 export interface Place {
@@ -52,89 +53,15 @@ export const COMPONENTS: Place[] = on('driverComponents', [
   ['Vulkan Runtime', 'graphics games'],
 ]);
 
-/** Options of the widgets. */
+/** Options of the widgets: all of them, from the list their pages are made of. */
 const WIDGETS: Place[] = [
   ...on('widgets', [
     ['Taskbar missing?', 'bring back restore windows taskbar gone hidden'],
+    ['Reset to default', 'start over all options undo restore original'],
+    ['Tray icons and Claude Code', 'own window choose pin device names connect'],
   ]),
-  ...on('widgetLook', [
-    ['Shadow', 'dark depth edge soft off'],
-    ['Strength of the shadow', 'dark depth percent slider'],
-    ['Notification island', 'top toast banner message dynamic monitor speed size'],
-    ['Start with Windows', 'autostart sign in boot restart come back'],
-    ['Text on the glass', 'readable contrast font clear easy to read'],
-    ['Theme', 'dark light mode colours'],
-    ['Accent', 'colour wallpaper highlight'],
-    ['Glass', 'blur transparent live wallpaper solid'],
-    ['Windows with glass', 'transparent blur explorer background acrylic mica'],
-    ['Windows apps', 'glass paint snipping tool photos store clock camera edge transparent blur background'],
-    ['Springy opening', 'animation window explorer'],
-    ['What shines through', 'glass wallpaper live blur lag smooth performance windows'],
-    ['Size of everything', 'small large scale zoom'],
-    ['Movement', 'animation springy calm'],
-  ]),
-  ...GLASS_APPS.map(({ id, label, hint }): Place => ({ title: label, view: 'widgetLook', words: `glass blur transparent background ${id === 'others' ? 'which apps programs list running closed exclude' : ''} ${hint ?? ''}` })),
-  ...on('widgetBar', [
-    ['Screens', 'monitor display second multiple choose where bar appears taskbar'],
-    ['Place on the screen', 'top bottom position edge'],
-    ['Glass behind the whole bar', 'taskbar background blur maximised fullscreen always window open'],
-    ['Strength of that glass', 'bar taskbar background blur opacity transparency'],
-    ['Start opens', 'start menu position left middle right centre apps pill'],
-    ['Hide by itself', 'autohide auto-hide taskbar'],
-    ['Keep the apps in the middle', 'centre center align taskbar icons'],
-    ['Show new tray icons by themselves', 'automatic auto pin background systray notification area'],
-    ['Make room for all widgets', 'overlap overlapping full fit shrink smaller space too many'],
-    ['App icons', 'size bigger smaller'],
-    ['Icons grow under the pointer', 'magnify zoom dock mac hover'],
-    ['Floating panels', 'move bar popover'],
-  ]),
-  ...ISLANDS.map(({ label, hint }): Place => ({ title: label, view: 'widgetBar', words: `bar island ${hint}` })),
-  ...PANELS.map(({ label, hint }): Place => ({ title: label, view: 'widgetPanels', words: `home panel ${hint}` })),
-  ...on('widgetKeys', [
-    ['Windows taskbar', 'replace hide original'],
-    ['Windows key', 'start menu win shortcut'],
-    ['Alt + Tab', 'switcher window shortcut'],
-    ['Win + V', 'clipboard history shortcut'],
-    ['Remember what you copy', 'clipboard history privacy'],
-    ['Weather, calendars and GitHub activity', 'internet privacy network'],
-    ['Keys to know', 'shortcuts hotkeys keyboard'],
-  ]),
-  // Only on the page with all of them, which shows what was found with its own search.
-  ...on('widgetAll', [
-    ['Language', 'translation german french spanish'],
-    ['What to call you', 'name greeting'],
-    ['Clock', '24 hour 12 hour am pm time'],
-    ['Week starts on Monday', 'calendar sunday'],
-    ['Step aside for games', 'fullscreen gaming hide bar'],
-    ['Tint', 'transparency opacity clear glass strength'],
-    ['Typeface', 'font text'],
-    ['Speed', 'animation fast slow'],
-    ['Scroll long titles', 'marquee song'],
-    ['Colour from the album cover', 'music'],
-    ['Keep space for the bar', 'maximised windows reserve'],
-    ['Open apps', 'monitor each screen'],
-    ['Middle-click to close an app', 'mouse'],
-    ['Show names while pointing', 'tooltip label'],
-    ['On the disk island', 'free space activity'],
-    ['Length of a focus session', 'timer pomodoro minutes'],
-    ['Search the web with', 'google bing duckduckgo brave engine'],
-    ['Find files', 'index search'],
-    ['Show recent files', 'start'],
-    ['Show all apps', 'start list'],
-    ['Do not disturb', 'quiet silent notifications'],
-    ['Show in the pill', 'notifications banner'],
-    ['For how long', 'notification seconds'],
-    ['Offer login codes', 'otp 2fa verification'],
-    ['Screenshots', 'pill drag'],
-    ['Volume keys', 'sound media bubble'],
-    ['Claude', 'ai limits'],
-    ['Codex', 'ai limits'],
-    ['Tell me about my limits', 'ai warning'],
-    ['Town', 'weather city location'],
-    ['Units', 'celsius fahrenheit temperature weather'],
-    ['Calendars', 'google outlook apple ics events'],
-    ['GitHub', 'contributions activity user'],
-  ]),
+  ...FOUND_SETTINGS,
+  ...TOOLS.map(({ name, what }): Place => ({ title: name, view: 'widgetInside', words: `quick settings tool button ${what}` })),
 ];
 
 /** Options of the app itself. */

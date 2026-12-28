@@ -684,3 +684,4 @@ Manage accounts = 管理帳戶
 Writing the memory of {} to a file = 正在將 {} 的記憶體寫入檔案
 The memory of {} is in a file = {} 的記憶體已存入檔案
 Programs with administrator rights need the Task Manager of Windows = 具有系統管理員權限的程式需要使用 Windows 工作管理員
+Helper: brings the Windows taskbar back = 協助程式：還原 Windows 工作列

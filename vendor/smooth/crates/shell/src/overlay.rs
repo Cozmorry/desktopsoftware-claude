@@ -208,6 +208,14 @@ pub struct Overlay {
 }
 
 /// Pixels for a unit of the interface.
+/// Utility: how many pixels are free to the left and to the right of an island, where that is less than `reach`.
+fn room(places: &[(Island, Rect)], i: Island, scale: f32, reach: f32) -> (Option<f32>, Option<f32>) {
+    let Some((_, own)) = places.iter().find(|p| p.0 == i) else { return (None, None) };
+    let near = |gaps: &mut dyn Iterator<Item = f32>| gaps.filter(|g| *g >= 0.0).map(|g| g * scale).filter(|g| *g < reach).reduce(f32::min);
+    let others = || places.iter().filter(|p| p.0 != i).map(|p| p.1);
+    (near(&mut others().map(|o| own.x - o.right())), near(&mut others().map(|o| o.x - own.right())))
+}
+
 pub fn scale_of(st: &State, m: &Monitor) -> f32 {
     let scale = m.scale * st.cfg.general.size.factor();
     let bar = &st.cfg.bar;
@@ -322,7 +330,6 @@ impl Overlay {
         self.target = None;
         if let Some(g) = &self.shelf {
             g.style(&self.style, &st.pal)?;
-            g.flat()?;
         }
         Ok(())
     }
@@ -337,7 +344,6 @@ impl Overlay {
             let size = (self.m.w as f32, self.m.h as f32);
             let g = Glass::new(&self.gfx, size)?;
             g.style(&self.style, &st.pal)?;
-            g.flat()?;
             g.move_to(Shape { rect: shelf_rect(size, layout::STRIP * self.scale, st.cfg.bar.edge), radius: 0.0 }, None)?;
             self.under.Children()?.InsertAtTop(&g.root)?;
             self.shelf = Some(g);
@@ -352,10 +358,21 @@ impl Overlay {
             self.strip_at = None;
             return;
         }
-        let height = (layout::STRIP * self.scale).round() as i32;
-        self.strip_asked = height;
-        self.strip.get_or_insert_with(|| Strip::new(self.show, win::STRIP)).set(&self.m, st.cfg.bar.edge == Edge::Top, height);
+        let top = st.cfg.bar.edge == Edge::Top;
+        // Utility: the hidden taskbar of Windows keeps its place, so only the rest has to be asked for.
+        let kept = smooth_platform::taskbar::kept(smooth_platform::taskbar::place(&self.m), top);
+        let ask = (self.strip_height() - kept).max(1);
+        self.strip_asked = ask;
+        self.strip.get_or_insert_with(|| Strip::new(self.show, win::STRIP)).set(&self.m, top, ask);
         self.strip_at = Some(Instant::now());
+    }
+    fn strip_height(&self) -> i32 {
+        (layout::STRIP * self.scale).round() as i32
+    }
+    /// Utility: nothing of the screen would be left empty if the hidden taskbar of Windows kept its place there.
+    pub fn covers_taskbar(&self, st: &State, reserved: bool) -> bool {
+        use smooth_platform::taskbar;
+        taskbar::covers(taskbar::place(&self.m), st.cfg.bar.edge == Edge::Top, if reserved { self.strip_height() } else { 0 })
     }
     /// Re-apply the reserved strip if Explorer dropped it from this screen's work area.
     pub fn check_strip(&mut self, st: &State) {
@@ -363,20 +380,13 @@ impl Overlay {
         if self.strip.is_none() || self.strip_at.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
             return;
         }
-        let height = (layout::STRIP * self.scale).round() as i32;
-        let top = st.cfg.bar.edge == Edge::Top;
+        let (height, top) = (self.strip_height(), st.cfg.bar.edge == Edge::Top);
         let Some(work) = taskbar::work_area(self.m.id) else { return };
-        // Utility: next to a screen with the taskbar of Windows, the one behind our bar still holds its place.
-        if taskbar::shared() {
-            let taken = taskbar::taken(work, &self.m, top);
-            let ask = taskbar::strip_height(self.strip_asked, height, taken);
-            if let Some(s) = self.strip.as_ref().filter(|_| (taken - height).abs() > 2 && ask != self.strip_asked) {
-                s.set(&self.m, top, ask);
-                self.strip_asked = ask;
-                self.strip_at = Some(Instant::now());
-            }
-        } else if self.strip_asked != height || taskbar::strip_uncovered(work, &self.m, top, height) {
-            self.reserve(st, true);
+        let ask = taskbar::strip_height(self.strip_asked, height, taskbar::taken(work, &self.m, top), taskbar::kept(taskbar::place(&self.m), top));
+        if let Some(s) = self.strip.as_ref().filter(|_| ask != self.strip_asked || taskbar::strip_uncovered(work, &self.m, top, height)) {
+            s.set(&self.m, top, ask);
+            self.strip_asked = ask;
+            self.strip_at = Some(Instant::now());
         }
     }
     /// The part of the monitor the bar needs, down to the edge: `left, top, right, bottom`.
@@ -474,6 +484,12 @@ impl Overlay {
             s.glass.pop_out(motion.popover())?;
             let c = self.carriers.iter().position(|c| c.0 == i).map(|k| self.carriers.remove(k).1);
             self.leaving.push((s, c));
+        }
+        // Utility: islands stand closer together than their shadows reach.
+        let reach = self.style.shadow_reach;
+        for (i, s) in &self.bar {
+            let sides = if matches!(s.what, What::Island(_)) { room(&places, *i, self.scale, reach) } else { (None, None) };
+            s.glass.shade(sides, reach)?;
         }
 
         if first {
@@ -928,7 +944,7 @@ impl Overlay {
         x > -r && x < self.m.w + r && y > -r && y < self.m.h + r
     }
     /// Something of the stash hangs on the pointer. Screens next to each other show their part of it.
-    pub fn hold(&mut self, motion: Motion, b: &Bitmap, size: (f32, f32), at: (i32, i32), lean: f32) -> Result<()> {
+    pub fn hold(&mut self, st: &State, motion: Motion, b: &Bitmap, size: (f32, f32), at: (i32, i32), lean: f32) -> Result<()> {
         let k = self.scale;
         if self.held.is_none() {
             if !self.touches(size, at) {
@@ -936,7 +952,7 @@ impl Overlay {
             }
             let (w, h) = ((size.0 * k).round(), (size.1 * k).round());
             // By its lower part, so that the place it goes to can be seen.
-            let v = Held::new(&self.gfx, b, (w, h), (w / 2.0, h * 0.86), k, motion.follow())?;
+            let v = Held::new(&self.gfx, b, (w, h), (w / 2.0, h * 0.86), (k, Self::shadow(st)), motion.follow())?;
             self.panels.Children()?.InsertAtTop(&v.root)?;
             self.held = Some(v);
             // Over windows that stay on top as well.
@@ -976,7 +992,7 @@ impl Overlay {
         let h = w * to.h / to.w;
         let on = |at: i32, size: f32, all: i32| (at as f32 - size / 2.0).clamp(12.0 * k, (all as f32 - size - 12.0 * k).max(12.0 * k));
         let from = rect(on(at.0 - self.m.x, w, self.m.w), on(at.1 - self.m.y, h, self.m.h), w, h);
-        let v = smooth_compose::play::fly(&self.gfx, b, k, from, to, views::bar::SHOT_ROUND * k, f.fresh, time).ok()?;
+        let v = smooth_compose::play::fly(&self.gfx, b, (k, Self::shadow(st)), from, to, views::bar::SHOT_ROUND * k, f.fresh, time).ok()?;
         self.panels.Children().and_then(|c| c.InsertAtTop(&v)).ok()?;
         self.shot_flight = Some(v);
         Some(time)
@@ -986,6 +1002,13 @@ impl Overlay {
         if let Some(s) = self.surface(Slot::Bar(i)).filter(|_| !motion.reduced && self.side.shows(i)) {
             let _ = s.glass.press(true, None).and_then(|_| s.glass.press(false, motion.bounce()));
         }
+    }
+    /// Utility: both windows to where they belong.
+    pub fn put_back(&self) {
+        let (m, b) = (&self.m, self.input_bounds);
+        win::place(self.show, m.x, m.y, m.w, m.h);
+        win::place(self.input, m.x + b.0, m.y + b.1, b.2, b.3);
+        self.raise();
     }
     /// For games: not even the thread at the edge stays.
     pub fn vanish(&self, gone: bool) {
@@ -1148,5 +1171,15 @@ mod tests {
         assert_eq!(Side::of(Scene { news: true, middle: true, ..away }), Side::Pill);
         assert_eq!(Side::of(Scene { middle: true, ..away }), Side::Panel);
         assert!(Side::Pill.shows(Island::Pill) && !Side::Pill.shows(Island::Apps));
+    }
+
+    #[test]
+    fn a_shadow_ends_at_the_next_island() {
+        let at = |x, w| rect(x, 0.0, w, 40.0);
+        let p = [(Island::Apps, at(100.0, 50.0)), (Island::Pill, at(0.0, 92.0)), (Island::Status, at(400.0, 50.0))];
+        assert_eq!(room(&p, Island::Apps, 1.5, 51.0), (Some(12.0), None));
+        assert_eq!(room(&p, Island::Pill, 1.5, 51.0), (None, Some(12.0)));
+        assert_eq!(room(&p, Island::Status, 1.5, 51.0), (None, None));
+        assert_eq!(room(&p, Island::Disk, 1.5, 51.0), (None, None));
     }
 }

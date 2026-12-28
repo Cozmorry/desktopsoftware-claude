@@ -30,15 +30,20 @@ Replaces the Windows taskbar and Start with a floating glass bar and panels.
 
 - **Try beside the taskbar** runs them next to your taskbar and replaces nothing.
 - **Turn on** puts them in its place, after asking the first time.
-- With several monitors, **Bar > Screens** chooses which of them get the bar. The
-  others keep the Windows taskbar.
-- **Task Manager** is one of the widgets you can switch on under **Bar**.
-- **Look**, **Bar**, **Home panel** and **Keys & privacy** change them. Every
-  choice shows right away, in the preview and on your desktop.
-- **All settings** in the sidebar opens everything else, such as your town for
-  the weather. The widgets have to be on.
-- **Turn off** brings the Windows taskbar back. If it is ever missing, use
-  **Widgets > Overview > Bring it back**.
+- **Minimal control** has the choices most people make on one page: style, theme,
+  colour, size, what is on the bar, notifications and your town.
+- **Advanced control** has every option, on pages in the sidebar: what you see (Bar,
+  Look, Window glass), what opens (Panels & search, Notifications) and how it works
+  (Keys & privacy, Weather & accounts). Every choice shows right away, in the preview
+  and on your desktop.
+- **Undo last change** takes a choice back. The round arrow beside an option sets it
+  back to how it came, and **Reset to default** does that for the page or for everything.
+- **What's inside** lists everything the widgets can do, such as the colour picker, and
+  all their shortcuts.
+- With several monitors, **Screens with the bar** chooses which of them get the bar.
+  The others keep the Windows taskbar.
+- **Turn off**, or the switch on the small card in the sidebar, brings the Windows
+  taskbar back. If it is ever missing, use **Widgets > Home > Bring it back**.
 
 They are made for Windows 11. More in [widgets.md](widgets.md).
 

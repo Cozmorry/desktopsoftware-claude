@@ -1,11 +1,14 @@
 import {
   Activity,
+  AppWindow,
   ArchiveRestore,
   Gamepad2,
   Radar,
   Stethoscope,
   Bell,
+  BellRing,
   Boxes,
+  CloudSun,
   Cog,
   Copy,
   Eye,
@@ -13,6 +16,7 @@ import {
   Gauge,
   HardDrive,
   History,
+  House,
   Keyboard,
   LayoutGrid,
   LayoutPanelLeft,
@@ -20,9 +24,7 @@ import {
   ListChecks,
   Palette,
   PanelBottom,
-  PanelsTopLeft,
   RefreshCw,
-  Settings2,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -35,7 +37,7 @@ import type { ViewId } from '../../types/models';
 
 export type NavIcon = ComponentType<{ size?: number; className?: string; strokeWidth?: number; 'aria-hidden'?: boolean }>;
 
-export type RouteGroup = 'home' | 'monitor' | 'storage' | 'clean' | 'optimize' | 'activity' | 'booster' | 'care' | 'desktop' | 'control' | 'all' | 'system';
+export type RouteGroup = 'home' | 'monitor' | 'storage' | 'clean' | 'optimize' | 'activity' | 'booster' | 'care' | 'desktop' | 'see' | 'open' | 'work' | 'system';
 
 /** The sections of the app; each has its own sidebar. Settings is shared. */
 export type AppMode = 'utility' | 'drivers' | 'widgets';
@@ -70,8 +72,9 @@ export const GROUP_LABEL: Record<RouteGroup, string> = {
   booster: 'Driver Booster',
   care: 'Care',
   desktop: 'Desktop',
-  control: 'Panels & keys',
-  all: 'Widgets',
+  see: 'What you see',
+  open: 'What opens',
+  work: 'How it works',
   system: 'System',
 };
 
@@ -79,7 +82,7 @@ export const GROUP_LABEL: Record<RouteGroup, string> = {
 export const GROUP_ORDER: Record<AppMode, RouteGroup[]> = {
   utility: ['home', 'monitor', 'storage', 'clean', 'optimize', 'activity'],
   drivers: ['booster', 'care'],
-  widgets: ['desktop', 'control'],
+  widgets: ['desktop', 'see', 'open', 'work'],
 };
 
 /** Page each mode opens on when you switch to it the first time. */
@@ -235,41 +238,58 @@ export const ROUTES: RouteDef[] = [
     page: named(() => import('../drivers/DriverHistoryPage'), 'DriverHistoryPage'),
   },
   {
-    id: 'widgets', mode: 'widgets', label: 'Overview', group: 'desktop', icon: PanelsTopLeft,
+    id: 'widgets', mode: 'widgets', label: 'Home', group: 'desktop', icon: House,
     lead: 'Widgets.', sub: 'A new look for your desktop.',
-    keywords: 'smooth widgets bar taskbar start menu shell beautify desktop glass dock home panel',
+    keywords: 'smooth widgets bar taskbar start menu shell beautify desktop glass dock minimal advanced control overview turn on off reset',
     page: named(() => import('../widgets/WidgetsPage'), 'WidgetsPage'),
   },
   {
-    id: 'widgetLook', mode: 'widgets', label: 'Look', group: 'desktop', icon: Palette,
-    lead: 'Look.', sub: 'Theme, accent, glass and movement.',
-    keywords: 'widgets theme accent colour glass blur dark light size animation',
-    page: named(() => import('../widgets/WidgetLookPage'), 'WidgetLookPage'),
-  },
-  {
-    id: 'widgetBar', mode: 'widgets', label: 'Bar', group: 'desktop', icon: PanelBottom,
+    id: 'widgetBar', mode: 'widgets', label: 'Bar', group: 'see', icon: PanelBottom,
     lead: 'Bar.', sub: 'What is on it, and where it sits.',
-    keywords: 'widgets bar islands order top bottom hide icons cpu memory disk network',
-    page: named(() => import('../widgets/WidgetBarPage'), 'WidgetBarPage'),
+    keywords: 'widgets bar islands order top bottom hide icons cpu memory disk network screens taskbar',
+    page: named(() => import('../widgets/SettingsPages'), 'WidgetBarPage'),
   },
   {
-    id: 'widgetPanels', mode: 'widgets', label: 'Home panel', group: 'control', icon: LayoutPanelLeft,
-    lead: 'Home panel.', sub: 'What opens from the pill.',
-    keywords: 'widgets music timer stash todo notifications calendar pill',
-    page: named(() => import('../widgets/WidgetPanelsPage'), 'WidgetPanelsPage'),
+    id: 'widgetLook', mode: 'widgets', label: 'Look', group: 'see', icon: Palette,
+    lead: 'Look.', sub: 'Colour, glass, size and movement.',
+    keywords: 'widgets theme accent colour glass blur dark light size animation shadow',
+    page: named(() => import('../widgets/SettingsPages'), 'WidgetLookPage'),
   },
   {
-    id: 'widgetKeys', mode: 'widgets', label: 'Keys & privacy', group: 'control', icon: Keyboard,
-    lead: 'Keys & privacy.', sub: 'What the widgets take over, keep and send.',
-    keywords: 'widgets windows key alt tab win v clipboard history privacy shortcuts',
-    page: named(() => import('../widgets/WidgetKeysPage'), 'WidgetKeysPage'),
+    id: 'widgetWindows', mode: 'widgets', label: 'Window glass', group: 'see', icon: AppWindow,
+    lead: 'Window glass.', sub: 'The glass of the widgets behind your other apps.',
+    keywords: 'widgets glass explorer settings apps transparent blur windows acrylic mica',
+    page: named(() => import('../widgets/SettingsPages'), 'WidgetWindowsPage'),
   },
-  // Its button has a place of its own below the others (Sidebar).
   {
-    id: 'widgetAll', mode: 'widgets', label: 'All settings', group: 'all', icon: Settings2,
-    lead: 'All settings.', sub: 'Everything the widgets can be told, in one place.',
-    keywords: 'widgets options preferences language clock font weather calendar github notifications search engine ai limits',
-    page: named(() => import('../widgets/WidgetAllPage'), 'WidgetAllPage'),
+    id: 'widgetPanels', mode: 'widgets', label: 'Panels & search', group: 'open', icon: LayoutPanelLeft,
+    lead: 'Panels and search.', sub: 'What opens from the pill and with the Windows key.',
+    keywords: 'widgets home panel music timer stash todo notifications calendar pill start search',
+    page: named(() => import('../widgets/SettingsPages'), 'WidgetPanelsPage'),
+  },
+  {
+    id: 'widgetAlerts', mode: 'widgets', label: 'Notifications', group: 'open', icon: BellRing,
+    lead: 'Notifications.', sub: 'Where they appear, and when they don’t.',
+    keywords: 'widgets do not disturb quiet notification island pill login codes screenshots',
+    page: named(() => import('../widgets/SettingsPages'), 'WidgetAlertsPage'),
+  },
+  {
+    id: 'widgetKeys', mode: 'widgets', label: 'Keys & privacy', group: 'work', icon: Keyboard,
+    lead: 'Keys and privacy.', sub: 'What the widgets take over, and what they keep.',
+    keywords: 'widgets windows key alt tab win v clipboard history privacy shortcuts start with windows games',
+    page: named(() => import('../widgets/SettingsPages'), 'WidgetKeysPage'),
+  },
+  {
+    id: 'widgetAccounts', mode: 'widgets', label: 'Weather & accounts', group: 'work', icon: CloudSun,
+    lead: 'Weather and accounts.', sub: 'What the widgets know about you, only if you tell them.',
+    keywords: 'widgets town city language name clock calendar github ai limits claude codex',
+    page: named(() => import('../widgets/SettingsPages'), 'WidgetAccountsPage'),
+  },
+  {
+    id: 'widgetInside', mode: 'widgets', label: 'What’s inside', group: 'desktop', icon: Sparkles,
+    lead: 'What’s inside.', sub: 'Every widget, tool and shortcut.',
+    keywords: 'widgets features list all colour picker color screenshot night light cast task manager batteries shortcuts gallery help',
+    page: named(() => import('../widgets/InsidePage'), 'WidgetInsidePage'),
   },
   {
     id: 'settings', mode: 'shared', label: 'Settings', group: 'system', icon: Wrench,

@@ -4,25 +4,6 @@ import { invoke } from '../../lib/bridge';
 import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions, WidgetTown } from '../../types/widgets';
 import { Button, IconButton } from '../ui/Button';
-import { SegmentedControl } from '../ui/SegmentedControl';
-import type { SegmentOption } from '../ui/SegmentedControl';
-import { Switch } from '../ui/Switch';
-import type { KeysOf } from './rows';
-
-export function Toggle({ options, name, label }: { options: WidgetOptions; name: KeysOf<boolean>; label: string }) {
-  const set = useWidgetsStore((s) => s.set);
-  return <Switch label={label} checked={options[name]} onChange={() => set(name, !options[name])} />;
-}
-
-/** Options with one value out of a few. */
-export type ChoiceName = {
-  [K in keyof WidgetOptions]: WidgetOptions[K] extends string | number ? K : never;
-}[keyof WidgetOptions];
-
-export function Choice<K extends ChoiceName>({ options, name, label, choices }: { options: WidgetOptions; name: K; label: string; choices: SegmentOption<WidgetOptions[K] & (string | number)>[] }) {
-  const set = useWidgetsStore((s) => s.set);
-  return <SegmentedControl label={label} options={choices} value={options[name] as WidgetOptions[K] & (string | number)} onChange={(value) => set(name, value)} />;
-}
 
 const LANGUAGES: [string, string][] = [
   ['auto', 'Like Windows'], ['en', 'English'], ['cs', 'Čeština'], ['de', 'Deutsch'], ['es', 'Español'], ['fr', 'Français'], ['hu', 'Magyar'], ['it', 'Italiano'],
@@ -42,7 +23,7 @@ export function Language({ value }: { value: string }) {
 }
 
 /** A line of text that takes effect when it is left, or with Enter. */
-export function TextControl({ options, name, label, placeholder, clean = (text) => text.trim() }: { options: WidgetOptions; name: Extract<KeysOf<string>, 'name' | 'font' | 'github'>; label: string; placeholder: string; clean?: (text: string) => string }) {
+export function TextControl({ options, name, label, placeholder, clean = (text) => text.trim() }: { options: WidgetOptions; name: 'name' | 'font' | 'github'; label: string; placeholder: string; clean?: (text: string) => string }) {
   const set = useWidgetsStore((s) => s.set);
   const saved = options[name];
   const [text, setText] = useState(saved);
@@ -62,33 +43,6 @@ export function TextControl({ options, name, label, placeholder, clean = (text) 
       }}
     />
   );
-}
-
-/** A slider with its value beside it. */
-export function SliderControl({ options, name, label, min, max, step, show }: {
-  options: WidgetOptions; name: KeysOf<number>; label: string; min: number; max: number; step: number; show: (value: number) => string;
-}) {
-  const set = useWidgetsStore((s) => s.set);
-  return (
-    <label className="flex items-center gap-3">
-      <input
-        type="range" min={min} max={max} step={step} value={options[name]} aria-label={label}
-        onChange={(event) => set(name, Number(event.target.value))}
-        className="h-1.5 w-36 cursor-pointer accent-[var(--accent)]"
-      />
-      <span className="tabular w-14 text-right text-[12.5px] font-semibold text-text">{show(options[name])}</span>
-    </label>
-  );
-}
-
-/** How dark the shadow of the bar and the panels is. */
-export function ShadowStrength({ options }: { options: WidgetOptions }) {
-  return <SliderControl options={options} name="shadowStrength" label="Strength of the shadow" min={0} max={1.5} step={0.01} show={(strength) => `${Math.round(strength * 100)} %`} />;
-}
-
-/** How strong the glass behind the whole bar is. */
-export function BarGlassStrength({ options }: { options: WidgetOptions }) {
-  return <SliderControl options={options} name="barGlassStrength" label="Strength of that glass" min={0.15} max={1} step={0.01} show={(strength) => `${Math.round(strength * 100)} %`} />;
 }
 
 type ListName = 'calendars' | 'aiSources' | 'hiddenApps' | 'muted';

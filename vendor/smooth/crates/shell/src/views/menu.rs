@@ -67,6 +67,25 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             }
             v
         }
+        Menu::Note(id) => {
+            let Some(n) = st.notes.iter().find(|n| n.id == *id) else { return vec![] };
+            let app = n.aumid.clone();
+            vec![
+                i(g::WINDOW, tr("Open"), Act::NoteOpen(*id)),
+                i(g::CLOSE, tr("Dismiss"), Act::NoteDismiss(*id)),
+                None,
+                // What the settings list under "Muted", where it can be taken back.
+                i(
+                    g::MUTE,
+                    &format!("{}: {}", tr("Mute"), n.app),
+                    Act::Set(std::rc::Rc::new(move |c| {
+                        if !c.alerts.muted.contains(&app) {
+                            c.alerts.muted.push(app.clone());
+                        }
+                    })),
+                ),
+            ]
+        }
         Menu::StartApp(id) => {
             let [run, pins, gone] = search::with_app(st, id);
             let mut v = vec![i(g::WINDOW, tr("Open"), Act::Launch(id.clone()))];

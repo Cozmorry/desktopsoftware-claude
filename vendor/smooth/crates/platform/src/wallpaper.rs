@@ -51,6 +51,88 @@ pub fn current(x: i32, y: i32) -> Picture {
     read().unwrap_or(Picture::Colour(20, 22, 30))
 }
 
+/// Utility: how Windows puts the picture on the screen, and what is around it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Fit {
+    Fill,
+    Whole,
+    Stretch,
+    /// Its own size, in the middle: how many pixels of the screen are one of the small copy.
+    Center(f32),
+    /// One picture over all screens: which part of it is this one, as shares of the whole.
+    Span { x: f32, y: f32, w: f32, h: f32 },
+}
+/// How the picture lies on the screen `x, y, w, h`, of which a copy `small` pixels wide is wanted, and the colour around it.
+pub fn fit(screen: (i32, i32, i32, i32), small: u32) -> (Fit, [u8; 3]) {
+    let (x, y, w, h) = screen;
+    let read = || -> Result<(Fit, [u8; 3])> {
+        unsafe {
+            let d = desktop()?;
+            let c = d.GetBackgroundColor()?.0;
+            let fit = match d.GetPosition()? {
+                DWPOS_CENTER | DWPOS_TILE => Fit::Center(w as f32 / small.max(1) as f32),
+                DWPOS_STRETCH => Fit::Stretch,
+                DWPOS_FIT => Fit::Whole,
+                DWPOS_SPAN => {
+                    let all = crate::util::monitors();
+                    let (l, t) = (all.iter().map(|m| m.x).min().unwrap_or(x), all.iter().map(|m| m.y).min().unwrap_or(y));
+                    let (r, b) = (all.iter().map(|m| m.x + m.w).max().unwrap_or(x + w), all.iter().map(|m| m.y + m.h).max().unwrap_or(y + h));
+                    let (aw, ah) = ((r - l).max(1) as f32, (b - t).max(1) as f32);
+                    Fit::Span { x: (x - l) as f32 / aw, y: (y - t) as f32 / ah, w: w as f32 / aw, h: h as f32 / ah }
+                }
+                _ => Fit::Fill,
+            };
+            Ok((fit, [c as u8, (c >> 8) as u8, (c >> 16) as u8]))
+        }
+    };
+    read().unwrap_or((Fit::Fill, [0; 3]))
+}
+/// Where the picture of `iw`×`ih` lies on a copy of `w`×`h`: `left, top, width, height`.
+fn lies(fit: Fit, (iw, ih): (f32, f32), (w, h): (f32, f32)) -> (f32, f32, f32, f32) {
+    let sized = |k: f32, w: f32, h: f32| ((w - iw * k) / 2.0, (h - ih * k) / 2.0, iw * k, ih * k);
+    match fit {
+        Fit::Fill => sized((w / iw).max(h / ih), w, h),
+        Fit::Whole => sized((w / iw).min(h / ih), w, h),
+        Fit::Stretch => (0.0, 0.0, w, h),
+        Fit::Center(k) => sized(1.0 / k.max(0.01), w, h),
+        Fit::Span { x, y, w: pw, h: ph } => {
+            let (aw, ah) = (w / pw, h / ph);
+            let (l, t, rw, rh) = sized((aw / iw).max(ah / ih), aw, ah);
+            (l - x * aw, t - y * ah, rw, rh)
+        }
+    }
+}
+/// The desktop at `w`×`h`, as Windows shows it on `screen`.
+pub fn shown(p: &Picture, screen: (i32, i32, i32, i32), w: u32, h: u32) -> Pixels {
+    let (how, [r, g, b]) = fit(screen, w);
+    let Picture::File(f) = p else { return pixels(p, w, h) };
+    if how == Fit::Fill {
+        return pixels(p, w, h);
+    }
+    // The size of a picture in the middle counts, so that one is read whole.
+    let most = if matches!(how, Fit::Center(_)) { 1 << 14 } else { w.max(h) * 4 };
+    match image::load(f, most) {
+        Ok(i) => lay(&i, how, [b, g, r, 255], w, h),
+        Err(_) => pixels(p, w, h),
+    }
+}
+fn lay(i: &Pixels, how: Fit, around: [u8; 4], w: u32, h: u32) -> Pixels {
+    let (l, t, rw, rh) = lies(how, (i.w as f32, i.h as f32), (w as f32, h as f32));
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let (u, v) = ((x as f32 + 0.5 - l) / rw, (y as f32 + 0.5 - t) / rh);
+            if (0.0..1.0).contains(&u) && (0.0..1.0).contains(&v) {
+                let at = ((((v * i.h as f32) as u32).min(i.h - 1) * i.w + ((u * i.w as f32) as u32).min(i.w - 1)) * 4) as usize;
+                out.extend_from_slice(&i.bgra[at..at + 4]);
+            } else {
+                out.extend_from_slice(&around);
+            }
+        }
+    }
+    Pixels { w, h, bgra: out }
+}
+
 /// The desktop at `w`×`h`, cropped the way Windows fills the screen.
 pub fn pixels(p: &Picture, w: u32, h: u32) -> Pixels {
     let plain = |r: u8, g: u8, b: u8| Pixels { w, h, bgra: [b, g, r, 255].repeat((w * h) as usize) };
@@ -114,4 +196,27 @@ pub fn choices(max: usize) -> Vec<String> {
     }
     out.truncate(max);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_picture_lies_where_windows_puts_it() {
+        let square = (100.0, 100.0);
+        assert_eq!(lies(Fit::Fill, square, (200.0, 100.0)), (0.0, -50.0, 200.0, 200.0));
+        assert_eq!(lies(Fit::Whole, square, (200.0, 100.0)), (50.0, 0.0, 100.0, 100.0));
+        assert_eq!(lies(Fit::Stretch, square, (200.0, 100.0)), (0.0, 0.0, 200.0, 100.0));
+        // A copy at a quarter of the size.
+        assert_eq!(lies(Fit::Center(4.0), square, (200.0, 100.0)), (87.5, 37.5, 25.0, 25.0));
+        // The right one of two screens shows the right half.
+        assert_eq!(lies(Fit::Span { x: 0.5, y: 0.0, w: 0.5, h: 1.0 }, (400.0, 100.0), (200.0, 100.0)), (-200.0, 0.0, 400.0, 100.0));
+    }
+    #[test]
+    fn around_a_smaller_picture_is_the_colour_of_the_desktop() {
+        let red = Pixels { w: 2, h: 2, bgra: [0, 0, 255, 255].repeat(4) };
+        let p = lay(&red, Fit::Whole, [255, 0, 0, 255], 4, 2);
+        assert_eq!(p.bgra, [[255, 0, 0, 255], [0, 0, 255, 255], [0, 0, 255, 255], [255, 0, 0, 255]].concat().repeat(2));
+    }
 }

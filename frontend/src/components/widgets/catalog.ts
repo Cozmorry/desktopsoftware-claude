@@ -50,7 +50,7 @@ export const ISLANDS: IslandInfo[] = [
   { id: 'disk', label: 'Disks', hint: 'Free space', icon: HardDrive },
   { id: 'network', label: 'Network', hint: 'Download and upload speed', icon: Network },
   { id: 'ai', label: 'AI limits', hint: 'What is left of your Claude or Codex plan', icon: Bot },
-  { id: 'github', label: 'GitHub activity', hint: 'Needs your user name, under All settings', icon: GitBranch },
+  { id: 'github', label: 'GitHub activity', hint: 'Needs your user name, under Weather & accounts', icon: GitBranch },
   { id: 'screen-time', label: 'Screen time', hint: 'Time spent in apps today', icon: Smartphone },
   { id: 'wallpaper', label: 'Wallpaper', hint: 'Change it from the bar', icon: Image },
   { id: 'tray', label: 'Tray icons', hint: 'Apps in the background. Switch single ones off in quick settings', icon: Pin },
@@ -105,7 +105,7 @@ export function partsFor(battery: boolean): { view: string; name: string; what: 
     { view: 'start', name: 'Start and search', what: 'Apps, files, settings, sums and the web, on the Windows key.' },
     {
       view: 'quick', name: 'Quick settings',
-      what: battery ? 'Wi-Fi, Bluetooth, sound, brightness, battery and power saving.' : 'Network, Bluetooth, sound and the brightness of your monitor.',
+      what: battery ? 'Wi-Fi, Bluetooth, sound, brightness, colour picker, screenshot, battery and power saving.' : 'Network, Bluetooth, sound, colour picker, screenshot and the brightness of your monitor.',
     },
     { view: 'clips', name: 'Clipboard', what: 'Texts, links, colours and pictures you copied, on Win + V.' },
     { view: 'weather', name: 'Weather', what: 'Now, the next hours and the week, once you set your town.' },
@@ -114,8 +114,8 @@ export function partsFor(battery: boolean): { view: string; name: string; what: 
     { view: 'widget-memory', name: 'Memory', what: 'What uses your RAM.' },
     { view: 'widget-disk', name: 'Disks', what: 'Free space on every drive.' },
     { view: 'widget-taskmanager', name: 'Task Manager', what: 'Processes, hardware with a graph for each part, app history, startup apps, users, details and services.' },
-    { view: 'widget-batteries', name: 'Device batteries', what: 'Your wireless mouse, headset, keyboard and controller. Choose it under Bar.' },
-    { view: 'note', name: 'Notification island', what: 'Notifications at the top of the screen, if you like. Switch it on under Look.' },
+    { view: 'widget-batteries', name: 'Device batteries', what: 'Your wireless mouse, headset, keyboard and controller, once it is on the bar.' },
+    { view: 'note', name: 'Notification island', what: 'Notifications at the top of the screen, if you like.' },
   ];
 }
 
@@ -154,7 +154,6 @@ export function supportWarning(status: Pick<WidgetStatus, 'support'>): string | 
   }
 }
 
-/** Open programs and those switched off before, by name. */
 /** An address of a calendar as the widgets need it: Apple gives out webcal:// ones. */
 export const cleanCalendar = (text: string) => text.trim().replace(/^webcal:\/\//i, 'https://');
 
@@ -164,6 +163,7 @@ export const cleanPath = (text: string) => text.trim().replace(/^"(.*)"$/, '$1')
 /** The name of a GitHub user, also from the address of the profile. */
 export const cleanGithub = (text: string) => text.trim().replace(/\/+$/, '').split(/[/@]/).at(-1) ?? '';
 
+/** Open programs and those switched off before, by name. */
 export function mergePrograms(open: WidgetProgram[], without: string[]): WidgetProgram[] {
   const known = new Set(open.map(({ file }) => file));
   const closed = without.filter((file) => !known.has(file)).map((file) => ({ file, name: file.replace(/\.exe$/, ''), running: false }));

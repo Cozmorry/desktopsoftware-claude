@@ -684,3 +684,4 @@ Manage accounts = Administrar cuentas
 Writing the memory of {} to a file = Escribiendo la memoria de {} en un archivo
 The memory of {} is in a file = La memoria de {} está en un archivo
 Programs with administrator rights need the Task Manager of Windows = Los programas de administrador necesitan el Administrador de tareas de Windows
+Helper: brings the Windows taskbar back = Ayudante: devuelve la barra de tareas de Windows

@@ -682,3 +682,4 @@ Manage accounts = Spravovat účty
 Writing the memory of {} to a file = Paměť {} se zapisuje do souboru
 The memory of {} is in a file = Paměť {} je v souboru
 Programs with administrator rights need the Task Manager of Windows = Programy s právy správce potřebují Správce úloh Windows
+Helper: brings the Windows taskbar back = Pomocník: vrací hlavní panel Windows

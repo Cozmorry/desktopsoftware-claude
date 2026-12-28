@@ -684,3 +684,4 @@ Manage accounts = Hesapları yönet
 Writing the memory of {} to a file = {} belleği dosyaya yazılıyor
 The memory of {} is in a file = {} belleği bir dosyada
 Programs with administrator rights need the Task Manager of Windows = Yönetici haklı programlar için Windows Görev Yöneticisi gerekir
+Helper: brings the Windows taskbar back = Yardımcı: Windows görev çubuğunu geri getirir

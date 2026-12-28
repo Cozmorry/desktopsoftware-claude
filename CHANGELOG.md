@@ -6,6 +6,50 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Minimal and Advanced control for the widgets.** Minimal control has the few big
+  choices on one page: a style, theme, colour, size, what is on the bar, where it
+  sits, notifications and your town. Advanced control has every option.
+- **What's inside**: a page with everything the widgets can do, such as the colour
+  picker, night light, cast and all shortcuts, with a search.
+- **Reset to default** in both, for the page you are on or for everything, a small
+  button beside each changed option that does it for that one, and *Undo last change*.
+- The small Widgets card in the sidebar has a switch, so you can turn them on and off
+  from any widgets page.
+- Any colour of your own as the accent.
+- Mute a single app: right-click one of its notifications in the home panel. You find
+  it again under Notifications > Muted programs.
+
+### Changed
+
+- **The Widgets section is new from the ground up.** Every option is in one place
+  only, on pages ordered by what you see, what opens and how it works. An option that
+  has no effect now says why. The search of the app knows all of them.
+- **The colour from the wallpaper is one you can see in it.** Bright lines on a dull
+  sky count, dark areas no longer turn the colour pale, and soft pictures get a soft
+  colour. *Windows* uses the same shade of your accent as Windows itself, on dark and
+  on light. The glass keeps the colours of the wallpaper and follows Fit, Stretch,
+  Center and Span.
+- The preview shows shadow, tint and the glass behind the whole bar.
+
+### Fixed
+
+- **"Automatically hide the taskbar" no longer switches itself on** in Windows while
+  the widgets run. It is used only where an empty strip would be left, such as with
+  the bar at the top, and stays off once you switch it off. When the widgets end, it is
+  checked that Windows has the setting back.
+- **With two or more screens**: during a game on one screen the bar on the others can
+  be clicked again, a screen that was unplugged or slept gets its bar or taskbar back,
+  and the bar returns to its place after waking.
+- **Shadows** are soft instead of a dark edge, no longer lie on the widgets next to
+  them, don't darken panels that open or close, and also appear at the glass behind the
+  whole bar. Switched off, things you drag have none either.
+- The helper that brings the Windows taskbar back is named as such in the Task Manager
+  widget, instead of looking like a second copy of the widgets.
+- Arrows for moving a widget on the bar are off where they would do nothing, and a list
+  of apps that can't be read says so.
+
 ## [1.5.4] - 2026-12-27
 
 ### Added

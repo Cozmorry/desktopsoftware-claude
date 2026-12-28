@@ -95,6 +95,11 @@ function Desktop({ rendering, options, panels }: { rendering: Rendering; options
         // A bar that hides peeks over the edge.
         style={{ gap: u(8), padding: `${u(10)} 0`, opacity: hidden ? 0.45 : 1, transform: hidden ? `translateY(${top ? '-55%' : '55%'})` : undefined }}
       >
+        {options.barGlass === 'always' && (
+          <RealGlass rendering={rendering} options={{ ...options, shadow: false }} radius={0} style={{ position: 'absolute', inset: 0, opacity: options.barGlassStrength, borderWidth: top ? '0 0 1px' : '1px 0 0' }}>
+            {null}
+          </RealGlass>
+        )}
         <Islands options={options} order={order} rendering={rendering} />
       </div>
       {!options.replaceTaskbar && !top && <WindowsTaskbar />}
@@ -114,7 +119,7 @@ export function DesktopPreview({ options, panels = true }: { options: WidgetOpti
       role="img"
       aria-label={`Preview of the desktop with the bar at the ${options.edge}`}
       aria-busy={!rendering && !failed}
-      className={cn('relative w-full select-none overflow-hidden rounded-[16px] border border-[var(--glass-border)]', panels ? 'aspect-video' : 'aspect-[16/4]')}
+      className={cn('relative w-full select-none overflow-hidden rounded-[16px] border border-[var(--glass-border)]', panels ? 'aspect-video' : 'aspect-[16/2.6]')}
       style={{ containerType: 'inline-size', background: 'var(--mesh)' }}
     >
       {(wallpaper.image || wallpaper.color) && (

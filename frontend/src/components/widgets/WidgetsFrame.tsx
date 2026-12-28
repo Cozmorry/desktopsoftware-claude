@@ -1,14 +1,17 @@
-import { AlertTriangle, Info } from 'lucide-react';
+import { AlertTriangle, Info, Search, SlidersHorizontal, Sparkles, Undo2 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import type { ReactNode } from 'react';
+import { useControlLevel } from '../../stores/controlLevel';
+import type { ControlLevel } from '../../stores/controlLevel';
+import { useUiStore } from '../../stores/uiStore';
 import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions } from '../../types/widgets';
 import { Button } from '../ui/Button';
 import { Skeleton } from '../ui/Display';
 import { GlassCard } from '../ui/GlassCard';
-import { DesktopPreview } from './DesktopPreview';
-import { WidgetTile } from './WidgetTile';
-import { useRendering } from './rendering';
-import { useWidgetOptions, useWidgetRefresh } from './useWidgets';
+import { SegmentedControl } from '../ui/SegmentedControl';
+import { ResetButton } from './ResetButton';
+import { useSwitchLevel, useWidgetOptions, useWidgetRefresh } from './useWidgets';
 
 /** A message in the page: `bad` for a failure, `warn` for a caution. */
 export function Note({ tone, children }: { tone: 'bad' | 'warn'; children: ReactNode }) {
@@ -25,7 +28,36 @@ export function Note({ tone, children }: { tone: 'bad' | 'warn'; children: React
   );
 }
 
-/** Shared by all pages: loading and failures. */
+const LEVELS: { value: ControlLevel; label: string; icon: typeof Sparkles }[] = [
+  { value: 'minimal', label: 'Minimal control', icon: Sparkles },
+  { value: 'advanced', label: 'Advanced control', icon: SlidersHorizontal },
+];
+
+/** Above every page: how much is shown, Undo, and the search. */
+function Strip({ options }: { options: WidgetOptions | null }) {
+  const level = useControlLevel((s) => s.level);
+  const switchLevel = useSwitchLevel();
+  const undo = useWidgetsStore((s) => s.undo);
+  const steps = useWidgetsStore((s) => s.steps.length);
+  const setSearchOpen = useUiStore((s) => s.setSearchOpen);
+  return (
+    <div className="glass-raised sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-full p-1.5" style={{ background: 'color-mix(in srgb, var(--bg) 90%, transparent)' }}>
+      <SegmentedControl label="How much to show" options={LEVELS} value={level} onChange={switchLevel} />
+      <span className="flex-1" />
+      <AnimatePresence initial={false}>
+        {steps > 0 && (
+          <motion.span initial={{ opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 8 }}>
+            <Button variant="secondary" icon={Undo2} onClick={undo}>Undo last change</Button>
+          </motion.span>
+        )}
+      </AnimatePresence>
+      <ResetButton options={options} />
+      <Button variant="ghost" icon={Search} onClick={() => setSearchOpen(true)}>Find an option</Button>
+    </div>
+  );
+}
+
+/** Shared by all pages: the strip on top, loading and failures. */
 export function WidgetsFrame({ children }: { children: (options: WidgetOptions) => ReactNode }) {
   useWidgetRefresh();
   const status = useWidgetsStore((s) => s.status);
@@ -35,6 +67,7 @@ export function WidgetsFrame({ children }: { children: (options: WidgetOptions) 
   const options = useWidgetOptions();
   return (
     <div className="flex flex-col gap-4">
+      <Strip options={options} />
       {error && <Note tone="bad">{error}</Note>}
       {status?.optionsError && (
         <Note tone="bad">
@@ -53,31 +86,5 @@ export function WidgetsFrame({ children }: { children: (options: WidgetOptions) 
         </GlassCard>
       )}
     </div>
-  );
-}
-
-function HomePreview({ options }: { options: WidgetOptions }) {
-  const { rendering } = useRendering(options);
-  return rendering ? <WidgetTile view="home" rendering={rendering} options={options} /> : <Skeleton className="aspect-square w-full" />;
-}
-
-/**
- * A settings page with its live preview: the bar across the page above the
- * controls, the whole desktop or the home panel beside them.
- */
-export function WidgetSettings({ preview, children }: { preview: 'desktop' | 'bar' | 'home'; children: (options: WidgetOptions) => ReactNode }) {
-  const bar = preview === 'bar';
-  const running = useWidgetsStore((s) => s.status?.running ?? false);
-  return (
-    <WidgetsFrame>
-      {(options) => (
-        <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-12">
-          <GlassCard title="Preview" subtitle={running ? 'Your desktop changes right away, too.' : 'On your wallpaper. Used when you turn the widgets on.'} className={bar ? 'xl:col-span-12' : 'xl:sticky xl:top-0 xl:col-span-6'}>
-            {preview === 'home' ? <HomePreview options={options} /> : <DesktopPreview options={options} panels={!bar} />}
-          </GlassCard>
-          <div className={bar ? 'grid grid-cols-1 items-start gap-4 lg:grid-cols-2 xl:col-span-12' : 'flex flex-col gap-4 xl:col-span-6'}>{children(options)}</div>
-        </div>
-      )}
-    </WidgetsFrame>
   );
 }

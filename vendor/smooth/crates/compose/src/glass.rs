@@ -59,6 +59,10 @@ impl GlassStyle {
     }
 }
 
+/// How much lower than the glass its shadow lies.
+fn drop_of(reach: f32) -> f32 {
+    (reach * 0.18).round()
+}
 fn shadow_pixels(n: u32, reach: f32, corner: f32, strength: f32) -> Vec<u8> {
     let half = n as f32 / 2.0;
     let edge = half - reach;
@@ -68,10 +72,15 @@ fn shadow_pixels(n: u32, reach: f32, corner: f32, strength: f32) -> Vec<u8> {
             let (px, py) = ((x as f32 + 0.5 - half).abs(), (y as f32 + 0.5 - half).abs());
             let (qx, qy) = (px - edge + corner, py - edge + corner);
             let d = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - corner;
-            // A wide soft fall-off plus a tight contact shadow.
-            let soft = (1.0 - (d / reach + 0.12).clamp(0.0, 1.0)).powi(3) * 0.62;
-            let tight = (1.0 - (d / (reach * 0.22)).clamp(0.0, 1.0)).powi(2) * 0.30;
-            let a = ((soft + tight) * strength).clamp(0.0, 1.0);
+            // Utility: how far it is from where the glass, which lies a little higher, ends below. That is where the shadow
+            // comes out and is darkest: a wide soft fall-off plus a tight contact shadow.
+            let t = d + drop_of(reach);
+            let out_there = t.max(0.0);
+            let soft = (1.0 - out_there / (reach + drop_of(reach))).clamp(0.0, 1.0).powf(2.4) * 0.40;
+            let tight = (1.0 - out_there / (reach * 0.3)).clamp(0.0, 1.0).powi(2) * 0.16;
+            // Nothing below the glass itself: it would shine through while that comes and goes.
+            let under = (1.0 + t.min(0.0) / (reach * 0.25)).clamp(0.0, 1.0);
+            let a = ((soft + tight) * under * strength).clamp(0.0, 1.0);
             out.extend_from_slice(&[0, 0, 0, (a * 255.0).round() as u8]);
         }
     }
@@ -85,6 +94,9 @@ pub struct Shape {
     pub rect: Rect,
     pub radius: f32,
 }
+
+/// Utility: how far a shadow reaches to the left and to the right, in pixels; `None` is as far as it goes.
+pub type Sides = (Option<f32>, Option<f32>);
 
 pub struct Glass {
     gfx: Rc<Gfx>,
@@ -103,6 +115,7 @@ pub struct Glass {
     visible: Cell<bool>,
     pressed: Cell<bool>,
     lifted: Cell<f32>,
+    shaded: Cell<(Sides, f32)>,
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
@@ -179,6 +192,7 @@ impl Glass {
             visible: Cell::new(false),
             pressed: Cell::new(false),
             lifted: Cell::new(0.0),
+            shaded: Cell::new(((None, None), 0.0)),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
         })
@@ -256,7 +270,7 @@ impl Glass {
 
         self.shadow.SetBrush(&s.shadow)?;
         let r = s.shadow_reach;
-        self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.18).round())))?)?;
+        self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", drop_of(r))))?)?;
         self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
     }
 
@@ -425,9 +439,19 @@ impl Glass {
         a.SetDuration(span(time))?;
         names.iter().try_for_each(|n| self.root.StartAnimation(n, &a))
     }
-    /// Utility: a sheet that lies under others: it throws no shadow on what is around it.
-    pub fn flat(&self) -> Result<()> {
-        self.shadow.SetIsVisible(false)
+    /// Utility: how far the shadow may reach to the left and to the right, so that it does not lie on the neighbours.
+    /// `None`: as far as it goes. `reach` is that of the style in use.
+    pub fn shade(&self, sides: Sides, reach: f32) -> Result<()> {
+        if self.shaded.replace((sides, reach)) == (sides, reach) {
+            return Ok(());
+        }
+        if sides == (None, None) {
+            return self.shadow.SetClip(None::<&CompositionClip>);
+        }
+        let clip = self.gfx.compositor.CreateInsetClip()?;
+        clip.SetLeftInset(sides.0.map_or(0.0, |s| (reach - s).max(0.0)))?;
+        clip.SetRightInset(sides.1.map_or(0.0, |s| (reach - s).max(0.0)))?;
+        self.shadow.SetClip(&clip)
     }
     /// Utility: come or go without moving. `to`: how much of it can be seen then.
     pub fn dim(&self, to: f32, time: Duration) -> Result<()> {
@@ -607,5 +631,24 @@ mod tests {
         assert!((end(panel.cx(), h.at.0) - button.cx()).abs() < 0.01 && (end(panel.cy(), h.at.1) - button.cy()).abs() < 0.01);
         assert!(panel.w * h.small <= button.w && h.small > 0.03);
         assert!(Home::new(panel, rect(5.0, 5.0, 0.0, 0.0)).small > 0.0, "a point will do");
+    }
+
+    #[test]
+    fn the_shadow_is_soft_and_only_around_the_glass() {
+        let (reach, corner) = (34.0, 22.0);
+        let n = (reach + corner) as u32 * 2 + 2;
+        let line = |strength: f32| -> Vec<u8> {
+            let px = shadow_pixels(n, reach, corner, strength);
+            (0..n).map(|y| px[((y * n + n / 2) * 4 + 3) as usize]).collect()
+        };
+        let one = line(1.0);
+        assert_eq!(one[n as usize / 2], 0, "nothing below the glass");
+        assert!(one[n as usize - 1] < 4, "gone where the picture ends: {}", one[n as usize - 1]);
+        // Darkest where the glass ends, and lighter with every pixel from there.
+        let edge = (n as f32 - reach - drop_of(reach)) as usize;
+        assert!(one[edge..].windows(2).all(|w| w[0] >= w[1]), "{:?}", &one[edge..]);
+        assert!((120..160).contains(&one[edge]), "{}", one[edge]);
+        assert!(line(1.5).iter().all(|a| *a < 230), "never a black edge");
+        assert!(line(0.0).iter().all(|a| *a == 0));
     }
 }

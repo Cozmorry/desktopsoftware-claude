@@ -97,8 +97,9 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
 - Several monitors? Choose which ones get the bar. The others keep the Windows
   taskbar.
 - They come back after a restart if they were on.
-- Every setting is in the app, with a search, and shows on the desktop right
-  away. In 16 languages. Try them beside your taskbar first; it comes back when
+- **Minimal control** has a few big choices on one page, **Advanced control** every
+  option, with a search, Undo and a way back to default. All of it shows on the
+  desktop right away. In 16 languages. Try them beside your taskbar first; it comes back when
   you turn them off.
 - They are made from the open-source program
   [Smooth](https://github.com/fursonek/smooth) (GPL-3.0), whose source is in
@@ -123,12 +124,12 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
     <td><img src="assets/screenshots/disks-light.webp" alt="Disk health with the SMART health percentage"></td>
   </tr>
   <tr>
-    <td><img src="assets/screenshots/widgets-light.webp" alt="Widgets overview with a live preview of the desktop"></td>
+    <td><img src="assets/screenshots/widgets-light.webp" alt="Minimal control of the widgets: a live preview, four styles and a few big choices"></td>
     <td><img src="assets/screenshots/widget-bar-dark.webp" alt="Choosing what is on the bar, in which order, and where it sits"></td>
   </tr>
   <tr>
-    <td><img src="assets/screenshots/widget-all-light.webp" alt="All settings of the widgets on one page, with a search"></td>
-    <td><img src="assets/screenshots/widget-gallery-dark.webp" alt="Home panel, weather and sound widgets"></td>
+    <td><img src="assets/screenshots/widget-advanced-light.webp" alt="Advanced control of the widgets: a card for each page that says how it is set"></td>
+    <td><img src="assets/screenshots/widget-inside-dark.webp" alt="Everything the widgets can do: tools such as the colour picker, and widgets for the bar"></td>
   </tr>
   <tr>
     <td><img src="assets/screenshots/analyzer-light.webp" alt="Space analyzer treemap"></td>

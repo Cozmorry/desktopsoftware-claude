@@ -467,7 +467,7 @@ impl App {
     fn hang(&mut self) {
         let Some(t) = &self.taking else { return };
         for s in &mut self.screens {
-            let _ = s.hold(self.motion, &t.look, t.size, t.at, t.lean);
+            let _ = s.hold(&self.st, self.motion, &t.look, t.size, t.at, t.lean);
         }
     }
     /// It was let go of, over a program that took it or not.

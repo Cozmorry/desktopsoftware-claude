@@ -126,8 +126,26 @@ pub fn finish(time: Duration) -> bool {
 /// Utility: the screens that keep the taskbar of Windows, because there is no bar of ours.
 static LEFT_ALONE: Mutex<Vec<isize>> = Mutex::new(vec![]);
 
+/// While a taskbar hides itself nearly all of it lies on the screen next to its own, if there is one. Only a thin line
+/// stays on its own, so of two screens it is the one with less of it.
+fn screen_of(h: HWND) -> isize {
+    let mut r = RECT::default();
+    if unsafe { GetWindowRect(h, &mut r) }.is_ok() {
+        if let Some(id) = own_screen(r, &crate::util::monitors()) {
+            return id;
+        }
+    }
+    unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) }.0 as isize
+}
+fn own_screen(r: RECT, all: &[crate::util::Monitor]) -> Option<isize> {
+    let part = |m: &crate::util::Monitor| {
+        let (w, h) = (r.right.min(m.x + m.w) - r.left.max(m.x), r.bottom.min(m.y + m.h) - r.top.max(m.y));
+        (w > 0 && h > 0).then(|| (w as i64 * h as i64, m.id))
+    };
+    all.iter().filter_map(part).min().map(|p| p.1)
+}
 fn left_alone(h: HWND) -> bool {
-    let monitor = unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) }.0 as isize;
+    let monitor = screen_of(h);
     LEFT_ALONE.lock().unwrap_or_else(|e| e.into_inner()).contains(&monitor)
 }
 /// Whether some screens show it while others do not.
@@ -152,18 +170,121 @@ pub fn leave(monitors: Vec<isize>) {
     }
     cover_again();
 }
+/// Utility: "Automatically hide the taskbar" belongs to the user. Ours only switches it on where the place the hidden
+/// taskbar keeps would be empty: the bar is at another edge, lower than the taskbar, or leaves its place to the windows.
+static NEEDS_PLACE: AtomicBool = AtomicBool::new(false);
+/// What Explorer was last told, once it has confirmed it, and which one: after a crash there is a new one.
+static TOLD: Mutex<Option<(u32, u32)>> = Mutex::new(None);
+
+fn told() -> std::sync::MutexGuard<'static, Option<(u32, u32)>> {
+    TOLD.lock().unwrap_or_else(|e| e.into_inner())
+}
+fn explorer() -> u32 {
+    let mut pid = 0;
+    if let Some(h) = explorer_bars().first() {
+        unsafe { GetWindowThreadProcessId(*h, Some(&mut pid)) };
+    }
+    pid
+}
+/// There while the user has switched it off again although ours had switched it on. It stays off then.
+fn stays() -> PathBuf {
+    data_dir().join("taskbar-stays.txt")
+}
+fn hides_itself(state: u32) -> bool {
+    state & ABS_AUTOHIDE != 0
+}
+/// `None` if Explorer does not answer: its answer for "nothing special" is 0 as well.
+fn state() -> Option<u32> {
+    let there = || !explorer_bars().is_empty() && unsafe { SHAppBarMessage(ABM_GETTASKBARPOS, &mut data(HWND::default())) } != 0;
+    if !there() {
+        return None;
+    }
+    let state = unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data(HWND::default())) } as u32;
+    there().then_some(state)
+}
+fn before() -> Option<u32> {
+    std::fs::read_to_string(note()).ok()?.trim().parse().ok()
+}
 /// How Explorer should treat its taskbars while ours is there. Moving out of the way is one setting for all of them, so
 /// a screen that keeps its taskbar needs it to be as the user had it.
 fn wanted() -> u32 {
-    let before = std::fs::read_to_string(note()).ok().and_then(|t| t.trim().parse().ok());
-    state_for(shared(), before)
+    state_for(shared() || !NEEDS_PLACE.load(SeqCst) || stays().exists(), before())
 }
-fn state_for(shared: bool, before: Option<u32>) -> u32 {
-    if shared {
+fn state_for(as_it_was: bool, before: Option<u32>) -> u32 {
+    if as_it_was {
         before.unwrap_or(ABS_ALWAYSONTOP)
     } else {
         ABS_AUTOHIDE
     }
+}
+/// The user may change the setting in Windows while ours is there. From then on that is how they had it.
+fn listen() {
+    let (Some((told, who)), Some(now)) = (*told(), state()) else { return };
+    if hides_itself(told) == hides_itself(now) || who != explorer() {
+        return;
+    }
+    let _ = smooth_core::store::write_atomic(&note(), now.to_string().as_bytes());
+    let _ = if hides_itself(now) { std::fs::remove_file(stays()) } else { std::fs::write(stays(), "") };
+    *self::told() = Some((now, who));
+}
+/// Tell Explorer, but only what is not so already, and ask whether it has understood.
+fn tell(want: u32) -> bool {
+    if state().is_none_or(|now| hides_itself(now) != hides_itself(want)) {
+        set_state(want);
+    }
+    let done = state().is_some_and(|now| hides_itself(now) == hides_itself(want));
+    *told() = done.then(|| (want, explorer()));
+    done
+}
+/// Utility: whether the hidden taskbar has to give up its place. Takes effect with the next `hide` or `cover_again`.
+pub fn needs_place(yes: bool) -> bool {
+    NEEDS_PLACE.swap(yes, SeqCst) != yes
+}
+
+/// Utility: where the taskbar of Windows is on a screen.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Place {
+    pub side: Side,
+    pub thick: i32,
+    /// It lies on the screen, and not just outside of it, where it is while it hides itself.
+    pub on_it: bool,
+}
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Side {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+fn place_in(r: RECT, m: &crate::util::Monitor) -> Option<Place> {
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    let inside = |from: i32, to: i32, a: i32, b: i32| (to.min(b) - from.max(a)).max(0);
+    let (across, down) = (inside(r.left, r.right, m.x, m.x + m.w), inside(r.top, r.bottom, m.y, m.y + m.h));
+    let (side, thick, seen) = if w >= h {
+        (if r.top + h / 2 < m.y + m.h / 2 { Side::Top } else { Side::Bottom }, h, down)
+    } else {
+        (if r.left + w / 2 < m.x + m.w / 2 { Side::Left } else { Side::Right }, w, across)
+    };
+    Some(Place { side, thick, on_it: seen * 2 > thick })
+}
+/// `None` where Windows has no taskbar.
+pub fn place(m: &crate::util::Monitor) -> Option<Place> {
+    explorer_bars().into_iter().find_map(|h| {
+        let mut r = RECT::default();
+        let here = screen_of(h) == m.id && unsafe { GetWindowRect(h, &mut r) }.is_ok();
+        here.then(|| place_in(r, m)).flatten()
+    })
+}
+/// Whether a strip of that height at that edge covers the place of the taskbar, so that nothing is left empty.
+pub fn covers(place: Option<Place>, top: bool, height: i32) -> bool {
+    place.is_none_or(|p| p.side == if top { Side::Top } else { Side::Bottom } && height + 2 >= p.thick)
+}
+/// How much of the strip the hidden taskbar already keeps free.
+pub fn kept(place: Option<Place>, top: bool) -> i32 {
+    place.filter(|p| p.on_it && p.side == if top { Side::Top } else { Side::Bottom }).map_or(0, |p| p.thick)
 }
 
 /// It is being given back, so nobody may hide it again.
@@ -174,37 +295,65 @@ pub fn hidden() -> bool {
 }
 pub fn hide() {
     ask(|| {
-        let state = (!hidden()).then(|| unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data(HWND::default())) } as u32);
-        if state.is_some_and(|s| smooth_core::store::write_atomic(&note(), s.to_string().as_bytes()).is_err()) {
-            return;
+        if !hidden() {
+            // Right after signing in Explorer may not answer yet.
+            let ask = |n: u32| {
+                std::thread::sleep(Duration::from_millis(if n == 0 { 0 } else { 200 }));
+                state()
+            };
+            // Without an answer it is taken to be as Windows comes: a wish nobody had must not be kept for later.
+            let now = (0..8).find_map(ask).unwrap_or(ABS_ALWAYSONTOP);
+            if smooth_core::store::write_atomic(&note(), now.to_string().as_bytes()).is_err() {
+                return;
+            }
         }
         RETURNED.store(false, SeqCst);
         // Out of sight first: that needs no answer.
         cover();
-        set_state(wanted());
+        listen();
+        tell(wanted());
         cover();
     });
 }
-/// Hide what Explorer has shown again.
+/// Utility: hide what Explorer has shown again, and show what it has moved to a screen that keeps its taskbar.
 pub fn cover() {
+    static OURS: Mutex<Vec<isize>> = Mutex::new(vec![]);
     if RETURNED.load(SeqCst) || !hidden() {
         return;
     }
-    for h in explorer_bars().into_iter().filter(|h| !left_alone(*h)) {
+    let mut ours = OURS.lock().unwrap_or_else(|e| e.into_inner());
+    for h in explorer_bars() {
+        let known = ours.iter().position(|o| *o == h.0 as isize);
+        if left_alone(h) {
+            if let Some(i) = known {
+                ours.swap_remove(i);
+                unsafe {
+                    let _ = ShowWindowAsync(h, SW_SHOWNA);
+                }
+            }
+            continue;
+        }
         unsafe {
             if IsWindowVisible(h).as_bool() {
+                if known.is_none() {
+                    ours.push(h.0 as isize);
+                }
                 // Not waiting: if Explorer hangs, the bar must not hang with it.
                 let _ = ShowWindowAsync(h, SW_HIDE);
             }
         }
     }
 }
-/// After Explorer restarted: its new taskbar knows nothing of the old one.
+/// After Explorer restarted: its new taskbar knows nothing of the old one, and what it says is not what the user wants.
+pub fn forget_told() {
+    ask(|| *told() = None);
+}
 pub fn cover_again() {
     cover();
     ask(|| {
         if !RETURNED.load(SeqCst) && hidden() {
-            set_state(wanted());
+            listen();
+            tell(wanted());
             cover();
         }
     });
@@ -233,7 +382,20 @@ pub fn restore() {
         }
     };
     show();
-    set_state(t.trim().parse().unwrap_or(ABS_ALWAYSONTOP));
+    listen();
+    let want = before().or_else(|| t.trim().parse().ok()).unwrap_or(ABS_ALWAYSONTOP);
+    let done = (0..5).any(|n| {
+        if n > 0 {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        tell(want)
+    });
+    // It is as the user had it. What they change from now on is not against ours.
+    *told() = None;
+    if !done && !hides_itself(want) {
+        // It would hide itself for good, and the next start would take that for the wish of the user.
+        return show();
+    }
     // Not before Explorer has answered. If it never does, there still is something for the guard to go by.
     let _ = std::fs::remove_file(note());
     // Another copy that is still running may have hidden it in the meantime.
@@ -278,10 +440,20 @@ pub fn taken(work: (i32, i32, i32, i32), m: &crate::util::Monitor, top: bool) ->
         m.y + m.h - work.3
     }
 }
-/// Utility: the height to ask for so that `wanted` is taken in all. A taskbar that is only out of sight, because another
-/// screen still shows its own, keeps its place, and Explorer puts our strip on top of that.
-pub fn strip_height(asked: i32, wanted: i32, taken: i32) -> i32 {
-    (asked + wanted - taken).clamp(1, wanted.max(1))
+/// Utility: the height to ask for so that `wanted` is taken in all. A taskbar that is only out of sight keeps its place
+/// (`kept`), and Explorer puts our strip on top of that.
+pub fn strip_height(asked: i32, wanted: i32, taken: i32, kept: i32) -> i32 {
+    if taken < wanted {
+        // Too little: the taskbar does not keep its place any more.
+        return wanted.max(1);
+    }
+    let less = (wanted - kept).max(1);
+    // What other programs have docked there is on top of both and none of our business.
+    if asked > less && taken >= wanted + kept - 2 {
+        less
+    } else {
+        asked
+    }
 }
 
 /// Whether `work` (`left, top, right, bottom`) still overlaps the reserved edge strip.
@@ -400,11 +572,47 @@ mod tests {
         assert_eq!(taken((0, 0, 1920, 1022), &m, false), 58);
         assert_eq!(taken((0, 40, 1920, 1080), &m, true), 40);
         // Ours alone: stays. On top of a taskbar of 48: as much less.
-        assert_eq!(strip_height(58, 58, 58), 58);
-        assert_eq!(strip_height(58, 58, 106), 10);
+        assert_eq!(strip_height(58, 58, 58, 0), 58);
+        assert_eq!(strip_height(58, 58, 106, 48), 10);
+        assert_eq!(strip_height(10, 58, 58, 48), 10, "and that is it");
         // The taskbar is gone again.
-        assert_eq!(strip_height(10, 58, 10), 58);
-        assert_eq!(strip_height(10, 58, 200), 1, "never nothing");
+        assert_eq!(strip_height(10, 58, 10, 48), 58);
+        assert_eq!(strip_height(58, 58, 58, 48), 58, "it does not keep the place it seems to have");
+        assert_eq!(strip_height(58, 40, 96, 48), 1, "never nothing");
+        // Something else is docked there as well.
+        assert_eq!(strip_height(10, 58, 158, 48), 10);
+        assert_eq!(strip_height(58, 58, 158, 0), 58);
+    }
+    #[test]
+    fn a_taskbar_out_of_sight_belongs_to_the_screen_with_its_edge() {
+        let screen = |id, y| crate::util::Monitor { id, name: String::new(), x: 0, y, w: 1920, h: 1080, scale: 1.0, primary: id == 1 };
+        let all = [screen(1, 0), screen(2, 1080)];
+        let at = |top, bottom| own_screen(RECT { left: 0, top, right: 1920, bottom }, &all);
+        assert_eq!(at(1032, 1080), Some(1));
+        assert_eq!(at(1078, 1126), Some(1), "hidden below the upper screen");
+        assert_eq!(at(1034, 1082), Some(2), "hidden above the lower screen");
+        assert_eq!(at(2158, 2206), Some(2));
+        assert_eq!(at(5000, 5048), None);
+    }
+    #[test]
+    fn knows_where_the_taskbar_is() {
+        let m = crate::util::Monitor { id: 1, name: String::new(), x: 1920, y: 0, w: 1920, h: 1080, scale: 1.0, primary: false };
+        let at = |left, top, right, bottom| place_in(RECT { left, top, right, bottom }, &m);
+        let below = at(1920, 1032, 3840, 1080);
+        assert_eq!(below, Some(Place { side: Side::Bottom, thick: 48, on_it: true }));
+        // Out of sight, as it is while it hides itself.
+        let away = at(1920, 1078, 3840, 1126);
+        assert_eq!(away, Some(Place { side: Side::Bottom, thick: 48, on_it: false }));
+        assert_eq!(at(1920, 0, 3840, 48).unwrap().side, Side::Top);
+        assert_eq!(at(1920, 0, 1984, 1080).unwrap().side, Side::Left);
+        assert_eq!(at(3776, 0, 3840, 1080).unwrap().side, Side::Right);
+        assert_eq!(at(0, 0, 0, 0), None);
+
+        assert!(covers(below, false, 58) && covers(None, true, 58));
+        assert!(!covers(below, true, 58), "the bar is at the other edge");
+        assert!(!covers(below, false, 40), "the bar is lower");
+        assert!(!covers(below, false, 0), "the bar does not keep its place");
+        assert_eq!((kept(below, false), kept(below, true), kept(away, false), kept(None, false)), (48, 0, 0, 0));
     }
     #[test]
     #[ignore = "opens a window of Windows for a moment"]

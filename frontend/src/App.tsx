@@ -53,7 +53,8 @@ export function App() {
   const [minBootDone, setMinBootDone] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
   const [bootAttempt, setBootAttempt] = useState(0);
-  const [searchOpen, setSearchOpen] = useState(false);
+  const searchOpen = useUiStore((s) => s.searchOpen);
+  const setSearchOpen = useUiStore((s) => s.setSearchOpen);
   const mainRef = useRef<HTMLElement>(null);
   const view = useUiStore((s) => s.view);
   const settings = useSettingsStore((s) => s.settings);
@@ -134,12 +135,12 @@ export function App() {
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        setSearchOpen((open) => !open);
+        setSearchOpen(!useUiStore.getState().searchOpen);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [setSearchOpen]);
 
   // Live metrics arrive as backend events; keep the ring buffers updated.
   useEffect(() => {

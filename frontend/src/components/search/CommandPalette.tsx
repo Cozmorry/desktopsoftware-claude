@@ -49,7 +49,7 @@ const OPTIONS: SearchResult[] = PLACES.map(({ title, view, words }) => ({
   trail: placeOf(routeFor(view)),
   keywords: words ?? '',
   view,
-  ...(view === 'widgetAll' ? { pendingSearch: title } : { spot: title }),
+  spot: title,
 }));
 
 function bestScore(query: string, result: SearchResult): number {

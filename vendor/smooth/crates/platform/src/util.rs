@@ -152,8 +152,9 @@ pub struct SystemLook {
     pub h24: bool,
     /// The language Windows is in, one of `i18n::locales`.
     pub language: &'static str,
-    /// The accent colour of Windows as `0xrrggbb`. Programs with moving wallpapers can keep it in step with the picture.
-    pub accent: Option<u32>,
+    /// The accent colour of Windows as `0xrrggbb`, the shades it uses itself: on dark, on light. Programs with moving
+    /// wallpapers can keep it in step with the picture.
+    pub accent: Option<(u32, u32)>,
 }
 /// The language Windows shows itself in, such as `pl-PL`. The region is set on its own there and says nothing about it.
 fn ui_language() -> String {
@@ -182,9 +183,24 @@ pub fn system_look() -> SystemLook {
             animations: anim.as_bool(),
             h24,
             language: smooth_core::i18n::detect(&ui_language()),
-            // Kept as 0xaabbggrr.
-            accent: reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\DWM", "AccentColor").map(|c| c.swap_bytes() >> 8),
+            accent: windows_accent(
+                reg_bytes(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent", "AccentPalette"),
+                reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\DWM", "AccentColor"),
+            ),
         }
+    }
+}
+/// Utility: Windows shows its accent lighter on dark and darker on light. Its palette has three lighter shades, the
+/// colour itself, and three darker ones, each as red, green, blue and a zero.
+fn windows_accent(palette: Option<Vec<u8>>, plain: Option<u32>) -> Option<(u32, u32)> {
+    // Kept as 0xaabbggrr.
+    let plain = plain.map(|c| c.swap_bytes() >> 8);
+    let shade = |n: usize| palette.as_ref().filter(|p| p.len() >= 28).map(|p| (p[n * 4] as u32) << 16 | (p[n * 4 + 1] as u32) << 8 | p[n * 4 + 2] as u32);
+    // While a program changes the colour by itself the palette may be an old one.
+    let current = plain.is_none() || shade(3) == plain;
+    match (shade(1), shade(4)) {
+        (Some(on_dark), Some(on_light)) if current => Some((on_dark, on_light)),
+        _ => plain.map(|c| (c, c)),
     }
 }
 
@@ -573,6 +589,14 @@ pub fn give_back() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_accent_is_the_shade_windows_uses() {
+        let p: Vec<u8> = [0x99ebff00u32, 0x4cc2ff00, 0x0091f800, 0x0078d400, 0x0067c000, 0x003e9200, 0x001a6800, 0xf7630c00].iter().flat_map(|c| c.to_be_bytes()).collect();
+        assert_eq!(super::windows_accent(Some(p.clone()), Some(0xffd47800)), Some((0x4cc2ff, 0x0067c0)));
+        assert_eq!(super::windows_accent(Some(p), Some(0xff0000ff)), Some((0xff0000, 0xff0000)), "an old palette");
+        assert_eq!(super::windows_accent(None, Some(0xffd47800)), Some((0x0078d4, 0x0078d4)));
+        assert_eq!(super::windows_accent(None, None), None);
+    }
     #[test]
     fn a_screen_is_known_by_its_model_and_place() {
         use super::*;

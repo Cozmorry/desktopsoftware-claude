@@ -25,16 +25,21 @@ function Crop({ image, size, part = [0, 0, ...size] }: CropProps) {
 
 /** Glass in the exact colours the widgets use for this theme and accent. */
 export function RealGlass({ rendering, options, radius, style, children }: { rendering: Rendering; options: WidgetOptions; radius: number; style?: CSSProperties; children: ReactNode }) {
-  const { top, bottom, rim } = rendering.layers.palette;
+  const { top, bottom, rim, text } = rendering.layers.palette;
   const solid = options.glass === 'solid';
-  const tint = (colour: typeof top) => css(solid ? [colour[0], colour[1], colour[2], 1] : colour);
+  // White text is on dark glass. White glass needs more body than black (shapes/color.rs).
+  const dark = text[0] > 0.5;
+  const strength = dark ? options.tint : 1 - (1 - options.tint) * 0.62;
+  const tint = (colour: typeof top, more: number) => css([colour[0], colour[1], colour[2], solid ? 1 : Math.min(0.97, strength + more)]);
+  const shade = options.shadow ? options.shadowStrength * (dark ? 0.55 : 0.3) : 0;
   return (
     <div
       style={{
-        background: `linear-gradient(${tint(top)}, ${tint(bottom)})`,
+        background: `linear-gradient(${tint(top, 0)}, ${tint(bottom, dark ? 0.08 : 0.06)})`,
         backdropFilter: solid ? undefined : `blur(${u(36)}) saturate(1.3)`,
         border: `1px solid ${css(rim)}`,
         borderRadius: u(radius),
+        boxShadow: shade > 0 ? `0 ${u(6)} ${u(30)} rgb(0 0 0 / ${Math.min(1, shade).toFixed(2)})` : undefined,
         overflow: 'hidden',
         ...style,
       }}

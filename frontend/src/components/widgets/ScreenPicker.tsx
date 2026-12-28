@@ -59,7 +59,7 @@ function Tile({ screen, on, last, top, onToggle }: { screen: WidgetScreen; on: b
 /** Which screens have the bar. The others keep the taskbar of Windows. */
 export function ScreenPicker({ options }: { options: WidgetOptions }) {
   const screens = useWidgetsStore((s) => s.status?.screens);
-  const set = useWidgetsStore((s) => s.set);
+  const apply = useWidgetsStore((s) => s.apply);
   if (!screens || screens.length === 0) return <p className="text-[12.5px] text-muted">No screen was found.</p>;
   if (screens.length === 1) {
     const [only] = screens;
@@ -76,11 +76,7 @@ export function ScreenPicker({ options }: { options: WidgetOptions }) {
             <Tile
               key={screen.key} screen={screen} on={on} top={options.edge === 'top'}
               last={on && off.length === screens.length - 1}
-              onToggle={() => {
-                const next = toggleScreen(options, screens, screen.key);
-                set('allScreens', next.allScreens);
-                set('screensOff', next.screensOff);
-              }}
+              onToggle={() => apply(toggleScreen(options, screens, screen.key))}
             />
           );
         })}

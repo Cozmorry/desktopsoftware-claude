@@ -60,5 +60,8 @@ export type ViewId =
   | 'widgetBar'
   | 'widgetPanels'
   | 'widgetKeys'
-  | 'widgetAll'
+  | 'widgetWindows'
+  | 'widgetAlerts'
+  | 'widgetAccounts'
+  | 'widgetInside'
   | 'settings';

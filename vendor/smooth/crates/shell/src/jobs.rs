@@ -572,8 +572,10 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
         let blurred = screens
             .into_iter()
             .map(|(id, x, y, w, h)| {
-                let mut p = os::wallpaper::pixels(&os::wallpaper::current(x + w / 2, y + h / 2), (w / 8).max(1) as u32, (h / 8).max(1) as u32);
+                let mut p = os::wallpaper::shown(&os::wallpaper::current(x + w / 2, y + h / 2), (x, y, w, h), (w / 8).max(1) as u32, (h / 8).max(1) as u32);
                 p.blur(9);
+                // Blur washes colours out; the live glass puts some life back as well.
+                p.saturate(1.35);
                 (id, p)
             })
             .collect();

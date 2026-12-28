@@ -684,3 +684,4 @@ Manage accounts = アカウントの管理
 Writing the memory of {} to a file = {} のメモリをファイルに書き込んでいます
 The memory of {} is in a file = {} のメモリをファイルに保存しました
 Programs with administrator rights need the Task Manager of Windows = 管理者権限のプログラムには Windows のタスク マネージャーが必要です
+Helper: brings the Windows taskbar back = 補助: Windows のタスクバーを元に戻します

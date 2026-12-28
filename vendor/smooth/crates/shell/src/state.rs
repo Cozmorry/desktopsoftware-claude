@@ -2,7 +2,7 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Config, Island};
+use smooth_core::config::{Agents, AppsOn, Config, Island, Theme};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -73,6 +73,8 @@ pub enum Menu {
     /// The languages to choose from.
     Language,
     Stash(u64),
+    /// Utility: a notification in the home panel.
+    Note(u32),
     /// Utility: a row of the task manager, how important a process is, and which processors it may use.
     Task(crate::views::taskman::Key),
     Priority(crate::views::taskman::Which),
@@ -468,6 +470,15 @@ pub struct State {
 }
 
 impl State {
+    /// Utility: the accent of Windows, as it looks on what is shown.
+    pub fn windows_accent(&self) -> Option<Color> {
+        let dark = match self.cfg.look.theme {
+            Theme::Dark => true,
+            Theme::Light => false,
+            Theme::Auto => self.look.dark,
+        };
+        self.look.accent.map(|(on_dark, on_light)| if dark { smooth_core::color::readable(smooth_core::color::rgb(on_dark)) } else { smooth_core::color::rgb(on_light) })
+    }
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();

@@ -683,3 +683,4 @@ Manage accounts = 계정 관리
 Writing the memory of {} to a file = {}의 메모리를 파일에 쓰는 중
 The memory of {} is in a file = {}의 메모리가 파일에 있습니다
 Programs with administrator rights need the Task Manager of Windows = 관리자 권한 프로그램에는 Windows 작업 관리자가 필요합니다
+Helper: brings the Windows taskbar back = 도우미: Windows 작업 표시줄을 되돌립니다

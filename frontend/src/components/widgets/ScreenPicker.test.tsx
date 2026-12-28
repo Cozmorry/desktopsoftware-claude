@@ -11,7 +11,7 @@ const one: WidgetScreen = { key: 'DISPLAY#A', number: 1, name: 'EK220Q H3', prim
 const two: WidgetScreen = { ...one, key: 'DISPLAY#B', number: 2, name: 'LM22-B201SW', primary: false, x: 1920 };
 
 function open(screens: WidgetScreen[], options: Partial<WidgetOptions> = {}) {
-  useWidgetsStore.setState({ status: { screens } as WidgetStatus, pending: {}, busy: null, error: null });
+  useWidgetsStore.setState({ status: { screens } as WidgetStatus, pending: {}, busy: null, error: null, steps: [] });
   render(<ScreenPicker options={{ ...WIDGET_DEFAULTS, ...options }} />);
 }
 

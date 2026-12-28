@@ -20,6 +20,8 @@ interface UiState {
   pendingSearch: string | null;
   /** Temporarily expanded while the pointer is over a collapsed sidebar. */
   sidebarPeek: boolean;
+  /** The search of the whole app (Ctrl + K). */
+  searchOpen: boolean;
   navigate: (view: ViewId) => void;
   /** Alias of `navigate`, kept for existing callers. */
   setView: (view: ViewId) => void;
@@ -29,6 +31,7 @@ interface UiState {
   goForward: () => void;
   setPendingSearch: (search: string | null) => void;
   setSidebarPeek: (peek: boolean) => void;
+  setSearchOpen: (open: boolean) => void;
 }
 
 /** Mode and remembered page after showing `view` (shared pages keep the mode). */
@@ -52,6 +55,7 @@ export const useUiStore = create<UiState>((set, get) => {
     forward: [],
     pendingSearch: null,
     sidebarPeek: false,
+    searchOpen: false,
     navigate,
     setView: navigate,
     switchMode: (mode) => {
@@ -74,5 +78,6 @@ export const useUiStore = create<UiState>((set, get) => {
     },
     setPendingSearch: (pendingSearch) => set({ pendingSearch }),
     setSidebarPeek: (sidebarPeek) => set({ sidebarPeek }),
+    setSearchOpen: (searchOpen) => set({ searchOpen }),
   };
 });
