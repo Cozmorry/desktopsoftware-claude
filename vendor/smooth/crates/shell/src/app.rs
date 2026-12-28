@@ -381,6 +381,10 @@ impl App {
             quit: false,
         };
         a.tidy();
+        if !a.run.trial && store::read(&file("config.toml")).is_some_and(|t| !Config::knows_the_new(&t)) {
+            a.unsaved.config = true;
+            a.after(Tick::Save, 1000);
+        }
         if a.st.stash.forget_codes() {
             a.unsaved.stash = true;
             a.after(Tick::Save, 1000);

@@ -298,6 +298,8 @@ pub struct Look {
 pub struct Bar {
     pub edge: Edge,
     pub order: Vec<Island>,
+    /// Utility: islands that came later were put on the bar once: this many times so far. Whoever takes them off again keeps them off.
+    pub offered: u32,
     pub all_screens: bool,
     /// Utility: of all screens, those that have no bar and keep the taskbar of Windows. By `ScreenName::key`.
     pub screens_off: Vec<String>,
@@ -609,7 +611,8 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Pill, Apps, Cpu, Tray, Status, Ai, ShowDesktop],
+            order: vec![Disk, Memory, Find, Pill, Apps, Cpu, Downloads, Voice, Tray, Status, Ai, ShowDesktop],
+            offered: 1,
             all_screens: true,
             screens_off: vec![],
             apps_on: AppsOn::Everywhere,
@@ -760,7 +763,23 @@ impl Config {
             // A slip made by hand would otherwise be lost for good with the next change.
             let _ = std::fs::copy(path, path.with_extension("broken.toml"));
         }
-        Config::parse(&t)
+        Config::parse(&t).offer(&t)
+    }
+    /// Utility: whether this file has been told of the islands that came later.
+    pub fn knows_the_new(text: &str) -> bool {
+        text.parse::<toml::Table>().is_ok_and(|t| t.get("bar").and_then(|b| b.get("offered")).is_some())
+    }
+    /// Utility: put the islands on the bar that an older version did not have, unless that has been done.
+    fn offer(mut self, text: &str) -> Config {
+        if !Config::knows_the_new(text) {
+            for i in [Island::Find, Island::Downloads, Island::Voice] {
+                if !self.bar.order.contains(&i) {
+                    self.bar.put(i);
+                }
+            }
+            self.bar.offered = Bar::default().offered;
+        }
+        self
     }
     /// Utility: the file once more, for a copy that runs already. `None` if it is gone or makes no sense: then that copy
     /// keeps what it has, rather than starting over and writing that down.
@@ -770,7 +789,7 @@ impl Config {
         if !good {
             let _ = std::fs::copy(path, path.with_extension("broken.toml"));
         }
-        good.then(|| Config::parse(&text))
+        good.then(|| Config::parse(&text).offer(&text))
     }
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         let text = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
@@ -834,9 +853,24 @@ mod tests {
         assert_eq!((c.search.browser.as_str(), c.search.window), ("opera-gx", WebSize::Large));
         assert!(Config::parse("[search]\nbrowser = \"x\\\" --y\"").search.browser.is_empty());
         let mut bar = Bar::default();
+        bar.order.retain(|i| *i != Island::Find);
         bar.put(Island::Find);
         let pill = bar.order.iter().position(|i| *i == Island::Pill).unwrap();
         assert_eq!(bar.order[pill - 1], Island::Find);
+    }
+
+    #[test]
+    fn new_islands_are_put_on_an_older_bar_once() {
+        let old = "[bar]\norder = [\"disk\", \"pill\", \"apps\", \"status\", \"show-desktop\"]";
+        use Island::*;
+        let mut c = Config::parse(old).offer(old);
+        assert_eq!(c.bar.order, [Disk, Find, Pill, Apps, Status, Downloads, Voice, ShowDesktop]);
+        // Somebody does not want them: that stays, also after the next start.
+        c.bar.order.retain(|i| !matches!(i, Find | Voice));
+        let text = toml::to_string_pretty(&c).unwrap();
+        assert!(Config::knows_the_new(&text));
+        assert_eq!(Config::parse(&text).offer(&text).bar.order, c.bar.order);
+        assert_eq!(Config::parse("").offer("").bar.order, Bar::default().order);
     }
 
     #[test]

@@ -439,9 +439,12 @@ const GLASS_APPS: &[&str] = &[
 const DEFAULT_ISLANDS: &[&str] = &[
     "disk",
     "memory",
+    "search",
     "pill",
     "apps",
     "cpu",
+    "downloads",
+    "voice",
     "tray",
     "status",
     "ai",
@@ -762,6 +765,11 @@ pub fn write(path: &Path, patch: &Map<String, Json>) -> Result<(), WidgetError> 
         match item.ok_or_else(invalid)? {
             Item::None => drop(section.remove(field.key)),
             item => drop(section.insert(field.key, item)),
+        }
+        // The widgets put new islands on an older bar once. Whoever chooses them
+        // here has seen the new ones.
+        if name == "islands" && !section.contains_key("offered") {
+            section.insert("offered", value(1));
         }
     }
     let failed = |error: std::io::Error| WidgetError::Settings(error.to_string());

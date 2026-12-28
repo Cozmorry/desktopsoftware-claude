@@ -115,9 +115,9 @@ export function homeBands(layers: Rendering['layers'], options: WidgetOptions): 
 /** `n` pixels of the painted screen. `--u` is set by whoever shows it. */
 export const u = (n: number) => `calc(var(--u) * ${n})`;
 
-/** The picture of an island, for those the program has painted. */
+/** The picture of an island, for those the program has painted. In the program the search button is called `Find`. */
 export function islandLayer(rendering: Rendering, id: string): Layer | undefined {
-  return rendering.layers[`bar/${id.replace('-', '')}`];
+  return rendering.layers[`bar/${id === 'search' ? 'find' : id.replace('-', '')}`];
 }
 
 /** Width of the painted bar with these islands. */
