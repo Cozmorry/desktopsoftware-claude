@@ -213,6 +213,8 @@ pub struct Out {
     pub ring: Option<(Rect, f32)>,
     pub sprites: Vec<Sprite>,
     pub wave: Option<(Rect, Color)>,
+    /// Utility: the bars go up and down by themselves, without anybody listening.
+    pub dance: bool,
     pub thumbs: Vec<(isize, Rect)>,
     /// Text too long for its place: it scrolls by.
     pub marquee: Option<(Rect, String, TextStyle)>,

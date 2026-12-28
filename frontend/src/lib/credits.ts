@@ -95,6 +95,13 @@ export const CREDITS: Credit[] = [
     note: 'Proposed both for Smooth (840 and 865). Thank you, ChamathSadaru.',
   },
   {
+    project: 'Dynamic island at the top',
+    by: 'dayumcodes',
+    url: 'https://github.com/fursonek/smooth/pull/45',
+    note: 'How the glass of the widgets hangs from the edge of the screen is from this proposal for Smooth. Thank you, dayumcodes.',
+    license: 'GPL-3.0',
+  },
+  {
     project: 'Original idea',
     by: 'phenomenal911',
     url: 'https://github.com/phenomenal911',

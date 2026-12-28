@@ -28,6 +28,8 @@ enum Kind {
     GlassApps,
     /// Who is watched for downloads; all of them by default.
     DownloadSources,
+    /// What the dynamic island shows; all of it by default.
+    Activities,
     /// Free text of at most so many characters; empty by default.
     Text(usize),
     /// Default, smallest and largest value.
@@ -389,6 +391,32 @@ const FIELDS: &[Field] = &[
         Kind::DownloadSources,
     ),
     field("downloadsTell", "downloads", "tell", Kind::Switch(true)),
+    // Ours: the dynamic island at the top of the screen.
+    field("notchOn", "notch", "on", Kind::Switch(false)),
+    field("notchShow", "notch", "show", Kind::Activities),
+    field(
+        "notchScreens",
+        "notch",
+        "screens",
+        Kind::Choice(&["main", "active", "every"]),
+    ),
+    field(
+        "notchWhen",
+        "notch",
+        "when",
+        Kind::Choice(&["running", "always", "news"]),
+    ),
+    field("notchSeconds", "notch", "seconds", Kind::Whole(10, 3, 60)),
+    field("notchHover", "notch", "hover", Kind::Switch(true)),
+    field("notchBarToo", "notch", "bar_too", Kind::Switch(false)),
+    field("notchGames", "notch", "games", Kind::Switch(false)),
+    field(
+        "notchLook",
+        "notch",
+        "look",
+        Kind::Choice(&["black", "glass"]),
+    ),
+    field("notchSize", "notch", "size", Kind::Share(1.0, 0.8, 1.4)),
     // Ours: cards on the wallpaper and on the picture of the lock screen.
     field("desktopOn", "desktop", "on", Kind::Switch(false)),
     field("lockOn", "desktop", "lock", Kind::Switch(false)),
@@ -421,6 +449,22 @@ const ISLANDS: &[&str] = &[
     "search",
     "downloads",
 ];
+/// What the dynamic island can show.
+const ACTIVITIES: &[&str] = &[
+    "calls",
+    "voice",
+    "timer",
+    "agents",
+    "camera",
+    "downloads",
+    "music",
+    "events",
+    "messages",
+    "devices",
+    "charging",
+    "volume",
+];
+
 /// Where downloads can be seen.
 const DOWNLOAD_SOURCES: &[&str] = &[
     "steam",
@@ -484,6 +528,7 @@ impl Kind {
             Kind::Islands => json!(DEFAULT_ISLANDS),
             Kind::GlassApps => json!(GLASS_APPS),
             Kind::DownloadSources => json!(DOWNLOAD_SOURCES),
+            Kind::Activities => json!(ACTIVITIES),
             Kind::Text(_) => json!(""),
             Kind::Whole(default, ..) => json!(default),
             Kind::Share(default, ..) => json!(default),
@@ -537,7 +582,11 @@ impl Kind {
             }
             Kind::Cards => crate::cards::read(item),
             // What a newer version added is passed on as it is.
-            Kind::Islands | Kind::GlassApps | Kind::DownloadSources | Kind::List(_) => item
+            Kind::Islands
+            | Kind::GlassApps
+            | Kind::DownloadSources
+            | Kind::Activities
+            | Kind::List(_) => item
                 .as_array()?
                 .iter()
                 .map(|island| island.as_str().map(Json::from))
@@ -623,6 +672,7 @@ impl Kind {
             }
             Kind::GlassApps => names(new, GLASS_APPS)?,
             Kind::DownloadSources => names(new, DOWNLOAD_SOURCES)?,
+            Kind::Activities => names(new, ACTIVITIES)?,
         })
     }
 }
@@ -973,7 +1023,8 @@ mod tests {
             "/../../vendor/smooth/crates/core/src"
         );
         let source = std::fs::read_to_string(format!("{folder}/config.rs")).unwrap()
-            + &std::fs::read_to_string(format!("{folder}/desk.rs")).unwrap();
+            + &std::fs::read_to_string(format!("{folder}/desk.rs")).unwrap()
+            + &std::fs::read_to_string(format!("{folder}/notch.rs")).unwrap();
         for field in FIELDS {
             assert!(
                 source.contains(&format!("pub {}: ", field.key)),
@@ -982,6 +1033,16 @@ mod tests {
                 field.key
             );
         }
+        // All that the dynamic island can show, in the same order.
+        let known = std::fs::read_to_string(format!("{folder}/notch.rs")).unwrap();
+        let list = known.split("pub const ALL").nth(1).unwrap();
+        let list = list.split("];").next().unwrap().to_lowercase();
+        let named: Vec<&str> = list
+            .split("activity::")
+            .skip(1)
+            .map(|name| name.split(',').next().unwrap())
+            .collect();
+        assert_eq!(named, ACTIVITIES);
         for language in LANGUAGES.iter().filter(|code| **code != "auto") {
             assert!(
                 std::path::Path::new(&format!("{folder}/lang/{language}.txt")).is_file(),

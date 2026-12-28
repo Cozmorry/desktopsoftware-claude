@@ -5,6 +5,7 @@ use crate::views::bar;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{Edge, Island};
 use smooth_core::layout::{balanced, fit_apps, grow, hold_middle, row, Item, Placed};
+use smooth_core::notch::Activity;
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
@@ -21,8 +22,9 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let mut wanted = st.cfg.bar.order.clone();
     let open = grown.map(|g| g.0);
     wanted.retain(|i| match i {
-        Island::Downloads => !st.downloads.is_empty() || open == Some(*i),
-        Island::Voice => st.voice.is_some(),
+        // What the island at the top shows has left the bar.
+        Island::Downloads => !st.downloads.is_empty() && !st.cfg.notch.takes(Activity::Downloads) || open == Some(*i),
+        Island::Voice => st.voice.is_some() && !st.cfg.notch.takes(Activity::Voice),
         _ => true,
     });
     let order = &if centred { balanced(&wanted, st.cfg.bar.tray_room(), ctx.w) } else { wanted };

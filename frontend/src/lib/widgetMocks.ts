@@ -87,6 +87,7 @@ export async function mockWidgets(command: string, args?: Record<string, unknown
     case 'widgets_choose_picture':
       return 'C:\\Pictures\\Lighthouse.jpg';
     case 'widgets_arrange':
+    case 'widgets_try_island':
       return undefined;
     case 'widgets_start':
       Object.assign(status, { running: true, trial: args?.trial === true, taskbarHidden: args?.trial !== true });

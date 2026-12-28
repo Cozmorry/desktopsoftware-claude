@@ -7,6 +7,7 @@ use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
+use smooth_core::notch::Activity;
 use smooth_core::release::{Release, Version};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
@@ -45,6 +46,8 @@ pub enum What {
     Tip(String),
     /// Utility: a notification at the top of the screen.
     Note,
+    /// Utility: the island at the top of the screen.
+    Notch(crate::notch::Face),
     /// Utility: one on the desktop.
     Card(Box<crate::views::desk::Card>),
     Settings(Page),
@@ -97,6 +100,8 @@ pub enum Page {
     Look,
     Bar,
     Home,
+    /// Utility: the island at the top of the screen.
+    Notch,
     Search,
     Alerts,
     Keys,
@@ -106,7 +111,7 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Notch, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -157,6 +162,8 @@ pub enum Slide {
     IconSize,
     /// Utility: how loud the program of the call is.
     Voice,
+    /// Utility: how large the island at the top is.
+    Notch,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -215,6 +222,8 @@ pub enum Act {
     EndProcess(u32),
     /// Utility: something with a card on the desktop.
     Desk(crate::desk::Do),
+    /// Utility: something in the island at the top of the screen.
+    Notch(crate::notch::Do),
     /// Utility: something in the task manager.
     Task(crate::views::taskman::Do),
     Window(isize),
@@ -464,6 +473,8 @@ pub struct State {
     /// Utility: the cards on the desktop, and who chooses the picture of the lock screen.
     pub desk: crate::desk::DeskState,
     pub lock_source: os::lockscreen::Source,
+    /// Utility: the island at the top of the screen.
+    pub notch: crate::notch::NotchState,
 
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
@@ -625,6 +636,7 @@ impl State {
             tm: Default::default(),
             desk: Default::default(),
             lock_source: Default::default(),
+            notch: Default::default(),
             notes: vec![],
             notes_denied: false,
             toast: None,
@@ -745,30 +757,36 @@ impl State {
     }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
-        let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now && !self.cfg.alerts.island);
+        let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now && !self.cfg.alerts.island && !self.notch_says());
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
-        if self.volume_until.is_some_and(|t| t > now) {
+        // Utility: what is shown at the top of the screen has left the pill.
+        let gone = |a| self.cfg.notch.takes(a);
+        if self.volume_until.is_some_and(|t| t > now) && !gone(Activity::Volume) {
             Pill::Volume
         } else if shot.is_some() && shot > toast {
             // Of these two whichever came last.
             Pill::Shot
         } else if toast.is_some() {
             Pill::Toast
-        } else if self.code.as_ref().is_some_and(|c| c.until > now) {
+        } else if self.code.as_ref().is_some_and(|c| c.until > now) && !gone(Activity::Messages) {
             Pill::Code
-        } else if self.timer.is_some() {
+        } else if self.timer.is_some() && !gone(Activity::Timer) {
             Pill::Timer
-        } else if self.track.as_ref().is_some_and(|t| t.playing) {
+        } else if self.track.as_ref().is_some_and(|t| t.playing) && !gone(Activity::Music) {
             Pill::Media
-        } else if let Some((start, title)) = self.next_event() {
+        } else if let Some((start, title)) = self.next_event().filter(|_| !gone(Activity::Events)) {
             Pill::Next(start, title.into())
-        } else if !self.busy_agents().is_empty() {
+        } else if !self.busy_agents().is_empty() && !gone(Activity::Agents) {
             Pill::Agents
-        } else if self.track.is_some() {
+        } else if self.track.is_some() && !gone(Activity::Music) {
             Pill::Media
         } else {
             Pill::Idle
         }
+    }
+    /// Utility: has the word that is said now left the pill for the island at the top?
+    pub fn notch_says(&self) -> bool {
+        self.toast.as_ref().is_some_and(|t| self.cfg.notch.takes(crate::views::notch::kind_of(t)))
     }
     /// Utility: the download the panel is about: the only one, or the one that was chosen.
     pub fn download_shown(&self) -> Option<&os::downloads::Download> {
@@ -851,10 +869,37 @@ mod tests {
         assert_eq!(shown(&st, 1), "pin0 a2 b1");
     }
     #[test]
+    fn what_the_top_shows_leaves_the_pill_and_comes_back() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let soon = Instant::now() + Duration::from_secs(60);
+        let note = os::notify::Note { id: 1, app: "Mail".into(), aumid: "mail".into(), title: "Hello".into(), body: String::new(), at: 0, face: None, link: None };
+        let track = os::media::Track { app: String::new(), title: "Song".into(), artist: String::new(), cover: None, playing: true, position: 0.0, duration: 9.0, at: Instant::now(), can_next: false, can_prev: false, can_seek: false, sources: 1 };
+        (st.volume_until, st.timer, st.track) = (Some(soon), Some(Timer { total: 60, ends: soon, paused: None, focus: false }), Some(track));
+        st.toast = Some(Toast { note, until: soon, to: To::Sender });
+        // One after the other, as if what is in front were over.
+        let all = |st: &mut State| {
+            let mut v = vec![st.pill()];
+            let (volume, toast, timer) = (st.volume_until.take(), st.toast.take(), st.timer.take());
+            v.push(st.pill());
+            (st.volume_until, st.toast, st.timer) = (volume, toast, timer);
+            v
+        };
+        assert_eq!(all(&mut st), [Pill::Volume, Pill::Media]);
+        st.cfg.notch.on = true;
+        assert_eq!(all(&mut st), [Pill::Idle, Pill::Idle], "all of it is at the top");
+        st.cfg.notch.toggle(Activity::Messages);
+        st.cfg.notch.toggle(Activity::Music);
+        assert_eq!(all(&mut st), [Pill::Toast, Pill::Media], "what is switched off there stays here");
+        st.cfg.notch = smooth_core::notch::Notch { on: true, bar_too: true, ..Default::default() };
+        assert_eq!(all(&mut st), [Pill::Volume, Pill::Media], "on both");
+        st.cfg.notch = Default::default();
+        assert_eq!(all(&mut st), [Pill::Volume, Pill::Media], "and back");
+    }
+    #[test]
     fn a_holiday_lasts_all_day() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         let d = Date::new(2026, 12, 24);
-        st.events = vec![Event { title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true }];
+        st.events = vec![Event { title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true, link: None }];
         for day in [d, d.add(1)] {
             let v = st.agenda(day);
             assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
@@ -869,7 +914,7 @@ mod tests {
         st.now = d.at(14 * 60 + 30);
         st.own = vec![own("Later", d.at(16 * 60)), own("Dentist", d.at(15 * 60))];
         assert_eq!(st.pill(), Pill::Next(d.at(15 * 60), "Dentist".into()));
-        st.events = vec![Event { title: "Call".into(), place: String::new(), start: d.at(14 * 60 + 45), end: d.at(15 * 60), all_day: false }];
+        st.events = vec![Event { title: "Call".into(), place: String::new(), start: d.at(14 * 60 + 45), end: d.at(15 * 60), all_day: false, link: None }];
         assert_eq!(st.pill(), Pill::Next(d.at(14 * 60 + 45), "Call".into()));
         // One without a time is kept at midnight, and does not start then.
         st.now = d.at(23 * 60 + 30);

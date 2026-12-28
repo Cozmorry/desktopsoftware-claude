@@ -19,6 +19,21 @@ pub struct Event {
     pub start: i64,
     pub end: i64,
     pub all_day: bool,
+    /// Utility: where one takes part, if it is a meeting on the internet.
+    pub link: Option<String>,
+}
+
+/// Utility: the address of a meeting in a text. Whatever a calendar from the internet says, only places that are known for
+/// meetings count, and nothing is opened before somebody clicks.
+pub fn meeting(text: &str) -> Option<String> {
+    const HOSTS: [&str; 9] = ["meet.google.com", "teams.microsoft.com", "teams.live.com", "zoom.us", "webex.com", "whereby.com", "meet.jit.si", "meet.proton.me", "gotomeeting.com"];
+    let ends = |c: char| c.is_whitespace() || c.is_control() || matches!(c, '<' | '>' | '"' | '\\' | '|' | '^' | '`' | '{' | '}');
+    text.match_indices("https://").find_map(|(at, _)| {
+        let url = text[at..].split(ends).next()?.trim_end_matches(['.', ',', ')', ';']);
+        let host = url["https://".len()..].split(['/', '?', '#']).next()?;
+        let own = |h: &str| host == h || host.strip_suffix(h).is_some_and(|sub| sub.ends_with('.') && !sub.contains(['@', ':']));
+        (url.len() < 1000 && HOSTS.iter().any(|h| own(h))).then(|| url.to_string())
+    })
 }
 
 #[derive(Default, Clone)]
@@ -36,6 +51,7 @@ struct Raw<'a> {
     recurrence_id: Option<i64>,
     uid: String,
     cancelled: bool,
+    link: Option<String>,
 }
 
 fn unescape(s: &str) -> String {
@@ -214,7 +230,11 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
         let Some(r) = cur.as_mut().filter(|_| nested == 0) else { continue };
         match name.as_str() {
             "SUMMARY" => r.title = unescape(val).chars().take(TITLE).collect(),
-            "LOCATION" => r.place = unescape(val).chars().take(PLACE).collect(),
+            "LOCATION" => {
+                r.place = unescape(val).chars().take(PLACE).collect();
+                r.link = meeting(&r.place).or(r.link.take());
+            }
+            "URL" | "DESCRIPTION" | "X-GOOGLE-CONFERENCE" | "X-MICROSOFT-SKYPETEAMSMEETINGURL" if r.link.is_none() => r.link = meeting(&unescape(val)),
             "DTSTART" => r.start = read(params, val),
             "DTEND" => r.end = local(params, val),
             "DURATION" => r.length = length(val),
@@ -255,7 +275,7 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
                 if out.len() == EVENTS {
                     break;
                 }
-                out.push(Event { title: r.title.clone(), place: r.place.clone(), start: s, end: s + len, all_day });
+                out.push(Event { title: r.title.clone(), place: r.place.clone(), start: s, end: s + len, all_day, link: r.link.clone() });
             }
         }
     }
@@ -593,6 +613,17 @@ mod tests {
         assert_eq!(len("DTSTART:20261222T090000\r\nDTEND:20261222T100000\r\nDURATION:PT5H"), [60], "DTEND wins");
         for bad in ["P1M", "PT", "P", "-PT1H", "PT1H5", "PTXH"] {
             assert_eq!(len(&format!("DTSTART:20261222T090000\r\nDURATION:{bad}")), [0], "{bad}");
+        }
+    }
+    #[test]
+    fn a_meeting_on_the_internet_has_an_address() {
+        let one = |line: &str| events(&format!("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20260514T100000\r\n{line}\r\nEND:VEVENT\r\nEND:VCALENDAR"), Date::new(2026, 5, 14), Date::new(2026, 5, 15), &|u| u).remove(0);
+        let e = one("LOCATION:https://meet.google.com/abc-defg-hij");
+        assert_eq!((e.place.as_str(), e.link.as_deref()), ("https://meet.google.com/abc-defg-hij", Some("https://meet.google.com/abc-defg-hij")));
+        assert_eq!(one("DESCRIPTION:Join here:\\nhttps://us02web.zoom.us/j/123?pwd=a.b\\n\\nSee you").link.as_deref(), Some("https://us02web.zoom.us/j/123?pwd=a.b"));
+        assert_eq!(one("X-MICROSOFT-SKYPETEAMSMEETINGURL:https://teams.microsoft.com/l/meetup-join/19%3a").link.as_deref(), Some("https://teams.microsoft.com/l/meetup-join/19%3a"));
+        for no in ["LOCATION:Small room", "DESCRIPTION:https://example.com/zoom.us/", "LOCATION:http://zoom.us/j/1", "LOCATION:https://evilzoom.us/j/1", "LOCATION:https://zoom.us@evil.example/j", "LOCATION:https://a@b.zoom.us/j"] {
+            assert_eq!(one(no).link, None, "{no}");
         }
     }
     #[test]

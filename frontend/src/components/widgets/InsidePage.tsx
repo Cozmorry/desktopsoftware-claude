@@ -6,7 +6,7 @@ import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions, WidgetStatus } from '../../types/widgets';
 import { Button } from '../ui/Button';
 import { GlassCard } from '../ui/GlassCard';
-import { ISLANDS, partsFor } from './catalog';
+import { ACTIVITIES, ISLANDS, partsFor } from './catalog';
 import { KEYS, MOUSE, TOOLS } from './features';
 import type { Tool } from './features';
 import { useRendering } from './rendering';
@@ -78,6 +78,7 @@ function Inside({ status, options }: { status: WidgetStatus; options: WidgetOpti
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const fits = (...texts: string[]) => words.every((word) => texts.join(' ').toLowerCase().includes(word));
   const tools = TOOLS.filter(({ name, what, battery }) => (status.hasBattery || !battery) && fits(name, what));
+  const activities = ACTIVITIES.filter(({ label, hint }) => fits('dynamic island', label, hint));
   const islands = ISLANDS.filter(({ label, hint }) => fits(label, hint));
   const panels = partsFor(status.hasBattery).filter(({ name, what }) => fits(name, what));
   const [keys, mouse] = [KEYS.filter((pair) => fits(...pair)), MOUSE.filter((pair) => fits(...pair))];
@@ -92,7 +93,7 @@ function Inside({ status, options }: { status: WidgetStatus; options: WidgetOpti
           onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => event.key === 'Escape' && setQuery('')}
         />
       </div>
-      {tools.length + islands.length + panels.length + keys.length + mouse.length === 0 && (
+      {tools.length + islands.length + activities.length + panels.length + keys.length + mouse.length === 0 && (
         <GlassCard><p className="py-6 text-center text-[13px] text-muted">Nothing matches “{query.trim()}”.</p></GlassCard>
       )}
       {card(tools.length, 'Tools in quick settings', 'Click the date on the bar, or press Win + A.', <ul className={GRID}>{tools.map(({ name, what, icon }) => <Feature key={name} name={name} what={what} icon={icon} />)}</ul>)}
@@ -101,6 +102,14 @@ function Inside({ status, options }: { status: WidgetStatus; options: WidgetOpti
           {islands.map(({ id, label, hint, icon, fixed }) => {
             const on = options.islands.includes(id);
             return <Feature key={id} icon={icon} name={label} what={hint} state={{ on, text: fixed ? 'Always on the bar' : on ? 'On the bar' : 'Not on the bar' }} />;
+          })}
+        </ul>
+      ))}
+      {card(activities.length, 'In the dynamic island', 'At the top of the screen, only while it goes on.', (
+        <ul className={GRID}>
+          {activities.map(({ id, label, hint, icon }) => {
+            const on = options.notchOn && options.notchShow.includes(id);
+            return <Feature key={id} icon={icon} name={label} what={hint} state={{ on, text: on ? 'Shown there' : 'Off' }} />;
           })}
         </ul>
       ))}

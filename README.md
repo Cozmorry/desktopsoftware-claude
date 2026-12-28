@@ -95,6 +95,9 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
 - Downloads of Steam, Epic, the Microsoft Store, browsers and more on the bar, with
   speed and time left; a voice chat button while you are on Discord or in another call;
   and a search button that opens your browser in a small window.
+- A dynamic island at the top of the screen, if you switch it on: music, calls,
+  downloads, messages, timer, headphones and more, up to four at once, and only while
+  they go on.
 - Cards on your desktop and lock screen: clock, calendar, to-dos, notes, weather, photos
   and more, arranged in an editor that shows your screen.
 - Behind a maximised app the bar takes that app's colour, or one you pick.
@@ -265,6 +268,7 @@ motion are that work.
 | Names of ATK, VXE and VGN mice: [ATK Control](https://github.com/NasirA1991/atk-control) | [NasirA1991](https://github.com/NasirA1991) | MIT |
 | Proportions of the 3D window switchers: [Alt+Tab Flip 3D](https://github.com/ramensoftware/windhawk-mods/blob/main/mods/alt-tab-flip-3d.wh.cpp), a mod for Windhawk | [caliberda](https://github.com/cesarkali) | MIT |
 | Ideas for [Smooth](https://github.com/fursonek/smooth/pulls): device batteries, shadow controls, notification island | [piotr-krupa](https://github.com/piotr-krupa), [ChamathSadaru](https://github.com/ChamathSadaru) | |
+| Dynamic island at the top of the screen, how it hangs from the edge: [a proposal for Smooth](https://github.com/fursonek/smooth/pull/45) | [dayumcodes](https://github.com/dayumcodes) | GPL-3.0 |
 | Names and layouts of NVIDIA's colour functions: [NvAPIWrapper](https://github.com/falahati/NvAPIWrapper) (facts only, no code) | [falahati](https://github.com/falahati) | LGPL-3.0 |
 | AMD's colour functions: [Display Library SDK](https://github.com/GPUOpen-LibrariesAndSDKs/display-library) | [AMD (GPUOpen)](https://github.com/GPUOpen-LibrariesAndSDKs) | MIT |
 | Original idea | [phenomenal911](https://github.com/phenomenal911) | |

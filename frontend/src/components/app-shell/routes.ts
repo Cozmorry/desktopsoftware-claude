@@ -25,6 +25,7 @@ import {
   ListChecks,
   Palette,
   PanelBottom,
+  Pill,
   RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
@@ -280,6 +281,12 @@ export const ROUTES: RouteDef[] = [
     lead: 'Desktop and lock screen.', sub: 'Cards on your wallpaper, and how Alt + Tab looks.',
     keywords: 'alt tab window switcher flip 3d cover flow widgets desktop cards wallpaper lock screen clock calendar notes sticky to do weather music photo weekday title gadgets rainmeter',
     page: named(() => import('../widgets/SettingsPages'), 'WidgetDesktopPage'),
+  },
+  {
+    id: 'widgetNotch', mode: 'widgets', label: 'Dynamic island', group: 'see', icon: Pill,
+    lead: 'Dynamic island.', sub: 'What goes on right now, at the top of the screen.',
+    keywords: 'widgets dynamic island notch top iphone mac nook live activities music calls discord airpods battery downloads messages ai agents timer pill',
+    page: named(() => import('../widgets/SettingsPages'), 'WidgetNotchPage'),
   },
   {
     id: 'widgetPanels', mode: 'widgets', label: 'Panels & search', group: 'open', icon: LayoutPanelLeft,

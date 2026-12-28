@@ -232,6 +232,7 @@ impl App {
             }
             Act::Task(d) => self.task(d, at),
             Act::Desk(d) => self.desk_do(d),
+            Act::Notch(d) => self.notch_do(d, at),
             Act::Window(h) => {
                 self.close(false);
                 wins::activate(h);
@@ -596,7 +597,7 @@ impl App {
         }
     }
     /// A click on something an app said: bring it forward. Unlike a click on its icon, this never puts it away.
-    fn show(&mut self, id: &str) {
+    pub fn show(&mut self, id: &str) {
         // On whatever screen it is.
         let all: Vec<isize> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd).is_some_and(|o| o == id)).map(|w| w.hwnd).collect();
         let Some(w) = smooth_core::tasks::to_show(&all, self.st.active) else {

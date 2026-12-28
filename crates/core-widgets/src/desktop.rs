@@ -447,6 +447,17 @@ impl Desktop {
         }
     }
 
+    /// Shows a sample in the dynamic island for a few seconds, also while that is off.
+    pub fn try_island(&self, what: &str) -> Result<(), WidgetError> {
+        if !matches!(what, "call" | "music" | "download" | "message") {
+            return Err(desktop_error("there is no such sample"));
+        }
+        match self.running() {
+            Some((pid, _)) if self.is_current(pid) => self.run(&["--notch-test", what]).map(drop),
+            _ => Err(desktop_error("turn the widgets on first")),
+        }
+    }
+
     /// Sets a settings file that can't be read aside and starts with a new one.
     pub fn repair(&self) -> Result<(), WidgetError> {
         let file = self.settings_file();

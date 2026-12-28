@@ -11,6 +11,7 @@ import { Button } from '../ui/Button';
 import { Skeleton } from '../ui/Display';
 import { GlassCard } from '../ui/GlassCard';
 import { DesktopPreview } from './DesktopPreview';
+import { NotchPreview } from './NotchPreview';
 import { useRendering } from './rendering';
 import { SettingRow } from './SettingRow';
 import { SETTING_PAGES } from './settings';
@@ -59,6 +60,7 @@ const PREVIEWS: Partial<Record<ViewId, { beside: boolean; show: (options: Widget
   widgetBar: { beside: false, show: (options) => <DesktopPreview options={options} panels={false} /> },
   widgetLook: { beside: true, show: (options) => <DesktopPreview options={options} /> },
   widgetPanels: { beside: true, show: (options) => <HomePreview options={options} /> },
+  widgetNotch: { beside: true, show: (options) => <NotchPreview options={options} /> },
 };
 
 function Page({ view, options }: { view: ViewId; options: WidgetOptions }) {
@@ -109,6 +111,7 @@ export const WidgetBarPage = () => <SettingsPage view="widgetBar" />;
 export const WidgetLookPage = () => <SettingsPage view="widgetLook" />;
 export const WidgetWindowsPage = () => <SettingsPage view="widgetWindows" />;
 export const WidgetDesktopPage = () => <SettingsPage view="widgetDesktop" />;
+export const WidgetNotchPage = () => <SettingsPage view="widgetNotch" />;
 export const WidgetPanelsPage = () => <SettingsPage view="widgetPanels" />;
 export const WidgetAlertsPage = () => <SettingsPage view="widgetAlerts" />;
 export const WidgetKeysPage = () => <SettingsPage view="widgetKeys" />;

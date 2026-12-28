@@ -7,6 +7,7 @@ import { Button, IconButton } from '../ui/Button';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Switch } from '../ui/Switch';
 import { AccentPicker } from './AccentPicker';
+import { Activities, TryNotch } from './Activities';
 import { BarColourPicker } from './BarColourPicker';
 import { cleanCalendar, cleanGithub, cleanPath } from './catalog';
 import { Language, ListControl, SearchBrowser, TextControl, TownControl } from './controls';
@@ -52,6 +53,8 @@ function Own({ id, options, disabled }: { id: OwnControl; options: WidgetOptions
     case 'glassWindows': return <GlassOfWindowsApps options={options} disabled={disabled} />;
     case 'glassPrograms': return <GlassPrograms options={options} disabled={disabled} />;
     case 'autostart': return <AutostartSwitch />;
+    case 'activities': return <Activities options={options} />;
+    case 'tryNotch': return <TryNotch />;
     case 'switcherStyle': return <SwitcherStyles options={options} />;
   }
 }

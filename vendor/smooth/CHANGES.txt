@@ -1,6 +1,11 @@
 Changes to Smooth 0.6.0 for Windows All-in-One Utility
 ======================================================
 
+2026-12-29
+- Calls: who is calling, from a notification or a program's call window, and
+  answer or decline through UI Automation where it is sure which button is which
+  (platform calls.rs, docs/calls.md).
+
 2026-12-28
 - A downloads island and its panel for Steam, Epic, the Microsoft Store, other
   launchers and browsers; options [downloads] sources and tell (platform
@@ -162,3 +167,15 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
 - Alt+Tab in space does without what a single window cannot give, is tried again at once when it
   fails, and never gives up for good; switcher.txt says why the grid was shown (stage.rs, gfx.rs,
   hall.rs, overlay.rs).
+- An island at the top of the screen for what goes on right now (core/notch.rs; shell: notch.rs,
+  views/notch.rs, notch_picture.rs). It has windows of its own, off from the start: config.rs
+  ([notch]), app.rs, state.rs, acts.rs, input.rs, layout.rs, jobs.rs, uia.rs, surface.rs, ui.rs,
+  render.rs, views/mod.rs, views/settings.rs, lang. What it shows leaves the bar and the pill.
+- Glass can hang from the edge of the screen with only its lower corners round (glass.rs, painter.rs).
+  From "A dynamic island at the top of the screen" by dayumcodes (github.com/fursonek/smooth/pull/45,
+  GPL-3.0), written anew for this version.
+- The bars of the music can go up and down by themselves in the compositor (parts.rs), and there is a
+  spring for that island (motion lib.rs).
+- An appointment knows the address of its meeting on the internet (ics.rs).
+- --notch opens or closes the island with the keyboard, --notch-test shows a sample (main.rs, win.rs).
+- --render: "notch-music", "notch-four", "notch-call" and others paint it (render.rs, notch_picture.rs).

@@ -6,6 +6,7 @@ pub mod downloads;
 pub mod home;
 pub mod letters;
 pub mod menu;
+pub mod notch;
 pub mod quick;
 pub mod settings;
 pub mod start;
@@ -74,6 +75,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Tip(t) => t.clone(),
         What::Note => tr("Notification island").into(),
         What::Card(c) => desk::kind_name(c.item.kind).into(),
+        What::Notch(f) => notch::title(st, f),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
     }
 }
@@ -91,6 +93,8 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Downloads) => DOWNLOADS,
         What::Widget(I::Downloads) => DOWNLOADS | ICONS | VIEW,
         What::Note => NOTES | ICONS | VIEW,
+        // It knows by itself when it would look different.
+        What::Notch(_) => ALL,
         What::Island(I::Voice) => VOICE,
         What::Widget(I::Voice) => VOICE | ICONS | VIEW,
         What::Island(I::Find) => 0,
@@ -173,6 +177,7 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Widget(I::Find) => (format!("find{}{}", st.draft(Field::Search).is_empty(), st.web_ask.is_some()), String::new()),
         What::Widget(I::Downloads) => ("downloads".into(), st.download_shown().map_or(String::new(), |d| d.key.clone())),
         What::Note => (st.toast.as_ref().map_or(String::new(), |t| format!("note{}{}", t.note.id, t.note.title)), String::new()),
+        What::Notch(f) => (notch::key(st, f), String::new()),
         w => (format!("{w:?}"), String::new()),
     };
     Key { shell, content }
@@ -187,6 +192,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Code => bar::CODE_SIZE,
         What::Note => bar::note_size(st, sh),
         What::Card(c) => desk::size(st, sh, c),
+        What::Notch(f) => notch::size(st, sh, f),
         What::Clips => clips::size(ctx),
         What::Shot => clips::shot_size(st),
         What::Update => update::size(st, sh, ctx),
@@ -219,6 +225,7 @@ pub fn radius(w: &What, h: f32) -> f32 {
         What::Note => (h / 2.0).min(34.0),
         What::Tip(_) => 11.0,
         What::Card(c) => c.radius(),
+        What::Notch(f) => notch::radius(f),
         What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
         _ => 28.0,
     }
@@ -232,6 +239,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Code => bar::code(ui),
         What::Note => bar::note(ui),
         What::Card(c) => desk::draw(ui, c),
+        What::Notch(f) => notch::draw(ui, f),
         What::Clips => clips::draw(ui),
         What::Shot => clips::shot(ui),
         What::Update => update::draw(ui),
