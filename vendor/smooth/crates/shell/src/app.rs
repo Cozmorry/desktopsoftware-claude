@@ -622,6 +622,20 @@ impl App {
         }
     }
 
+    /// Utility: what the icon of the voice program says. A plain one means something only once there was another in this call:
+    /// not every program paints it.
+    fn voice_look(&mut self) {
+        let Some(call) = &self.st.voice else { return };
+        let file = |p: &str| p.rsplit('\\').next().unwrap_or_default().to_lowercase();
+        let theirs = |i: &&tray::Icon| i.available() && util::process_path(tray::owner_pid(i)).is_some_and(|p| file(&p) == file(&call.exe));
+        let now = self.st.tray.iter().find(theirs).and_then(|i| i.image.as_deref()).map(os::voice::mark);
+        let now = now.filter(|m| *m != os::voice::Mark::Plain || self.st.voice_mark.is_some());
+        if self.st.voice_mark != now {
+            self.st.voice_mark = now;
+            self.dirty |= topic::VOICE;
+        }
+    }
+
     /// Utility: who records matters only while the island is wanted, and levels only while somebody sees them.
     fn demand_voice(&mut self, bar: bool, widget: Option<Island>) {
         let on_bar = self.st.cfg.bar.order.contains(&Island::Voice);
@@ -1131,8 +1145,13 @@ impl App {
                 }
                 let gone = v.is_none();
                 if st.voice != v {
+                    let new = v.as_ref().map(|c| c.since) != st.voice.as_ref().map(|c| c.since);
                     st.voice = v;
                     self.dirty |= topic::VOICE;
+                    if new {
+                        self.st.voice_mark = None;
+                        self.voice_look();
+                    }
                 }
                 if gone && self.panel() == Some(&What::Widget(Island::Voice)) {
                     self.close(true);
@@ -2357,6 +2376,7 @@ impl App {
                 drop(icons);
                 self.st.tray = v;
                 self.dirty |= topic::TRAY;
+                self.voice_look();
                 let now: Vec<String> = self.st.tray.iter().filter(|t| t.available()).map(|t| t.pin_key.clone()).collect();
                 if self.st.cfg.bar.clone().tray_seen(&now) {
                     self.set(|c| {

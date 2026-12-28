@@ -236,7 +236,17 @@ export const SETTING_PAGES: SettingPage[] = [
         settings: [
           toggle('desktopOn', 'Widgets on the desktop', { hint: 'Clicks beside the cards reach your desktop icons as before.', words: 'cards wallpaper gadgets background' }),
           toggle('lockOn', 'On the lock screen, too', { hint: 'They become part of its picture, made anew each time you lock the PC. Yours is kept and comes back when you switch this off.', words: 'cards lockscreen sign in picture' }),
-          own('desk', ['desktopItems'], 'Your cards', { wide: true, hint: 'Drag a card, or move it with the arrow keys. The pictures are painted by the widgets, with sample data.', words: 'arrange move add remove size style editor notes photo weekday title' }),
+          own('desk', ['desktopItems'], 'Your cards', { wide: true, hint: 'Drag a card, or move it with the arrow keys. The X in its corner removes it. The pictures are painted by the widgets, with sample data.', words: 'arrange move add remove size style editor notes photo weekday title' }),
+        ],
+      },
+      {
+        title: 'Alt + Tab', hint: 'All styles show your windows live. Type to find one, Del closes it, Esc goes back.', wide: true,
+        settings: [
+          own('switcherStyle', ['switcherStyle'], 'Style of the window switcher', { wide: true, needs: ALT_TAB, words: 'alt tab grid flip 3d vista stack cover flow itab carousel animation perspective windows' }),
+          toggle('switcherReflections', 'Reflections on the floor', {
+            hint: 'The windows of Cover flow shine in the floor below them.', words: 'alt tab cover flow mirror gloss shine',
+            needs: { ok: ({ altTab, switcherStyle }) => altTab && switcherStyle === 'cover', text: 'Only with Cover flow.' },
+          }),
         ],
       },
     ],
@@ -305,21 +315,11 @@ export const SETTING_PAGES: SettingPage[] = [
         settings: [
           toggle('replaceTaskbar', 'Replace the Windows taskbar', { hint: 'It is hidden while the widgets run, and comes back when they end, also after a crash.', words: 'hide original' }),
           toggle('winKey', 'Windows key', { hint: 'Opens the new Start. Also Win with 1 to 9, A, B, N and S.', words: 'win start menu shortcut' }),
-          toggle('altTab', 'Alt + Tab', { hint: 'The new window switcher, with live previews.', words: 'switcher window shortcut' }),
+          toggle('altTab', 'Alt + Tab', { hint: 'The new window switcher, with live previews. You choose its style under Desktop & lock screen.', words: 'switcher window shortcut' }),
           toggle('volumeKeys', 'Volume keys', { hint: 'The pill shows the volume instead of the Windows bubble.', words: 'sound media bubble' }),
           toggle('clipboardKey', 'Win + V', {
             hint: 'The new list of what you copied, with pictures and a search.', words: 'clipboard history shortcut',
             needs: { ok: ({ clipboardHistory }) => clipboardHistory, text: 'They don’t remember what you copy now.', fix: { label: 'Remember it', patch: { clipboardHistory: true } } },
-          }),
-        ],
-      },
-      {
-        title: 'Alt + Tab', hint: 'All styles show your windows live. Type to find one, Del closes it, Esc goes back.', wide: true,
-        settings: [
-          own('switcherStyle', ['switcherStyle'], 'Style of the window switcher', { wide: true, needs: ALT_TAB, words: 'alt tab grid flip 3d vista stack cover flow itab carousel animation perspective windows' }),
-          toggle('switcherReflections', 'Reflections on the floor', {
-            hint: 'The windows of Cover flow shine in the floor below them.', words: 'alt tab cover flow mirror gloss shine',
-            needs: { ok: ({ altTab, switcherStyle }) => altTab && switcherStyle === 'cover', text: 'Only with Cover flow.' },
           }),
         ],
       },

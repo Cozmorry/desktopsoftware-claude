@@ -216,7 +216,7 @@ impl Glass {
         Ok(())
     }
     /// Utility: lay a colour over what is behind the glass, as strong as its alpha says; none at all is alpha 0. `own` is how
-    /// much of the glass's own tint stays above it.
+    /// much of the glass's own tint stays above it, and of the bright line around it, which would part it from its neighbour.
     pub fn wash(&self, colour: Color, own: f32, time: Duration) -> Result<()> {
         let c = &self.gfx.compositor;
         let mut washed = self.washed.borrow_mut();
@@ -241,6 +241,7 @@ impl Glass {
         a.InsertKeyFrame(1.0, ui_color(to))?;
         a.SetDuration(span(time.max(Duration::from_millis(1))))?;
         w.brush.StartAnimation(h!("Color"), &a)?;
+        fade(&self.rim, None, own, time, Duration::ZERO)?;
         fade(&self.tint, None, own, time, Duration::ZERO)
     }
     /// A formula in which `g` is the shape.

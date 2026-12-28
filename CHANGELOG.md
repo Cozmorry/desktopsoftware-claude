@@ -18,15 +18,15 @@ project adheres to [Semantic Versioning](https://semver.org/).
   known of them. It takes no room while nothing downloads, and tells you when one is
   ready.
 - **Voice chat on the bar.** A small round button that is only there while you are in a
-  call on Discord, TeamSpeak, Teams, Zoom, Skype or Slack. It glows while your
-  microphone hears you, and opens a panel with the time, a level meter, the volume of
-  the program and *Mute microphone*.
+  call on Discord, TeamSpeak, Teams, Zoom, Skype or Slack. It is green while you
+  talk and crossed out while you are muted, on Discord also when you mute yourself there.
+  Its panel has the time, a level meter, the volume of the program and *Mute microphone*.
 - **A search button on the bar.** Choose a browser once; a click then opens it in a
   small window above the bar. Right-click it for the other browsers and a private window.
 - **Colour of the bar**: behind a maximised app the whole bar takes the colour the app
   has right beside it, so both look like one. Or keep the wallpaper, or pick your own
   colour, and choose how much colour there is. Under Widgets > Bar.
-- **Two new styles for Alt + Tab**, chosen under Keys & privacy by their picture. *Flip 3D*
+- **Two new styles for Alt + Tab**, chosen under Desktop & lock screen by their picture. *Flip 3D*
   is a stack of your live windows in space, *Cover flow* a row with the chosen window in
   the middle, the others turned to the sides and, if you like, reflections on the floor.
   Every window swings from where it really is into its place and back. Typing, Del,
@@ -39,10 +39,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
   Minimal control has a switch for them.
 - **An editor for them** that shows your screen with your wallpaper: drag the cards, or move them
   with the arrow keys, and your desktop follows. You can also arrange them on the desktop
-  itself, with a right-click on a card.
+  itself, with a right-click on a card. An X in the corner removes one.
 - **The same on the lock screen**, as part of its picture. Yours is kept and comes back when
   you switch it off. It needs a picture of your own there: with Windows Spotlight nothing is changed.
-- **Display colours**: a new page under Optimize that grades each monitor on its
+- **Display colours**: a new page under Monitor that grades each monitor on its
   own: brightness, contrast, gamma (also per channel), temperature, tint,
   shadows, midtones, highlights and black level, plus digital vibrance and hue on
   NVIDIA and AMD graphics. With a before and after preview, presets of your own,

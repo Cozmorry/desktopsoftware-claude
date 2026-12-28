@@ -110,7 +110,7 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
-        Island::Voice => st.voice.as_ref().map_or(String::new(), |c| if c.muted { format!("{}, {}", c.name, tr("Microphone muted")) } else { c.name.into() }),
+        Island::Voice => st.voice.as_ref().map_or(String::new(), |c| if st.voice_state().0 { format!("{}, {}", c.name, tr("Microphone muted")) } else { c.name.into() }),
         Island::Downloads => super::downloads::words(st),
         Island::Batteries => st.devices.iter().map(|d| format!("{} {}", st.device_name(d), device_level(d))).collect::<Vec<_>>().join(", "),
         _ => String::new(),
@@ -412,8 +412,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         // Round, and as wide as it is high. Without a call there is nothing of the first.
         Island::Voice => {
-            let Some(call) = &st.voice else { return };
-            let (muted, talking) = (call.muted, call.talking);
+            if st.voice.is_none() {
+                return;
+            }
+            let (muted, talking) = st.voice_state();
             f.add(f.h, |ui, r| voice_dot(ui, r, muted, talking));
             return;
         }
@@ -576,7 +578,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     f.gap(14.0);
 }
 
-/// Utility: in a call: a dot, with a ring around it while the microphone hears something, or a crossed microphone.
+/// Utility: in a call: a quiet dot, green with a ring around it while somebody speaks, or a crossed microphone.
 fn voice_dot(ui: &mut Ui, r: Rect, muted: bool, talking: bool) {
     let c = ui.c;
     let (x, y) = (r.cx(), r.cy());
@@ -589,7 +591,7 @@ fn voice_dot(ui: &mut Ui, r: Rect, muted: bool, talking: bool) {
         ui.p.circle(x, y, 13.0, c.good.alpha(0.18));
         ui.p.ring(x, y, 11.5, 2.0, 1.0, c.good, c.good);
     }
-    ui.p.circle(x, y, 6.5, c.good);
+    ui.p.circle(x, y, 6.5, if talking { c.good } else { c.dim });
 }
 
 /// Utility: one download by its name, several as a number. No room at all while there is none.

@@ -120,6 +120,12 @@ export const ROUTES: RouteDef[] = [
     page: named(() => import('../keyboard/KeyboardPage'), 'KeyboardPage'),
   },
   {
+    id: 'displayColor', mode: 'utility', label: 'Display colours', group: 'monitor', icon: SlidersHorizontal,
+    lead: 'Display colours.', sub: 'Grade each monitor on its own.',
+    keywords: 'color colour grading monitor screen brightness contrast gamma vibrance saturation hue temperature warm night nvidia amd calibration preset',
+    page: named(() => import('../displaycolor/DisplayColorPage'), 'DisplayColorPage'),
+  },
+  {
     id: 'processes', mode: 'utility', label: 'Processes', group: 'monitor', icon: Boxes,
     lead: 'Processes.', sub: "What's running and what it costs.",
     keywords: 'task manager kill end task priority apps',
@@ -184,12 +190,6 @@ export const ROUTES: RouteDef[] = [
     lead: 'Visual effects.', sub: "Windows' Performance Options, live.",
     keywords: 'animations appearance performance options transparency',
     page: named(() => import('../effects/VisualEffectsPage'), 'VisualEffectsPage'),
-  },
-  {
-    id: 'displayColor', mode: 'utility', label: 'Display colours', group: 'optimize', icon: SlidersHorizontal,
-    lead: 'Display colours.', sub: 'Grade each monitor on its own.',
-    keywords: 'color colour grading monitor screen brightness contrast gamma vibrance saturation hue temperature warm night nvidia amd calibration preset',
-    page: named(() => import('../displaycolor/DisplayColorPage'), 'DisplayColorPage'),
   },
   {
     id: 'notifications', mode: 'utility', label: 'Notifications', group: 'activity', icon: Bell,
@@ -277,8 +277,8 @@ export const ROUTES: RouteDef[] = [
   },
   {
     id: 'widgetDesktop', mode: 'widgets', label: 'Desktop & lock screen', group: 'see', icon: LayoutDashboard,
-    lead: 'Desktop and lock screen.', sub: 'Cards on your wallpaper, behind all windows.',
-    keywords: 'widgets desktop cards wallpaper lock screen clock calendar notes sticky to do weather music photo weekday title gadgets rainmeter',
+    lead: 'Desktop and lock screen.', sub: 'Cards on your wallpaper, and how Alt + Tab looks.',
+    keywords: 'alt tab window switcher flip 3d cover flow widgets desktop cards wallpaper lock screen clock calendar notes sticky to do weather music photo weekday title gadgets rainmeter',
     page: named(() => import('../widgets/SettingsPages'), 'WidgetDesktopPage'),
   },
   {

@@ -25,8 +25,9 @@ export function summaryOf(view: ViewId, options: WidgetOptions): string {
     }
     case 'widgetDesktop': {
       const cards = (lock: boolean) => options.desktopItems.filter((item) => item.lock === lock).length;
-      if (!options.desktopOn && !options.lockOn) return 'Off';
-      return listed([options.desktopOn && `${some(cards(false), 'card')} on the desktop`, options.lockOn && `${some(cards(true), 'card')} on the lock screen`]);
+      const alt = options.altTab && { grid: false, flip: 'Flip 3D', cover: 'Cover flow' }[options.switcherStyle];
+      if (!options.desktopOn && !options.lockOn) return alt ? `No cards, ${alt} for Alt + Tab` : 'No cards';
+      return listed([options.desktopOn && `${some(cards(false), 'card')} on the desktop`, options.lockOn && `${some(cards(true), 'card')} on the lock screen`, alt && `${alt} for Alt + Tab`]);
     }
     case 'widgetPanels':
       return `${PANELS.filter(({ key }) => options[key]).length} of ${PANELS.length} parts in the home panel`;

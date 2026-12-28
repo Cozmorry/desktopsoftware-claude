@@ -34,7 +34,7 @@ sees them, so switch it off before you type a password. Details:
 
 ## Display colours
 
-Under **Optimize**. Pick a monitor in the picture at the top, or **All monitors**,
+Under **Monitor**. Pick a monitor in the picture at the top, or **All monitors**,
 and move the sliders: the screen follows at once. Each slider has a number you can
 type, and the round arrow or a double click takes it back.
 

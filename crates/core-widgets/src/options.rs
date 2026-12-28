@@ -160,7 +160,7 @@ const FIELDS: &[Field] = &[
         "barColourStrength",
         "bar",
         "shelf_tint",
-        Kind::Share(0.85, 0.0, 1.0),
+        Kind::Share(1.0, 0.0, 1.0),
     ),
     field("appsInMiddle", "bar", "apps_in_middle", Kind::Switch(true)),
     field("shrink", "bar", "shrink", Kind::Switch(false)),

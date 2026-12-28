@@ -73,6 +73,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 st.cfg.bar.order.splice(0..0, [Island::Network, Island::ScreenTime, Island::TaskManager, Island::Batteries, Island::Downloads]);
                 call(&mut st, false);
                 downloads(&mut st, 1);
+                tray(&mut st);
                 st.notes[0].face = val("face").map(|f| smooth_core::toast::Face { path: f.into(), round: true });
                 if let Some(p) = val("cover").and_then(|p| os::image::load(p, 640).ok()) {
                     let tint = smooth_core::color::accent(&p.rgba());
@@ -388,26 +389,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "carried" => What::Carried(61),
         "quick" => What::Quick(Quick::Main),
         "tray-quick" | "tray-pins" | "tray-bar" => {
-            for (id, label) in [
-                ("Microsoft.Windows.Explorer", "Explorer"),
-                (r"C:\Windows\System32\notepad.exe", "Notepad"),
-                (r"C:\Windows\System32\Taskmgr.exe", "Task Manager"),
-                ("MSEdge", "Microsoft Edge"),
-                (r"C:\Windows\System32\SnippingTool.exe", "Snipping Tool"),
-                (r"C:\Windows\System32\mstsc.exe", "Remote Desktop"),
-            ] {
-                let Some(p) = crate::icons::load(id, None) else { continue };
-                let i = st.tray.len();
-                st.icons.borrow_mut().insert(format!("tray:{i}"), Some(Bitmap::new(p.w, p.h, p.bgra.clone())));
-                let mut icon = os::tray::Icon::default();
-                icon.tip = label.into();
-                icon.pin_key = id.into();
-                icon.image = Some(Arc::new(p));
-                st.tray.push(icon);
-                if matches!(i, 0 | 2 | 3) {
-                    st.cfg.bar.toggle_tray_pin(id);
-                }
-            }
+            tray(st);
             match name {
                 "tray-bar" => {
                     st.cfg.bar.order.retain(|i| !matches!(i, Island::Wallpaper | Island::Github | Island::Ai));
@@ -442,16 +424,22 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Note
         }
         "widget-batteries" => What::Widget(Island::Batteries),
-        "widget-voice" | "voice-muted" => {
+        "widget-voice" | "voice-muted" | "voice-quiet" => {
             call(st, name == "voice-muted");
+            if let Some(c) = st.voice.as_mut().filter(|_| name == "voice-quiet") {
+                (c.talking, c.level) = (false, 3);
+            }
             What::Widget(Island::Voice)
         }
         "widget-search" => {
             browsers(st);
             What::Widget(Island::Find)
         }
-        "bar-chat" | "bar-muted" => {
+        "bar-chat" | "bar-muted" | "bar-quiet" => {
             call(st, name == "bar-muted");
+            if let Some(c) = st.voice.as_mut().filter(|_| name == "bar-quiet") {
+                c.talking = false;
+            }
             st.cfg.bar.order = vec![Island::Memory, Island::Find, Island::Pill, Island::Apps, Island::Voice, Island::Status];
             return Some(vec![]);
         }
@@ -1080,6 +1068,30 @@ fn many(st: &mut State) {
 }
 
 /// A made-up day, so that every view has something to show.
+/// Utility: programs in the notification area, three of them on the bar.
+fn tray(st: &mut State) {
+    for (id, label) in [
+        ("Microsoft.Windows.Explorer", "Explorer"),
+        (r"C:\Windows\System32\notepad.exe", "Notepad"),
+        (r"C:\Windows\System32\Taskmgr.exe", "Task Manager"),
+        ("MSEdge", "Microsoft Edge"),
+        (r"C:\Windows\System32\SnippingTool.exe", "Snipping Tool"),
+        (r"C:\Windows\System32\mstsc.exe", "Remote Desktop"),
+    ] {
+        let Some(p) = crate::icons::load(id, None) else { continue };
+        let i = st.tray.len();
+        st.icons.borrow_mut().insert(format!("tray:{i}"), Some(Bitmap::new(p.w, p.h, p.bgra.clone())));
+        let mut icon = os::tray::Icon::default();
+        icon.tip = label.into();
+        icon.pin_key = id.into();
+        icon.image = Some(Arc::new(p));
+        st.tray.push(icon);
+        if matches!(i, 0 | 2 | 3) {
+            st.cfg.bar.toggle_tray_pin(id);
+        }
+    }
+}
+
 /// Utility: a voice chat on the bar, in which somebody speaks or is muted.
 fn call(st: &mut State, muted: bool) {
     let exe = r"C:\Windows\System32\notepad.exe".to_string();

@@ -82,6 +82,41 @@ fn parents() -> HashMap<u32, u32> {
     out
 }
 
+/// What the program's icon in the notification area says of a call. Discord paints it green while its user speaks, and
+/// strikes it through in red while they are muted there, which nothing else tells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    Plain,
+    Talking,
+    Muted,
+}
+pub fn mark(p: &crate::image::Pixels) -> Mark {
+    let (mut solid, mut green, mut red) = (0u32, 0u32, 0u32);
+    let (mut left, mut right, mut top, mut bottom) = (p.w, 0, p.h, 0);
+    for (n, px) in p.bgra.as_chunks::<4>().0.iter().enumerate() {
+        let [b, g, r, a] = px.map(|v| v as i32);
+        if a < 128 {
+            continue;
+        }
+        solid += 1;
+        green += (g > r + 50 && g > b + 25) as u32;
+        if r > g + 60 && r > b + 60 {
+            red += 1;
+            let (x, y) = (n as u32 % p.w, n as u32 / p.w);
+            (left, right, top, bottom) = (left.min(x), right.max(x), top.min(y), bottom.max(y));
+        }
+    }
+    // The stroke goes all across. A dot in the corner only says that there are messages.
+    let across = red * 50 > solid && (right + 1).saturating_sub(left) * 5 > p.w * 3 && (bottom + 1).saturating_sub(top) * 5 > p.h * 3;
+    if across {
+        Mark::Muted
+    } else if green * 20 > solid {
+        Mark::Talking
+    } else {
+        Mark::Plain
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Call {
     /// Its name, such as `Discord`, and the path of its program.
@@ -268,6 +303,23 @@ pub fn start(post: Post<Option<Call>>) -> Sender<Cmd> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_icon_tells_who_is_muted() {
+        let icon = |colour: &dyn Fn(u32, u32) -> Option<[u8; 4]>| {
+            let bgra = (0..256u32).flat_map(|n| colour(n % 16, n / 16).unwrap_or([0; 4])).collect();
+            mark(&crate::image::Pixels { w: 16, h: 16, bgra })
+        };
+        const WHITE: [u8; 4] = [255; 4];
+        const RED: [u8; 4] = [70, 66, 240, 255];
+        let mic = |x: u32, y: u32| (5..11).contains(&x) && y < 14;
+        assert_eq!(icon(&|x, y| mic(x, y).then_some(WHITE)), Mark::Plain);
+        assert_eq!(icon(&|x, y| if x == y && (2..14).contains(&x) { Some(RED) } else { mic(x, y).then_some(WHITE) }), Mark::Muted);
+        // The mark for new messages, in the corner.
+        assert_eq!(icon(&|x, y| if x > 10 && y < 5 { Some(RED) } else { (y > 3).then_some(WHITE) }), Mark::Plain);
+        assert_eq!(icon(&|x, y| mic(x, y).then_some([90, 165, 35, 255])), Mark::Talking);
+        assert_eq!(icon(&|_, _| None), Mark::Plain);
+    }
 
     #[test]
     fn voice_programs_are_known_by_their_file_name() {

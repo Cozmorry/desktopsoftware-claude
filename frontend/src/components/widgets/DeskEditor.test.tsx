@@ -73,6 +73,12 @@ describe('the editor of the cards', () => {
     expect(items()[5]!.edited).toBeGreaterThan(0);
   });
 
+  it('removes a card with the X in its corner', () => {
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Title card' }));
+    expect(items().map(({ kind }) => kind)).toEqual(WIDGET_DEFAULTS.desktopItems.slice(1).map(({ kind }) => kind));
+  });
+
   it('asks before it removes what somebody has written, and keeps the keyboard in the editor', async () => {
     const [title, clock, , , , note] = WIDGET_DEFAULTS.desktopItems;
     open({}, { desktopItems: [title!, { ...note!, text: 'Milk' }, clock!] });

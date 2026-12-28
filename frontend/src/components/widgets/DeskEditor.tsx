@@ -1,4 +1,4 @@
-import { ExternalLink, FolderOpen, LockKeyhole, Monitor, Move, Trash2 } from 'lucide-react';
+import { ExternalLink, FolderOpen, LockKeyhole, Monitor, Move, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { invoke } from '../../lib/bridge';
@@ -44,25 +44,39 @@ interface StageCard {
 }
 
 /** One card: its glass, and the picture the widgets have painted. */
-function Card({ card, picture, screen, unit, chosen, onChoose, onDrag, onKey }: {
+function Card({ card, picture, screen, unit, chosen, onChoose, onDrag, onKey, onRemove }: {
   card: StageCard; picture: DeskPicture | undefined; screen: { width: number; height: number }; unit: number; chosen: boolean;
-  onChoose: () => void; onDrag: (event: PointerEvent<HTMLButtonElement>) => void; onKey: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  onChoose: () => void; onDrag: (event: PointerEvent<HTMLButtonElement>) => void; onKey: (event: KeyboardEvent<HTMLButtonElement>) => void; onRemove: () => void;
 }) {
   const { box, item } = card;
   const ground = picture?.ground;
+  const { label } = kindInfo(item.kind);
+  const where: CSSProperties = { left: `${(box.x / screen.width) * 100}%`, top: `${(box.y / screen.height) * 100}%`, width: `${(box.w / screen.width) * 100}%`, height: `${(box.h / screen.height) * 100}%` };
+  // Its corner sticks out, unless the edge of the screen would cut it off.
+  const corner: CSSProperties = { top: box.y / screen.height > 0.03 ? -9 : 2, right: (box.x + box.w) / screen.width < 0.985 ? -9 : 2 };
   const style: CSSProperties = {
-    left: `${(box.x / screen.width) * 100}%`, top: `${(box.y / screen.height) * 100}%`, width: `${(box.w / screen.width) * 100}%`, height: `${(box.h / screen.height) * 100}%`,
     borderRadius: wide((picture?.radius ?? 14) * unit, screen), touchAction: 'none',
     ...(ground ? { background: `linear-gradient(${css(ground.top)}, ${css(ground.bottom)})`, backdropFilter: `blur(${wide(36, screen)}) saturate(1.35)`, boxShadow: `inset 0 0 0 1px ${css(ground.rim)}` } : {}),
     outline: chosen ? '2px solid var(--accent)' : undefined, outlineOffset: 2,
   };
   return (
-    <button
-      type="button" aria-pressed={chosen} aria-label={`${kindInfo(item.kind).label} card`} style={style} onFocus={onChoose} onClick={onChoose} onPointerDown={onDrag} onKeyDown={onKey}
-      className={cn('absolute cursor-grab overflow-hidden active:cursor-grabbing', !picture && 'grid place-items-center border border-dashed border-[var(--border-strong)] bg-surface text-[11px] text-muted')}
-    >
-      {picture ? <img src={picture.image} alt="" draggable={false} className="pointer-events-none h-full w-full" /> : kindInfo(item.kind).label}
-    </button>
+    <div className="group absolute" style={where}>
+      <button
+        type="button" data-card aria-pressed={chosen} aria-label={`${label} card`} style={style} onFocus={onChoose} onClick={onChoose} onPointerDown={onDrag} onKeyDown={onKey}
+        className={cn('absolute inset-0 cursor-grab overflow-hidden active:cursor-grabbing', !picture && 'grid place-items-center border border-dashed border-[var(--border-strong)] bg-surface text-[11px] text-muted')}
+      >
+        {picture ? <img src={picture.image} alt="" draggable={false} className="pointer-events-none h-full w-full" /> : label}
+      </button>
+      <button
+        type="button" aria-label={`Remove ${label} card`} title="Remove this card" onClick={onRemove} style={{ ...corner, boxShadow: 'var(--elev-1)' }}
+        className={cn(
+          'absolute z-10 grid h-[22px] w-[22px] place-items-center rounded-full border border-[var(--border-strong)] bg-[var(--bg)] text-text transition-[opacity,background-color,color] hover:border-transparent hover:bg-bad hover:text-[var(--hud-white)] focus-visible:opacity-100',
+          chosen ? 'opacity-100' : 'opacity-70 group-hover:opacity-100',
+        )}
+      >
+        <X size={13} strokeWidth={2.5} aria-hidden />
+      </button>
+    </div>
   );
 }
 
@@ -193,7 +207,7 @@ export function DeskEditor({ options }: { options: WidgetOptions }) {
     const place = refocus.current;
     if (place === null || !stage.current) return;
     refocus.current = null;
-    const left = stage.current.querySelectorAll<HTMLElement>('button');
+    const left = stage.current.querySelectorAll<HTMLElement>('[data-card]');
     (left[Math.min(place, left.length - 1)] ?? stage.current).focus();
   });
   const add = (kind: DeskKind) => {
@@ -286,7 +300,7 @@ export function DeskEditor({ options }: { options: WidgetOptions }) {
         {cards.map((card) => (
           <Card
             key={card.index} card={card} picture={pictures.get(card.index)} screen={screen} unit={unit} chosen={card.index === chosen}
-            onChoose={() => setChosen(card.index)} onDrag={drag(card)} onKey={key(card)}
+            onChoose={() => setChosen(card.index)} onDrag={drag(card)} onKey={key(card)} onRemove={() => askToRemove(card.index)}
           />
         ))}
         {cards.length === 0 && <p className="pointer-events-none absolute inset-x-0 bottom-[12%] mx-auto w-fit rounded-full bg-surface-2 px-4 py-1.5 text-[12.5px] text-text">No cards here yet. Add one below.</p>}

@@ -64,13 +64,13 @@ saving. On a desktop PC all of that is left out, including the Power tile.
 | Notification island (Notifications) | `alerts.island`: a notification comes down from the top of the screen instead of into the pill, except over full-screen programs |
 | Shadow (Look) | `look.shadow` and `look.shadow_strength`, 0 to 1.5 |
 | Text on the glass (Window glass) | How much a window with glass lets through: `look.glass_text`. The window in use lets through a little less. The glass behind a dark window is not lightened (except with More glass) and is chosen by looking at the window itself, not at the theme of the widgets |
-| Style of the window switcher (Keys & privacy) | `switcher.style`: `grid` (as in the original), `flip` or `cover`; `switcher.reflections` for the floor of the last one. The two 3D styles have a window of their own over the screen in use, only while they are open (`hall.rs`). Where each window belongs is plain arithmetic (`views/switch3d.rs`), how cards move and pass each other as well (`compose/src/space.rs`), and `compose/src/stage.rs` hands both to DirectComposition: live pictures of the windows, each with an animated 4 x 4 matrix, so the program itself sleeps while they move. The background is the blurred wallpaper kept for the glass, one eighth of the size of the screen. The stack shows 12 windows, the row 5 on each side; the others come in as one goes on. Pointing chooses nothing here, since every choice moves the windows under the pointer; a click does. If Windows doesn't hand out live pictures this way, the grid opens instead. `--render switcher-flip` and `switcher-cover` paint them with sample windows, also in the middle of a movement: `do=open at=120` |
+| Style of the window switcher (Desktop & lock screen) | `switcher.style`: `grid` (as in the original), `flip` or `cover`; `switcher.reflections` for the floor of the last one. The two 3D styles have a window of their own over the screen in use, only while they are open (`hall.rs`). Where each window belongs is plain arithmetic (`views/switch3d.rs`), how cards move and pass each other as well (`compose/src/space.rs`), and `compose/src/stage.rs` hands both to DirectComposition: live pictures of the windows, each with an animated 4 x 4 matrix, so the program itself sleeps while they move. The background is the blurred wallpaper kept for the glass, one eighth of the size of the screen. The stack shows 12 windows, the row 5 on each side; the others come in as one goes on. Pointing chooses nothing here, since every choice moves the windows under the pointer; a click does. If Windows doesn't hand out live pictures this way, the grid opens instead. `--render switcher-flip` and `switcher-cover` paint them with sample windows, also in the middle of a movement: `do=open at=120` |
 | Widgets on the desktop, On the lock screen, too (Desktop & lock screen) | `desktop.on`, `desktop.lock` and the cards in `desktop.items`: clock, calendar, to-dos, notes and more on the wallpaper. See `desktop-cards.md` |
 | Start opens (Panels & search) | Above the apps, out of the clock pill (as in the original), or at the left, middle or right |
 | Screens (Bar) | `bar.all_screens` and `bar.screens_off`: which screens have no bar, by model and connector, so the choice stays when Windows numbers them anew. They keep the Windows taskbar, as the user has set it up. The last connected screen can't be switched off. Windows shows a taskbar on other screens only if that is on in its settings; the app says so |
 | Task Manager (Bar) | An island like the others. What it shows is read only while it is open: processes with one question to Windows, graphics through the display driver, services and startup entries as Windows lists them. The network use of single programs is missing, because Windows tells it only to administrators. Ending a program asks first, and is not offered for processes Windows can't do without. Entries and services for everybody are changed by Windows' own tools (`reg.exe`, `net.exe`), for which Windows asks for an administrator. How a startup entry was marked before the first change is kept in `startup-before.txt` |
 | Glass behind the whole bar (Bar) | A sheet of glass under the islands across the screen, in the strip that maximised windows leave free. While a window on that screen is maximised (default), while any is open there, always or never; its strength is `bar.shelf_strength`. Also in the menu of the bar. Not over full-screen programs; clicks go through it |
-| Colour of the bar (Bar) | `bar.shelf_colour`: `app` (default), empty for the wallpaper, or `#rrggbb`; `bar.shelf_tint` is how much of it covers the blurred wallpaper. *Like the app* looks at a line of 2 pixels of that window beside the bar when another window gets there and about every 2 seconds after (14 ms on a thread of its own), and takes the colour most of it has. Widgets on the bar get the same colour, or stay as the theme has them where their text could not be read |
+| Colour of the bar (Bar) | `bar.shelf_colour`: `app` (default), empty for the wallpaper, or `#rrggbb`; `bar.shelf_tint` is how much of it covers the blurred wallpaper. At full strength the bar has exactly that colour, without the bright line glass has around it. *Like the app* looks at a line of 2 pixels of that window beside the bar when another window gets there and about every 2 seconds after (14 ms on a thread of its own), and takes the colour most of it has. Widgets on the bar get the same colour, or stay as the theme has them where their text could not be read |
 | Keep the apps in the middle (Bar) | The app icons stay in the middle of the screen while the rest grows outwards, panels included. What has no room on its side is shown at the end of the other side, the outermost first (`balanced` in `core/src/layout.rs` and `fit.ts`); the saved order stays as it is. Off: the row is centred as a whole, as in the original |
 | Accent (Look) | *Wallpaper*: the colour one sees in the picture, weighted by how much of it there is, how strong and how bright it is (`accent` in `shapes/src/color.rs`, the same in `useWallpaper.ts` for the preview). *Windows*: the shade Windows uses itself, from its accent palette: lighter on dark, darker on light |
 | The widgets' own window (Home) | Which tray icons are pinned, connecting Claude Code, names of devices and the place of each AI account need the widgets themselves; a button opens their own settings window |
@@ -91,13 +91,14 @@ island or its panel can be seen.
 
 What this can and cannot know:
 
-- **Muted or deafened inside Discord cannot be seen.** Windows only knows that the
-  program holds the microphone and what comes out of the microphone. Discord is
-  expected to keep its capture session open while you are muted or deafened (it only
-  stops sending), so the island stays, and the ring still glows when you speak. This
-  has not been measured on a real call; see the test list below.
-- The crossed microphone means the microphone is **muted in Windows**, for every
-  program. *Mute microphone* does the same as the switch in the Sound settings.
+- **Muted or deafened inside Discord** is told only by Discord's own icon in the
+  notification area, which the bar has anyway: struck through in red while muted, green
+  while you speak, white otherwise (`voice::mark`, by its colours; a red dot in the
+  corner only means messages). From the first such sign in a call on, the island goes by
+  the icon and not by the level of the microphone. Discord keeps recording while you are
+  muted, so the island stays. If Discord has no icon there, or for other programs, the
+  level of the microphone decides who speaks, and *muted* means muted in Windows.
+- *Mute microphone* does the same as the switch in the Sound settings, for every program.
 - The time counts from when the call was first noticed, so from the start of the
   widgets if a call already ran.
 - A program that records outside a call, such as Discord's microphone test, looks
@@ -134,9 +135,9 @@ browsers follow their parent and have not each been tried.
 
 1. Bar settings: switch on *Voice chat* and *Search button*. The button appears left of
    the pill; the voice island does not appear yet.
-2. Join a Discord voice channel: the round island appears within a second. Speak: a
-   ring glows. Mute in Discord and then deafen: note whether the island stays (expected:
-   yes, ring still glows). Leave the channel: it goes.
+2. Join a Discord voice channel: the round island appears within a second. A grey dot. Speak:
+   it turns green with a ring. Mute in Discord and then deafen: a crossed microphone.
+   Leave the channel: it goes.
 3. Click the island: check name, running time, meter, volume slider (Discord's volume in
    the Windows mixer follows), *Mute microphone* (Sound settings show the microphone
    muted; the island shows a crossed microphone), *Unmute*, *Open Discord* (also with

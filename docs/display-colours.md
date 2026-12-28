@@ -1,7 +1,7 @@
 # Display colours
 
 Grades every monitor on its own. The page is in the Utility section under
-Optimize; the code is `crates/core-color` (backend) and
+Monitor; the code is `crates/core-color` (backend) and
 `frontend/src/components/displaycolor` (page).
 
 ## How it works

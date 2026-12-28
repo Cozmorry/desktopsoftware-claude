@@ -625,7 +625,7 @@ impl Default for Bar {
             shelf: Shelf::Maximised,
             shelf_strength: 1.0,
             shelf_colour: "app".into(),
-            shelf_tint: 0.85,
+            shelf_tint: 1.0,
             hide: Hide::Never,
             reserve_space: true,
             icon_size: 26.0,
@@ -748,7 +748,7 @@ impl Config {
         if !matches!(self.bar.shelf_colour.as_str(), "" | "app") && Color::parse(&self.bar.shelf_colour).is_none() {
             self.bar.shelf_colour.clear();
         }
-        self.bar.shelf_tint = if self.bar.shelf_tint.is_finite() { self.bar.shelf_tint.clamp(0.0, 1.0) } else { 0.85 };
+        self.bar.shelf_tint = if self.bar.shelf_tint.is_finite() { self.bar.shelf_tint.clamp(0.0, 1.0) } else { 1.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }

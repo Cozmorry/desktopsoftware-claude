@@ -440,6 +440,8 @@ pub struct State {
     pub naming: Option<String>,
     /// Utility: the voice chat that runs, and the browsers, known once somebody has asked.
     pub voice: Option<os::voice::Call>,
+    /// Utility: what the icon of that program says, once it has said anything in this call.
+    pub voice_mark: Option<os::voice::Mark>,
     pub browsers: Vec<os::browsers::Browser>,
     pub battery: Option<os::power::Battery>,
     pub screens: Vec<os::power::Screen>,
@@ -512,6 +514,14 @@ pub struct State {
 }
 
 impl State {
+    /// Utility: whether the microphone of the call is off, in Windows or in the program, and whether somebody speaks into it.
+    pub fn voice_state(&self) -> (bool, bool) {
+        use os::voice::Mark;
+        let Some(c) = &self.voice else { return (false, false) };
+        let muted = c.muted || self.voice_mark == Some(Mark::Muted);
+        // The program knows better than the meter whether it sends anything: it leaves out the noise of a room.
+        (muted, !muted && self.voice_mark.map_or(c.talking, |m| m == Mark::Talking))
+    }
     /// Utility: the accent of Windows, as it looks on what is shown.
     pub fn windows_accent(&self) -> Option<Color> {
         let dark = match self.cfg.look.theme {
@@ -556,6 +566,7 @@ impl State {
             download_open: None,
             naming: None,
             voice: None,
+            voice_mark: None,
             browsers: vec![],
             battery: None,
             screens: vec![],
