@@ -45,6 +45,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **Shadows** are soft instead of a dark edge, no longer lie on the widgets next to
   them, don't darken panels that open or close, and also appear at the glass behind the
   whole bar. Switched off, things you drag have none either.
+- **No second copy of the app.** With *Always start as administrator* on, opening the
+  app while it was running asked for permission again and left another copy waiting.
+  The one that runs comes to the front now, without a question.
 - The helper that brings the Windows taskbar back is named as such in the Task Manager
   widget, instead of looking like a second copy of the widgets.
 - Arrows for moving a widget on the bar are off where they would do nothing, and a list

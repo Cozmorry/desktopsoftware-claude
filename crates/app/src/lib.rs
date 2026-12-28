@@ -111,11 +111,13 @@ fn apply_staged_update() {
 
 /// "Always start as administrator": decided before Tauri creates any window,
 /// so the app doesn't flash up once unelevated and then again elevated.
-/// Skipped at sign-in, where the UAC prompt can't be answered yet.
+/// Skipped at sign-in, where the UAC prompt can't be answered yet, and when the
+/// app runs already: that copy comes to the front instead.
 fn relaunch_elevated_if_wanted() {
     if core_system::elevation::is_elevated()
         || std::env::args().any(|arg| arg == core_system::autostart::AUTOSTART_ARG)
         || !settings::always_start_as_admin_saved()
+        || core_system::elevation::already_running()
     {
         return;
     }
@@ -174,6 +176,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(overlay::shortcut_plugin())
         .setup(|app| {
+            core_system::elevation::listen_to_ordinary_copies();
             let handle = app.handle().clone();
             let data = data_dir(&handle);
             // Before anything below writes there.

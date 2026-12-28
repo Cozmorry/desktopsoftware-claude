@@ -178,6 +178,8 @@ pub struct Overlay {
     strip_at: Option<Instant>,
     /// Utility: the height it was asked for last.
     strip_asked: i32,
+    /// Utility: how often it was asked for in vain, one time after the other.
+    strip_tries: u8,
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
@@ -270,6 +272,7 @@ impl Overlay {
             strip: None,
             strip_at: None,
             strip_asked: 0,
+            strip_tries: 0,
             bar: vec![],
             carriers: vec![],
             pop: None,
@@ -359,10 +362,11 @@ impl Overlay {
             return;
         }
         let top = st.cfg.bar.edge == Edge::Top;
-        // Utility: the hidden taskbar of Windows keeps its place, so only the rest has to be asked for.
-        let kept = smooth_platform::taskbar::kept(smooth_platform::taskbar::place(&self.m), top);
-        let ask = (self.strip_height() - kept).max(1);
+        // Utility: all of it, also where the hidden taskbar of Windows keeps its place: Explorer takes the higher of the two.
+        // Where it puts one on top of the other instead, `check_strip` sees that.
+        let ask = self.strip_height();
         self.strip_asked = ask;
+        self.strip_tries = 0;
         self.strip.get_or_insert_with(|| Strip::new(self.show, win::STRIP)).set(&self.m, top, ask);
         self.strip_at = Some(Instant::now());
     }
@@ -383,7 +387,10 @@ impl Overlay {
         let (height, top) = (self.strip_height(), st.cfg.bar.edge == Edge::Top);
         let Some(work) = taskbar::work_area(self.m.id) else { return };
         let ask = taskbar::strip_height(self.strip_asked, height, taskbar::taken(work, &self.m, top), taskbar::kept(taskbar::place(&self.m), top));
-        if let Some(s) = self.strip.as_ref().filter(|_| ask != self.strip_asked || taskbar::strip_uncovered(work, &self.m, top, height)) {
+        if ask == self.strip_asked && !taskbar::strip_uncovered(work, &self.m, top, height) {
+            self.strip_tries = 0;
+        } else if let Some(s) = self.strip.as_ref().filter(|_| self.strip_tries < 6) {
+            self.strip_tries += 1;
             s.set(&self.m, top, ask);
             self.strip_asked = ask;
             self.strip_at = Some(Instant::now());

@@ -77,7 +77,7 @@ saving. On a desktop PC all of that is left out, including the Power tile.
 ## Safety
 
 - **The taskbar stays as you set it.** A hidden taskbar keeps its place on the
-  screen, and the bar takes over that place: it reserves only what is missing. Where
+  screen, and the bar takes over that place: Explorer reserves the higher of the two. Where
   that would leave an empty strip (the bar at the top, hiding by itself or lower
   than the taskbar) the program switches "Automatically hide the taskbar" on in
   Windows while it runs, and never again once you switch it off (`taskbar.rs`).

@@ -652,7 +652,13 @@ impl App {
                 self.look_around();
                 self.after(Tick::Look, 2000);
             }
-            Tick::Cover => taskbar::cover_again(),
+            Tick::Cover => {
+                taskbar::cover_again();
+                // Utility: what Explorer said right after we had asked was too early to look at.
+                for s in &mut self.screens {
+                    s.check_strip(&self.st);
+                }
+            }
             Tick::Tip => self.show_tip(),
             Tick::Unhover => {
                 if self.soft {

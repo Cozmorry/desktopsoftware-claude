@@ -16,6 +16,31 @@ pub fn is_elevated() -> bool {
     }
 }
 
+/// The app's identifier (tauri.conf.json). The window by which one copy finds
+/// the other is named after it (`tauri-plugin-single-instance`).
+pub const APP_ID: &str = "com.rafatahmed210907.windowsallinoneutility";
+
+/// Whether the app runs already. Then a second start only has to bring it to
+/// the front, and there is no reason to ask for administrator rights.
+pub fn already_running() -> bool {
+    #[cfg(windows)]
+    {
+        windows_impl::other_copy().is_some()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Lets a second start with ordinary rights reach this copy when it runs as
+/// administrator; Windows blocks such messages otherwise. All it can do with
+/// that is to show the window.
+pub fn listen_to_ordinary_copies() {
+    #[cfg(windows)]
+    windows_impl::listen_to_ordinary_copies();
+}
+
 /// Argument the elevated copy receives so it can wait for this process to
 /// exit before starting (the single-instance lock is still held until then).
 pub const WAIT_FOR_PID_ARG: &str = "--wait-for-pid=";
@@ -36,19 +61,47 @@ pub fn relaunch_elevated() -> Result<(), String> {
 #[cfg(windows)]
 mod windows_impl {
     use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::Security::{
         GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
     };
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        ChangeWindowMessageFilterEx, FindWindowW, MSGFLT_ALLOW, SW_SHOWNORMAL, WM_COPYDATA,
+    };
 
     fn wide(text: &str) -> Vec<u16> {
         std::ffi::OsStr::new(text)
             .encode_wide()
             .chain([0])
             .collect()
+    }
+
+    /// The hidden window of the copy that runs.
+    pub fn other_copy() -> Option<HWND> {
+        let (class, name) = (
+            wide(&format!("{}-sic", super::APP_ID)),
+            wide(&format!("{}-siw", super::APP_ID)),
+        );
+        // SAFETY: both are zero-terminated and alive during the call.
+        let window = unsafe { FindWindowW(class.as_ptr(), name.as_ptr()) };
+        (!window.is_null()).then_some(window)
+    }
+
+    pub fn listen_to_ordinary_copies() {
+        if let Some(window) = other_copy().filter(|_| is_elevated()) {
+            // SAFETY: a window of this process; no memory is passed.
+            unsafe {
+                ChangeWindowMessageFilterEx(
+                    window,
+                    WM_COPYDATA,
+                    MSGFLT_ALLOW,
+                    std::ptr::null_mut(),
+                );
+            }
+        }
     }
 
     pub fn is_elevated() -> bool {
@@ -133,4 +186,13 @@ pub fn wait_for_relauncher(timeout_ms: u32) {
     }
     #[cfg(not(windows))]
     let _ = (pid, timeout_ms);
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_identifier_is_the_one_of_the_app() {
+        let config = include_str!("../../app/tauri.conf.json");
+        assert!(config.contains(&format!("\"identifier\": \"{}\"", super::APP_ID)));
+    }
 }
