@@ -605,6 +605,7 @@ mod tests {
     #[test]
     fn a_panel_comes_and_flies_back() {
         let options = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        crate::gfx::com_stays();
         let _queue = unsafe { CreateDispatcherQueueController(options) }.unwrap();
         let gfx = Gfx::new().unwrap();
         let glass = Glass::new(&gfx, (800.0, 600.0)).unwrap();

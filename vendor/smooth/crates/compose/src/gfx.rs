@@ -44,6 +44,16 @@ fn d3d_device() -> Result<ID3D11Device> {
     }
 }
 
+/// Utility: tests come and go on threads of their own. When the last of them with COM ends, Windows unloads what the
+/// compositor comes from, and the next test would call into nothing. With this COM stays until the process ends.
+#[cfg(test)]
+pub fn com_stays() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| unsafe {
+        windows::Win32::System::Com::CoIncrementMTAUsage().unwrap();
+    });
+}
+
 impl Gfx {
     /// The calling thread needs a dispatcher queue.
     pub fn new() -> Result<Rc<Gfx>> {

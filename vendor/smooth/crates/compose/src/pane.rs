@@ -106,6 +106,7 @@ mod tests {
     #[test]
     fn windows_knows_the_effects_of_the_glass() {
         let options = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        crate::gfx::com_stays();
         let _queue = unsafe { CreateDispatcherQueueController(options) }.unwrap();
         let c = Compositor::new().unwrap();
         let src = || CompositionEffectSourceParameter::Create(h!("behind")).unwrap().cast::<IGraphicsEffectSource>().unwrap();

@@ -27,6 +27,16 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
+/// Utility: tests come and go on threads of their own. When the last of them with COM ends, Windows unloads what the
+/// compositor comes from, and the next test would call into nothing. With this COM stays until the process ends.
+#[cfg(test)]
+pub fn com_stays() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| unsafe {
+        windows::Win32::System::Com::CoIncrementMTAUsage().unwrap();
+    });
+}
+
 /// `what out.png [light] [en|pl|ru|…] [desktop] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb]`
 /// With an accent the picture is used as it is, so that several views can be put back into one scene.
 /// Utility: `desktop` paints a computer without a battery, and `layers` has more islands.
@@ -886,6 +896,7 @@ mod tests {
     }
     #[test]
     fn the_power_button_leads_to_shutting_down() {
+        com_stays();
         let _queue = unsafe {
             RoInitialize(RO_INIT_SINGLETHREADED).unwrap();
             CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA }).unwrap()
