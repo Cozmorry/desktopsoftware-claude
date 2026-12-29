@@ -473,8 +473,8 @@ mod tests {
         let keys = [
             (LEFT_WIN, true),
             (LEFT_WIN, false),
-            (VOLUME_UP, true),
-            (VOLUME_UP, false),
+            (0xAF, true),
+            (0xAF, false),
         ];
         assert_eq!(Keyboard::default().play(wants, &keys), [false; 4]);
         let mut board = Keyboard::default();

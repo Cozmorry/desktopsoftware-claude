@@ -299,7 +299,7 @@ Installed apps, and carries on with the built-in program. Settings, notes and
 lists stay, because both use the same folder. A Smooth that you installed
 yourself is left alone.
 
-The app's uninstaller ends the widgets, brings the taskbar back and removes the
+The app's uninstaller ([utility-uninstaller.md](utility-uninstaller.md)) ends the widgets, brings the taskbar back and removes the
 program and its Run entry. Settings, notes and the clipboard list stay unless
 you choose to delete them.
 

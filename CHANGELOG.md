@@ -75,6 +75,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
   NVIDIA and AMD graphics. With a before and after preview, presets of your own,
   "Keep these colours?" after a strong change, and Reset back to the original.
 - **New private window** in the right-click menu of a browser on the bar and in Start.
+- **Utility Uninstaller** (`utility-uninstaller.exe`), next to the installed and the
+  portable app and under Settings > About. It brings the Windows taskbar, your lock screen
+  picture and your monitor colours back, then deletes the files of the app and nothing
+  else. Your settings stay unless you tick a box; then they go to the Recycle Bin. A
+  second copy of the app on the same PC is left alone.
 - **End process tree** in the Task Manager of the widgets, for apps under Processes and for
   every process under Details. It leaves Explorer, the widgets and what Windows needs alone.
 

@@ -29,7 +29,8 @@
 - `windows-all-in-one-utility-X.Y.Z-setup.exe`: per-user install to
   `%LOCALAPPDATA%\Programs\WindowsAllInOneUtility` (no admin). The finish page
   offers *Launch now*, *Create a desktop shortcut* and *Start with Windows*.
-  The uninstaller asks before deleting settings, logs and quarantined files.
+  The uninstaller asks before deleting settings, logs and quarantined files, see
+  [utility-uninstaller.md](utility-uninstaller.md).
 - `windows-all-in-one-utility-X.Y.Z-portable.zip`: unzip anywhere. The
   `portable.flag` file makes the app keep settings, quarantine, audit log and
   logs in the `data` folder beside the exe.

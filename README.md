@@ -168,7 +168,7 @@ or [GitHub Releases](https://github.com/rafatahmed210907/desktopsoftware-claude/
 | Where it lives | `%LOCALAPPDATA%\Programs\WindowsAllInOneUtility` | Any folder, even a USB drive |
 | Your data | `%APPDATA%\com.rafatahmed210907.windowsallinoneutility` | The `data` folder next to the exe |
 | Updates | Through the setup wizard | Replaces its own exe |
-| Remove it | Settings > Apps > Installed apps | Delete the folder |
+| Remove it | Settings > Apps > Installed apps, or `utility-uninstaller.exe` | Run `utility-uninstaller.exe` in its folder |
 
 Requirements: Windows 10 or 11 (64-bit) with the WebView2 runtime, which is
 part of Windows 11 and current Windows 10. The installer is about 6 MB.

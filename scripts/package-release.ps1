@@ -2,7 +2,7 @@
 # then writes SHA256SUMS over both (the release workflow signs it).
 #
 # Requires: frontend built, `cargo build --release --features custom-protocol`,
-# `cargo build --release -p utility-updater`,
+# `cargo build --release -p utility-updater -p utility-uninstaller`,
 # `cargo build --release -p smooth-shell` in vendor/smooth (the widgets),
 # and NSIS (makensis on PATH, or unpacked under .tools/nsis-*).
 param([Parameter(Mandatory = $true)][string]$Version)
@@ -13,6 +13,9 @@ $exe = Join-Path $root 'target/release/windows-all-in-one-utility.exe'
 if (-not (Test-Path $exe)) { throw "Build the release binary first: $exe" }
 $updater = Join-Path $root 'target/release/utility-updater.exe'
 if (-not (Test-Path $updater)) { throw "Build Utility Updater first (cargo build --release -p utility-updater): $updater" }
+
+$uninstaller = Join-Path $root 'target/release/utility-uninstaller.exe'
+if (-not (Test-Path $uninstaller)) { throw "Build Utility Uninstaller first (cargo build --release -p utility-uninstaller): $uninstaller" }
 
 $widgets = Join-Path $root 'vendor/smooth/target/release/smooth.exe'
 if (-not (Test-Path $widgets)) { throw "Build the widgets first (cargo build --release -p smooth-shell in vendor/smooth): $widgets" }
@@ -31,6 +34,7 @@ if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path (Join-Path $stage 'data') | Out-Null
 Copy-Item $exe (Join-Path $stage 'windows-all-in-one-utility.exe')
 Copy-Item $updater (Join-Path $stage 'utility-updater.exe')
+Copy-Item $uninstaller (Join-Path $stage 'utility-uninstaller.exe')
 Copy-Item (Join-Path $root 'LICENSE') (Join-Path $stage 'LICENSE.txt')
 Copy-Item $widgets (Join-Path $stage 'utility-widgets.exe')
 Copy-Item (Join-Path $root 'vendor/smooth/LICENSE') (Join-Path $stage 'WIDGETS-LICENSE.txt')
@@ -49,6 +53,9 @@ stores goes into the data folder. To move it, move the whole folder.
 Updates: the app checks GitHub Releases. Update now (or running
 utility-updater.exe) downloads the new version, verifies its signature and
 checksum, replaces the app files and keeps the data folder.
+To remove it, run utility-uninstaller.exe: it brings the Windows taskbar, your
+lock screen picture and your monitor colours back, takes the app out of the
+sign-in start and deletes its files. Other files in this folder stay.
 
 utility-widgets.exe is a separate program under the GPL-3.0; see
 WIDGETS-LICENSE.txt and WIDGETS-README.txt. Its source is in vendor/smooth of
@@ -69,7 +76,7 @@ if (-not $makensis) {
 }
 $setup = Join-Path $dist "windows-all-in-one-utility-$clean-setup.exe"
 if ($makensis) {
-  & $makensis /V2 "/DVERSION=$clean" "/DSOURCE_EXE=$exe" "/DUPDATER_EXE=$updater" "/DWIDGETS_EXE=$widgets" "/DROOT=$root" "/DOUT_FILE=$setup" (Join-Path $root 'scripts/installer.nsi')
+  & $makensis /V2 "/DVERSION=$clean" "/DSOURCE_EXE=$exe" "/DUPDATER_EXE=$updater" "/DWIDGETS_EXE=$widgets" "/DUNINSTALLER_EXE=$uninstaller" "/DROOT=$root" "/DOUT_FILE=$setup" (Join-Path $root 'scripts/installer.nsi')
   if ($LASTEXITCODE -ne 0) { throw "makensis failed with $LASTEXITCODE" }
 } else {
   Write-Warning 'makensis not found (PATH or .tools/nsis-*); skipping the installer.'

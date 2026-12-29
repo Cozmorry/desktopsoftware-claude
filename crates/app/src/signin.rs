@@ -87,6 +87,21 @@ fn record(audit: &AuditService, operation: &str, result: &Result<(), String>) {
     );
 }
 
+/// Asked by the uninstallers (crates/uninstaller, scripts/installer.nsi) before
+/// they delete the app: put back what stays changed without it.
+const PUT_BACK_ARG: &str = "--before-uninstall";
+
+/// Monitor colours; vibrance stays in the graphics driver even after a
+/// restart. Everything else either ends with the app or was the user's wish.
+fn put_back() -> bool {
+    let Some(data) = crate::settings::saved_data_dir() else {
+        return true;
+    };
+    core_color::Engine::new(core_color::System, data)
+        .put_all_back()
+        .is_ok()
+}
+
 /// First thing in `run()`: the uninstaller's clean-up call, and keeping the
 /// protected copy in step with a freshly updated app.
 pub fn before_start() {
@@ -96,6 +111,9 @@ pub fn before_start() {
     if std::env::args().any(|arg| arg == REMOVE_ARG) {
         let result = start.uninstall();
         std::process::exit(i32::from(result.is_err()));
+    }
+    if std::env::args().any(|arg| arg == PUT_BACK_ARG) {
+        std::process::exit(i32::from(!put_back()));
     }
     if elevation::is_elevated()
         && crate::install_kind() == crate::InstallKind::Installed

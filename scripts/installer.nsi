@@ -1,7 +1,7 @@
 ; Windows All-in-One Utility - per-user setup wizard.
 ;
 ; Built by scripts/package-release.ps1:
-;   makensis /DVERSION=1.2.3 /DSOURCE_EXE=...\app.exe /DUPDATER_EXE=...\utility-updater.exe /DWIDGETS_EXE=...\smooth.exe /DROOT=<repo> /DOUT_FILE=...\setup.exe installer.nsi
+;   makensis /DVERSION=1.2.3 /DSOURCE_EXE=...\app.exe /DUPDATER_EXE=...\utility-updater.exe /DWIDGETS_EXE=...\smooth.exe /DUNINSTALLER_EXE=...\utility-uninstaller.exe /DROOT=<repo> /DOUT_FILE=...\setup.exe installer.nsi
 ;
 ; - Installs per user (no admin) to %LOCALAPPDATA%\Programs\WindowsAllInOneUtility.
 ; - Finish page: Launch now, Create a desktop shortcut, Start with Windows.
@@ -23,6 +23,9 @@ SetCompressor /SOLID lzma
 !endif
 !ifndef WIDGETS_EXE
   !error "Pass /DWIDGETS_EXE=path\to\vendor\smooth\target\release\smooth.exe"
+!endif
+!ifndef UNINSTALLER_EXE
+  !error "Pass /DUNINSTALLER_EXE=path\to\utility-uninstaller.exe"
 !endif
 !ifndef ROOT
   !error "Pass /DROOT=path\to\repository"
@@ -160,6 +163,7 @@ Section "Install"
   ClearErrors
   File "/oname=${WIDGETS}.exe" "${WIDGETS_EXE}"
   Delete "$INSTDIR\${WIDGETS}.old.exe"
+  File "/oname=utility-uninstaller.exe" "${UNINSTALLER_EXE}"
   File "/oname=WIDGETS-LICENSE.txt" "${ROOT}\vendor\smooth\LICENSE"
   File "/oname=WIDGETS-README.txt" "${ROOT}\vendor\smooth\README.txt"
   File "/oname=app.ico" "${ROOT}\crates\app\icons\icon.ico"
@@ -168,6 +172,7 @@ Section "Install"
 
   CreateShortcut "$SMPROGRAMS\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
   CreateShortcut "$SMPROGRAMS\Update ${APP_NAME}.lnk" "$INSTDIR\utility-updater.exe" "" "$INSTDIR\${APP_EXE}" 0
+  CreateShortcut "$SMPROGRAMS\Uninstall ${APP_NAME}.lnk" "$INSTDIR\utility-uninstaller.exe" "" "$INSTDIR\${APP_EXE}" 0
 
   ; Toast notifications show the app's name and icon for this ID.
   WriteRegStr HKCU "Software\Classes\AppUserModelId\${APP_ID}" "DisplayName" "${APP_NAME}"
@@ -179,7 +184,7 @@ Section "Install"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "${PUBLISHER}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\${APP_EXE},0"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\utility-uninstaller.exe"'
   WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
   WriteRegStr HKCU "${UNINSTALL_KEY}" "URLInfoAbout" "https://github.com/rafatahmed210907/desktopsoftware-claude"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "HelpLink" "https://github.com/rafatahmed210907/desktopsoftware-claude/issues"
@@ -268,8 +273,15 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+; utility-uninstaller.exe has closed this copy already and passes /CLOSED:
+; closing by name would also end a portable copy elsewhere.
 Function un.onInit
-  !insertmacro CLOSE_RUNNING_APP
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/CLOSED" $R1
+  ${If} ${Errors}
+    !insertmacro CLOSE_RUNNING_APP
+  ${EndIf}
 FunctionEnd
 
 Section "Uninstall"
@@ -284,6 +296,12 @@ Section "Uninstall"
       MessageBox MB_OK|MB_ICONEXCLAMATION "The administrator sign-in start wasn't removed, so uninstalling stopped. Run it again and choose Yes when Windows asks for permission." /SD IDOK
       Abort
     ${EndIf}
+  ${EndIf}
+
+  ; The monitors get their own colours back; the graphics driver would keep some.
+  ${If} ${FileExists} "$INSTDIR\${APP_EXE}"
+    nsExec::Exec '"$INSTDIR\${APP_EXE}" --before-uninstall'
+    Pop $0
   ${EndIf}
 
   ; Ends the widgets (the Windows taskbar comes back) and takes back what they
@@ -315,6 +333,7 @@ Section "Uninstall"
   Delete "$INSTDIR\windows-all-in-one-utility.old.exe"
   Delete "$INSTDIR\utility-updater.exe"
   Delete "$INSTDIR\utility-updater.old.exe"
+  Delete "$INSTDIR\utility-uninstaller.exe"
   Delete "$INSTDIR\app.ico"
   Delete "$INSTDIR\LICENSE.txt"
   Delete "$INSTDIR\uninstall.exe"
@@ -322,8 +341,13 @@ Section "Uninstall"
 
   Delete "$SMPROGRAMS\${APP_NAME}.lnk"
   Delete "$SMPROGRAMS\Update ${APP_NAME}.lnk"
+  Delete "$SMPROGRAMS\Uninstall ${APP_NAME}.lnk"
   Delete "$DESKTOP\${APP_NAME}.lnk"
-  DeleteRegValue HKCU "${RUN_KEY}" "${RUN_VALUE}"
+  ; A portable copy may have written it for itself.
+  ReadRegStr $0 HKCU "${RUN_KEY}" "${RUN_VALUE}"
+  ${If} $0 == '"$INSTDIR\${APP_EXE}" --autostart'
+    DeleteRegValue HKCU "${RUN_KEY}" "${RUN_VALUE}"
+  ${EndIf}
   DeleteRegKey HKCU "Software\Classes\AppUserModelId\${APP_ID}"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
 

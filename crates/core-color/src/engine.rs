@@ -425,6 +425,17 @@ impl<H: Hardware> Engine<H> {
         self.save_originals()
     }
 
+    /// Before the app is uninstalled: every connected monitor as it was before
+    /// the first change. The grades stay saved for the next installation.
+    pub fn put_all_back(&mut self) -> Result<(), String> {
+        let displays = self.hardware.displays();
+        let results: Vec<_> = displays
+            .iter()
+            .map(|display| self.restore(display))
+            .collect();
+        results.into_iter().collect()
+    }
+
     /// Makes one monitor what it has to be, and notes what went wrong.
     fn sync(&mut self, display: &Display) -> Result<(), String> {
         let result = match self.wanted(&display.key) {

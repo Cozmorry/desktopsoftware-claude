@@ -236,19 +236,18 @@ pub enum SettingsError {
 /// from the file before Tauri starts (no AppHandle yet), using the same path:
 /// `data\settings.json` when portable, else `%APPDATA%\<identifier>`.
 pub fn always_start_as_admin_saved() -> bool {
-    let path = match crate::portable_root() {
-        Some(root) => root.join("data").join("settings.json"),
-        None => match std::env::var_os("APPDATA") {
-            Some(appdata) => PathBuf::from(appdata)
-                .join(IDENTIFIER)
-                .join("settings.json"),
-            None => return false,
-        },
-    };
-    std::fs::read_to_string(path)
-        .ok()
+    saved_data_dir()
+        .and_then(|data| std::fs::read_to_string(data.join("settings.json")).ok())
         .and_then(|text| serde_json::from_str::<AppSettings>(&text).ok())
         .is_some_and(|settings| settings.always_start_as_admin)
+}
+
+/// The same folder as [`crate::data_dir`], before there is an app to ask.
+pub fn saved_data_dir() -> Option<PathBuf> {
+    match crate::portable_root() {
+        Some(root) => Some(root.join("data")),
+        None => Some(PathBuf::from(std::env::var_os("APPDATA")?).join(IDENTIFIER)),
+    }
 }
 
 /// The bundle identifier (tauri.conf.json); Tauri's config dir is named after it.

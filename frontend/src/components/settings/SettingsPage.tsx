@@ -64,6 +64,22 @@ function AppearancePreviewBar() {
   );
 }
 
+/** The uninstaller is a program of its own and asks before it does anything. */
+function UninstallRow() {
+  const [error, setError] = useState<string | null>(null);
+  const open = () => {
+    setError(null);
+    invoke('uninstaller_open').catch((reason: unknown) => setError(String(reason)));
+  };
+  return (
+    <Row title="Remove the app" description={error ?? 'Opens Utility Uninstaller. It asks first, and your settings stay unless you say otherwise'}>
+      <Button variant="secondary" size="sm" onClick={open}>
+        Uninstall…
+      </Button>
+    </Row>
+  );
+}
+
 function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
     <section className="panel glass p-5">
@@ -298,6 +314,7 @@ export function SettingsPage() {
         <Row title="Version" description="Windows All-in-One Utility">
           <span className="numeric text-[12.5px] text-muted">v{appVersion}</span>
         </Row>
+        <UninstallRow />
       </Section>
 
       <Section title="Credits" hint="The people whose open source work is part of this app.">

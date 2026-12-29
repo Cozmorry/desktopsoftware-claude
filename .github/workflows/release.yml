@@ -73,7 +73,7 @@ jobs:
       - name: Build release binaries
         run: |
           cargo build --release --features custom-protocol
-          cargo build --release -p utility-updater
+          cargo build --release -p utility-updater -p utility-uninstaller
         env:
           UPDATE_PUBLIC_KEY_HEX: ${{ secrets.UPDATE_PUBLIC_KEY_HEX }}
 
@@ -113,6 +113,7 @@ jobs:
           $exe = Get-ChildItem smoke -Recurse -Filter 'windows-all-in-one-utility.exe' | Select-Object -First 1
           if (-not (Test-Path (Join-Path $exe.DirectoryName 'portable.flag'))) { throw 'portable.flag missing from the zip.' }
           if (-not (Test-Path (Join-Path $exe.DirectoryName 'utility-updater.exe'))) { throw 'utility-updater.exe missing from the zip.' }
+          if (-not (Test-Path (Join-Path $exe.DirectoryName 'utility-uninstaller.exe'))) { throw 'utility-uninstaller.exe missing from the zip.' }
           if (-not (Test-Path (Join-Path $exe.DirectoryName 'utility-widgets.exe'))) { throw 'utility-widgets.exe missing from the zip.' }
           $process = Start-Process $exe.FullName -PassThru
           Start-Sleep -Seconds 5

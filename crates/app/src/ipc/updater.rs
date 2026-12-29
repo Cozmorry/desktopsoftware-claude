@@ -123,6 +123,19 @@ pub fn updater_launch(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Opens Utility Uninstaller, which asks before it does anything. Never as
+/// administrator: its folder is one that any program of the user can change.
+#[tauri::command]
+pub fn uninstaller_open() -> Result<(), String> {
+    let program = crate::signin::home_dir()
+        .map(|home| home.join("utility-uninstaller.exe"))
+        .filter(|path| path.is_file() && crate::install_kind() != crate::InstallKind::Standalone)
+        .ok_or("Utility Uninstaller is missing. Remove the app in Windows under Settings > Apps, or delete the portable folder.")?;
+    core_system::user_process::spawn(&program, &[])
+        .map(|_| ())
+        .map_err(|error| format!("Couldn't start Utility Uninstaller: {error}"))
+}
+
 #[tauri::command]
 pub fn updater_info(app: AppHandle, state: State<'_, UpdaterState>) -> UpdaterInfo {
     UpdaterInfo {

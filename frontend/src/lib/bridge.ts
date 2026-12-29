@@ -246,6 +246,7 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
     case 'updater_info':
       return { currentVersion: appVersion, installKind: 'installed', signingConfigured: true, channel: 'stable', staged: null, updaterAvailable: true } as T;
     case 'updater_launch':
+    case 'uninstaller_open':
       return null as T;
     case 'updater_check':
       // ?mockBridge=1&mockUpdate=1 previews the update prompt.

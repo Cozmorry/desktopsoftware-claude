@@ -4808,6 +4808,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
+name = "utility-uninstaller"
+version = "1.5.5"
+dependencies = [
+ "core-files",
+ "core-system",
+ "windows-sys 0.101.0",
+ "winreg",
+]
+
+[[package]]
 name = "utility-updater"
 version = "1.5.5"
 dependencies = [
