@@ -9,7 +9,7 @@ on, and it can also be switched from the overlay controls (Alt+W).
 - **Keys**: click keys on the drawing of a full keyboard to add or remove them,
   take a preset (*Left half*, *WASD*, *Arrows*, *Numpad*, *Whole keyboard*) or
   use **Press a key to add it** (it listens in the app window only). Keys keep
-  their real places; empty rows, columns and gaps are closed up. The letters are
+  their real places; a key left out leaves no hole: the next one moves up beside the last, row by row. The letters are
   those of your keyboard layout.
 - **Mouse**: left and right button, the wheel (press, and a short mark when you
   scroll) and the side buttons, mouse buttons 4 and 5.

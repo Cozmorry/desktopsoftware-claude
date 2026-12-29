@@ -9,35 +9,31 @@ export interface PlacedKey {
   h: number;
 }
 
-/** The widest empty strip left between two groups of keys. */
-const GAP_X = 0.5;
+/** Between the typing keys, the arrows with the keys above them, and the numpad. */
+const BLOCK_GAP = 0.25;
+/** Between the function keys and the rest. */
 const GAP_Y = 0.25;
+/** A row starts at most this far right of the others: as far as Z does. */
+const INDENT = 2.25;
 
 const NUMBER_ROW = 1.25;
 const BOTTOM_ROW = 5.25;
 /** Keys left of this are the typing block. */
 const MAIN_END = 15;
+/** Where the arrows and the numpad begin. */
+const BLOCKS = [0, 15.25, 18.5];
 const SPACE = 0x39;
 const ESCAPE = 0x01;
 const GRAVE = 0x29;
 const SPACE_WIDTH = 6.25;
 const SPACE_MIN = 2;
 
-/** How far everything from `start` on moves back, to shorten empty strips to `gap`. */
-function closer(spans: [start: number, size: number][], gap: number): (at: number) => number {
-  const sorted = [...spans].sort((a, b) => a[0] - b[0]);
-  const cuts: [from: number, by: number][] = [];
-  let end = 0;
-  let first = true;
-  for (const [start, size] of sorted) {
-    // Nothing is left of the first key; later only long gaps are shortened.
-    const allowed = first ? 0 : gap;
-    if (start - end > allowed) cuts.push([start, start - end - allowed]);
-    end = Math.max(end, start + size);
-    first = false;
-  }
-  return (at) => at - cuts.reduce((sum, [from, by]) => (at >= from ? sum + by : sum), 0);
-}
+const blockOf = (x: number) => BLOCKS.filter((start) => x >= start).length - 1;
+/** How many keys each row of each block has on a full keyboard. */
+const FULL_ROWS = ALL_KEYS.reduce((rows, key) => {
+  const row = `${blockOf(key.x)}/${key.y}`;
+  return rows.set(row, (rows.get(row) ?? 0) + 1);
+}, new Map<string, number>());
 
 /** Escape moves down beside 1 when nothing else would be in its row. */
 function dropEscape(keys: PlacedKey[]) {
@@ -49,46 +45,64 @@ function dropEscape(keys: PlacedKey[]) {
 }
 
 /**
- * The bottom row has keys people leave out (Windows), and a space bar that
- * reaches far past a left half. Modifiers sit side by side, and the space bar
- * ends where the other keys end.
+ * Puts the keys of one block side by side, row by row, so that a key left out
+ * leaves no hole. A row starts where its first key belongs, which keeps W above
+ * A and S, and a row with all its keys stays as it is.
  */
-function tidyBottomRow(keys: PlacedKey[]) {
-  const space = keys.find((placed) => placed.key.scan === SPACE);
-  if (!space) return;
-  const row = keys.filter((placed) => placed.y === BOTTOM_ROW && placed.x < MAIN_END);
-  const left = row.filter((placed) => placed.x < space.x).sort((a, b) => a.x - b.x);
-  const right = row.some((placed) => placed.x > space.x);
-  let at = left[0]?.x;
-  for (const placed of left) {
-    placed.x = at!;
-    at = at! + placed.w;
+function closeRows(keys: PlacedKey[], block: number) {
+  const first = Math.min(...keys.map((placed) => placed.x));
+  const ends = new Map<number, number>();
+  for (const y of new Set(keys.map((placed) => placed.y))) {
+    const row = keys.filter((placed) => placed.y === y && placed.h === 1).sort((a, b) => a.x - b.x);
+    let at = Math.min(row[0]?.x ?? first, first + INDENT);
+    if (row.length < (FULL_ROWS.get(`${block}/${y}`) ?? 0)) {
+      for (const placed of row) {
+        placed.x = at;
+        at += placed.w;
+      }
+    }
+    ends.set(y, Math.max(first, ...row.map((placed) => placed.x + placed.w)));
   }
-  const end = space.x + space.w;
-  space.x = at ?? space.x;
-  if (right) {
-    space.w = end - space.x;
-    return;
+  // The tall keys of the numpad end two rows.
+  for (const tall of keys.filter((placed) => placed.h > 1)) {
+    tall.x = Math.max(first, ...[...ends].filter(([y]) => y >= tall.y && y < tall.y + tall.h).map(([, end]) => end));
   }
-  const others = keys.filter((placed) => placed !== space && placed.y !== BOTTOM_ROW && placed.x < MAIN_END);
-  const reach = others.length ? Math.max(...others.map((placed) => placed.x + placed.w)) - space.x : SPACE_WIDTH;
-  space.w = Math.min(SPACE_WIDTH, Math.max(SPACE_MIN, reach));
 }
 
-/** The chosen keys at their real places, with empty rows and columns closed up. */
+/** The space bar ends where the other keys end, together with what is right of it. */
+function fitSpace(keys: PlacedKey[]) {
+  const space = keys.find((placed) => placed.key.scan === SPACE);
+  if (!space) return;
+  const right = keys.filter((placed) => placed.y === BOTTOM_ROW && placed.x > space.x);
+  const others = keys.filter((placed) => placed.y !== BOTTOM_ROW);
+  const after = right.reduce((sum, placed) => sum + placed.w, 0);
+  const reach = others.length ? Math.max(...others.map((placed) => placed.x + placed.w)) - space.x - after : SPACE_WIDTH;
+  const width = Math.min(SPACE_WIDTH, Math.max(SPACE_MIN, reach));
+  for (const placed of right) placed.x += width - space.w;
+  space.w = width;
+}
+
+/** The chosen keys side by side, without room for the ones left out. */
 export function layoutKeys(codes: readonly number[]): { keys: PlacedKey[]; width: number; height: number } {
   const chosen = new Set(codes);
   const keys: PlacedKey[] = ALL_KEYS.filter((key) => chosen.has(key.scan)).map((key) => ({ key, x: key.x, y: key.y, w: key.w, h: key.h }));
   dropEscape(keys);
-  tidyBottomRow(keys);
-  const moveX = closer(keys.map((placed) => [placed.x, placed.w]), GAP_X);
-  const moveY = closer(keys.map((placed) => [placed.y, placed.h]), GAP_Y);
-  const placed = keys.map((key) => ({ ...key, x: moveX(key.x), y: moveY(key.y) }));
-  return {
-    keys: placed,
-    width: Math.max(0, ...placed.map((key) => key.x + key.w)),
-    height: Math.max(0, ...placed.map((key) => key.y + key.h)),
-  };
+  let width = 0;
+  BLOCKS.forEach((_, block) => {
+    const own = keys.filter((placed) => blockOf(placed.key.x) === block);
+    if (!own.length) return;
+    closeRows(own, block);
+    if (block === 0) fitSpace(own);
+    const start = Math.min(...own.map((placed) => placed.x));
+    const from = width > 0 ? width + BLOCK_GAP : 0;
+    for (const placed of own) placed.x += from - start;
+    width = Math.max(...own.map((placed) => placed.x + placed.w));
+  });
+  // Rows without a key are not there, either.
+  const rows = [...new Set(keys.flatMap((placed) => (placed.h > 1 ? [placed.y, placed.y + 1] : [placed.y])))].sort((a, b) => a - b);
+  const top = new Map(rows.map((y, n) => [y, n + (rows[0] === 0 && n > 0 ? GAP_Y : 0)]));
+  for (const placed of keys) placed.y = top.get(placed.y)!;
+  return { keys, width, height: Math.max(0, ...keys.map((placed) => placed.y + placed.h)) };
 }
 
 export type Direction = 'left' | 'right' | 'up' | 'down';

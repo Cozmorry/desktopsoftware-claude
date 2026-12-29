@@ -24,14 +24,14 @@ project adheres to [Semantic Versioning](https://semver.org/).
   your player next to the week and the next appointment, or a card for the call, the
   download or the message. You choose whether it is there while something runs, always, or
   only for some seconds when something is new, and then slides up behind the edge. What it
-  shows moves up from the bar and comes back when you switch the island off. It is off until you switch it on, in Minimal control or under
-  Widgets > Dynamic island, where each kind of news has its own switch and samples show
+  shows moves up from the bar and comes back when you switch the island off. It is off
+  until you switch it on, in Minimal control or under Widgets > Dynamic island, where each kind of news has its own switch and samples show
   you what it looks like. Games and videos in full screen are left alone.
 - **Keyboard on the screen.** A new page under Monitor draws your keys and mouse,
   side buttons included, over games and apps and lights them up as you press them.
-  Choose any keys, their look, a size from 50 to 250 percent (one for both, or one
-  each) and a place with sliders, together or separately, on one monitor or several,
-  clear of the taskbar. Keys say Ctrl and Alt as on your keyboard, and Caps, Num and
+  Choose any keys, which stand side by side without holes for the ones left out, their
+  look, a size from 50 to 250 percent (one for both, or one each) and a place with
+  sliders, together or separately, on one monitor or several, clear of the taskbar. Keys say Ctrl and Alt as on your keyboard, and Caps, Num and
   Scroll lock stay lit while they are on. It is off until you switch it on, nothing
   you press is saved, and you can also switch it from the overlay controls.
 - **Downloads on the bar.** A new widget shows a running game download with its
