@@ -13,6 +13,7 @@ import { Switch } from '../ui/Switch';
 import { areaOf, cleanText, freePlace, inside, kindInfo, KINDS, localSeconds, MOST_CARDS, newItem, place, put, sizeOf, snap, TEXT_MOST, unitOf } from './desk';
 import type { Box } from './desk';
 import { css } from './rendering';
+import { CLOCKS } from './settings';
 import { useCards, useDarkBehind } from './useCards';
 import { useWallpaper } from './useWallpaper';
 import { Note } from './WidgetsFrame';
@@ -102,7 +103,7 @@ function Line({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** Everything about the chosen card but its place. */
-function CardOptions({ item, town, onChange, onRemove }: { item: DeskItem; town: boolean; onChange: (patch: Partial<DeskItem>) => void; onRemove: () => void }) {
+function CardOptions({ item, town, clock, onClock, onChange, onRemove }: { item: DeskItem; town: boolean; clock: WidgetOptions['clock']; onClock: (clock: WidgetOptions['clock']) => void; onChange: (patch: Partial<DeskItem>) => void; onRemove: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const { label, hint } = kindInfo(item.kind);
   const choose = async () => {
@@ -123,6 +124,12 @@ function CardOptions({ item, town, onChange, onRemove }: { item: DeskItem; town:
       <Line title="Size"><SegmentedControl size="sm" label="Size of the card" options={SIZES} value={item.size} onChange={(size) => onChange({ size })} /></Line>
       {item.kind !== 'picture' && <Line title="Background"><SegmentedControl size="sm" label="Background of the card" options={STYLES} value={item.style} onChange={(style) => onChange({ style })} /></Line>}
       {item.kind === 'clock' && <Line title="Show seconds"><Switch label="Show seconds" checked={item.seconds} onChange={() => onChange({ seconds: !item.seconds })} /></Line>}
+      {item.kind === 'clock' && (
+        <div className="flex flex-col gap-1.5">
+          <Line title="Time format"><SegmentedControl size="sm" label="Time format" options={CLOCKS.map(([value, name]) => ({ value, label: name }))} value={clock} onChange={onClock} /></Line>
+          <p className="text-[11.5px] leading-snug text-muted">For every clock of the widgets, the bar included.</p>
+        </div>
+      )}
       {item.kind === 'title' && (
         <label className="flex flex-col gap-1.5 text-[12.5px] font-medium text-text">
           Text
@@ -323,7 +330,7 @@ export function DeskEditor({ options }: { options: WidgetOptions }) {
         </div>
         <div className="rounded-[var(--r-md)] p-3.5" style={{ background: 'var(--surface-sunken)' }}>
           {picked ? (
-            <CardOptions key={picked.index} item={picked.item} town={options.town !== null} onChange={(patch) => update(picked.index, patch)} onRemove={() => askToRemove(picked.index)} />
+            <CardOptions key={picked.index} item={picked.item} town={options.town !== null} clock={options.clock} onClock={(clock) => apply({ clock })} onChange={(patch) => update(picked.index, patch)} onRemove={() => askToRemove(picked.index)} />
           ) : (
             <p className="py-3 text-center text-[12.5px] text-muted">Click a card to change its size, background and text.</p>
           )}

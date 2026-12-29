@@ -75,8 +75,11 @@ const own = (id: OwnControl, keys: OptionKey[], title: string, more: Omit<Settin
 const GLASS: Need = { ok: ({ glass }) => glass !== 'solid', text: 'Only while the widgets have glass.' };
 const SHADOW: Need = { ok: ({ shadow }) => shadow, text: 'The shadow is off.' };
 const NOTE_ISLAND: Need = { ok: ({ noteIsland }) => noteIsland, text: 'Only for notifications at the top of the screen.' };
-const NOTCH: Need = { ok: ({ notchOn }) => notchOn, text: 'The dynamic island is off. Its switch is at the top of this page.' };
+const NOTCH: Need = { ok: ({ notchOn }) => notchOn, text: 'The motion island is off. Its switch is at the top of this page.' };
 const IN_PILL: Need = { ok: ({ alertsInPill, noteIsland }) => alertsInPill || noteIsland, text: 'Notifications are not shown at all now.', fix: { label: 'Show them', patch: { alertsInPill: true } } };
+/** 16:29 or 4:29 PM; also beside the clock card in the editor. */
+export const CLOCKS: [WidgetOptions['clock'], string][] = [['auto', 'Automatic'], ['h24', '24-hour'], ['h12', '12-hour']];
+
 const ALT_TAB: Need = { ok: ({ altTab }) => altTab, text: 'Windows has its own switcher now.', fix: { label: 'Use this one', patch: { altTab: true } } };
 const AI: Need = { ok: ({ islands }) => islands.includes('ai'), text: 'AI limits are not on the bar. You switch them on under Bar.' };
 
@@ -96,8 +99,9 @@ export const SETTING_PAGES: SettingPage[] = [
         ],
       },
       {
-        title: 'Downloads', hint: 'For the Downloads widget, while it is on the bar.',
+        title: 'Downloads', hint: 'The ring works by itself. The rest is for the Downloads widget, while it is on the bar.',
         settings: [
+          toggle('downloadsRing', 'Download ring around your browser', { hint: 'Its icon on the bar gets a ring that fills with the download, then says 100%. For Edge, Chrome, Brave, Opera and Firefox, with files in your Downloads folder. The size is read from the browser’s list of running downloads, never from your history.', words: 'progress circle percent edge chrome firefox brave opera file' }),
           toggle('downloadsTell', 'Say when a download is ready', { words: 'finished done notification game steam' }),
           own('downloadSources', ['downloadSources'], 'Where to look', { wide: true, words: 'downloads steam epic ea ubisoft battle.net gog microsoft store xbox browser edge chrome firefox game' }),
         ],
@@ -240,6 +244,24 @@ export const SETTING_PAGES: SettingPage[] = [
     view: 'widgetDesktop',
     groups: [
       {
+        title: 'While you are away', hint: 'Shortcuts out, widgets in, or only one of them. Shortcuts are only hidden, never moved: they come back exactly where you put them, with their pictures.', wide: true,
+        settings: [
+          choose('desktopIcons', 'Icons of Windows on your desktop', [['show', 'Always shown'], ['idle', 'Hidden when idle'], ['hide', 'Always hidden']], {
+            hints: { show: 'As Windows has them.', idle: 'They fade away while you do nothing, and are back at the first touch of the mouse or a key.', hide: 'Until you choose something else here, or switch the widgets off.' },
+            words: 'shortcuts hide clean empty wallpaper auto fade positions show desktop idle',
+          }),
+          choose('desktopShown', 'Widgets on your desktop', [['always', 'Always there'], ['idle', 'Only when idle']], {
+            hints: { always: 'Behind all windows, as long as they are switched on.', idle: 'They come by themselves while you do nothing, and vanish at the first movement of the mouse.' },
+            words: 'cards screensaver come appear vanish idle clock away',
+            needs: { ok: ({ desktopOn }) => desktopOn, text: 'Widgets on the desktop are off.', fix: { label: 'Switch on', patch: { desktopOn: true } } },
+          }),
+          slide('desktopIconsAfter', 'Idle after', [5, 600, 5], 'seconds', {
+            hint: 'Without a key or the mouse for so long.', words: 'icons shortcuts timer seconds minutes wait delay',
+            needs: { ok: ({ desktopIcons, desktopOn, desktopShown }) => desktopIcons === 'idle' || (desktopOn && desktopShown === 'idle'), text: 'Only if icons or widgets wait for you to be away.' },
+          }),
+        ],
+      },
+      {
         title: 'Cards on your wallpaper', hint: 'They lie behind all windows. Nothing is measured or painted while you can’t see them.', wide: true,
         settings: [
           toggle('desktopOn', 'Widgets on the desktop', { hint: 'Clicks beside the cards reach your desktop icons as before.', words: 'cards wallpaper gadgets background' }),
@@ -265,15 +287,15 @@ export const SETTING_PAGES: SettingPage[] = [
       {
         title: 'On or off',
         settings: [
-          toggle('notchOn', 'Dynamic island', { hint: 'A small black pill at the top of the screen for what goes on right now. Two things share it, two more hang beside it, and with nothing to show it is gone. Click it, or rest the pointer on it, to open it.', words: 'notch iphone mac nook top live activities pill' }),
-          own('tryNotch', [], 'Try it', { wide: true, hint: 'Shows a sample on your screen for a few seconds, also while the island is off.', words: 'dynamic island test sample preview call music download message' }),
+          toggle('notchOn', 'Motion island', { hint: 'A small black pill at the top of the screen for what goes on right now. Two things share it, two more hang beside it, and with nothing to show it is gone. Click it, or rest the pointer on it, to open it.', words: 'notch iphone mac nook top live activities pill' }),
+          own('tryNotch', [], 'Try it', { wide: true, hint: 'Shows a sample on your screen for a few seconds, also while the island is off.', words: 'motion island test sample preview call music download message' }),
         ],
       },
       {
         title: 'What it shows', hint: 'What you switch off here stays where it was before, on the bar or in the pill.',
         settings: [
-          own('activities', ['notchShow'], 'Kinds of news', { wide: true, needs: NOTCH, words: 'dynamic island calls discord music downloads messages airpods battery timer agents' }),
-          toggle('notchBarToo', 'Keep it all on the bar, too', { hint: 'Otherwise it moves up from the bar and the pill while the island is on.', words: 'dynamic island both double', needs: NOTCH }),
+          own('activities', ['notchShow'], 'Kinds of news', { wide: true, needs: NOTCH, words: 'motion island calls discord music downloads messages airpods battery timer agents' }),
+          toggle('notchBarToo', 'Keep it all on the bar, too', { hint: 'Otherwise it moves up from the bar and the pill while the island is on.', words: 'motion island both double', needs: NOTCH }),
         ],
       },
       {
@@ -285,12 +307,12 @@ export const SETTING_PAGES: SettingPage[] = [
               always: 'It never leaves. With nothing going on it is a small pill with the time.',
               news: 'It comes when something begins or changes, such as a new song, a download, a message or headphones, then slides up behind the edge. Rest the pointer at the middle of the upper edge to see what still goes on.',
             },
-            words: 'dynamic island hide auto stay permanent clock time notification', needs: NOTCH,
+            words: 'motion island hide auto stay permanent clock time notification', needs: NOTCH,
           }),
-          slide('notchSeconds', 'How long it stays', [3, 60, 1], 'seconds', { hint: 'For news, and when it says something, such as a message. Another song is said for five seconds at most.', words: 'dynamic island seconds duration timeout hide after', needs: NOTCH }),
-          choose('notchScreens', 'Screens with the island', [['main', 'Main screen'], ['active', 'Screen in use'], ['every', 'Every screen']], { words: 'dynamic island monitor display', needs: NOTCH }),
-          toggle('notchHover', 'Come down for the pointer', { hint: 'Rest the pointer at the middle of the upper edge for a moment. It shows what goes on, your music, or the day.', words: 'dynamic island hover mouse edge', needs: NOTCH }),
-          toggle('notchGames', 'Calls over full screen', { hint: 'Games and videos have the screen to themselves. With this on, incoming calls still show.', words: 'dynamic island fullscreen game video', needs: NOTCH }),
+          slide('notchSeconds', 'How long it stays', [3, 60, 1], 'seconds', { hint: 'For news, and when it says something, such as a message. Another song is said for five seconds at most.', words: 'motion island seconds duration timeout hide after', needs: NOTCH }),
+          choose('notchScreens', 'Screens with the island', [['main', 'Main screen'], ['active', 'Screen in use'], ['every', 'Every screen']], { words: 'motion island monitor display', needs: NOTCH }),
+          toggle('notchHover', 'Come down for the pointer', { hint: 'Rest the pointer at the middle of the upper edge for a moment. It shows what goes on, your music, or the day.', words: 'motion island hover mouse edge', needs: NOTCH }),
+          toggle('notchGames', 'Calls over full screen', { hint: 'Games and videos have the screen to themselves. With this on, incoming calls still show.', words: 'motion island fullscreen game video', needs: NOTCH }),
         ],
       },
       {
@@ -301,10 +323,10 @@ export const SETTING_PAGES: SettingPage[] = [
               icons: 'As small as can be: the cover, a ring, a dot. When something is new it grows for a moment and says what.',
               text: 'The name and a line below it, all the time.',
             },
-            words: 'dynamic island small compact tiny shrink minimal title names text', needs: NOTCH,
+            words: 'motion island small compact tiny shrink minimal title names text', needs: NOTCH,
           }),
-          choose('notchLook', 'Background of the island', [['black', 'Black'], ['glass', 'Glass']], { hints: { black: 'Black, like the edge of the screen.', glass: 'The same glass as the bar and its panels.' }, words: 'dynamic island colour transparent', needs: NOTCH }),
-          slide('notchSize', 'Size of the dynamic island', [0.8, 1.4, 0.05], 'percent', { words: 'bigger smaller scale', needs: NOTCH }),
+          choose('notchLook', 'Background of the island', [['black', 'Black'], ['glass', 'Glass']], { hints: { black: 'Black, like the edge of the screen.', glass: 'The same glass as the bar and its panels.' }, words: 'motion island colour transparent', needs: NOTCH }),
+          slide('notchSize', 'Size of the motion island', [0.8, 1.4, 0.05], 'percent', { words: 'bigger smaller scale', needs: NOTCH }),
         ],
       },
     ],
@@ -411,7 +433,7 @@ export const SETTING_PAGES: SettingPage[] = [
         settings: [
           own('name', ['name'], 'What to call you', { hint: 'Used when the pill greets you.', words: 'name greeting' }),
           own('language', ['language'], 'Language', { words: 'translation locale german french spanish' }),
-          choose('clock', 'Clock', [['auto', 'Automatic'], ['h24', '24 h'], ['h12', '12 h']], { words: 'time 24 hour 12 hour am pm' }),
+          choose('clock', 'Time format', CLOCKS, { hint: 'Everywhere in the widgets: 16:29 or 4:29 PM. Automatic is as in Windows.', words: 'clock hours am pm' }),
           toggle('weekStartsMonday', 'Week starts on Monday', { words: 'calendar sunday' }),
         ],
       },
@@ -454,7 +476,7 @@ export function toDefaults(options: WidgetOptions, defaults: WidgetOptions, keys
 /** "62 %", "26 px"; `share` counts from the least to the most. */
 export function shownValue(value: number, { unit, min, max }: Pick<Extract<Control, { kind: 'slider' }>, 'unit' | 'min' | 'max'>): string {
   if (unit === 'pixels') return `${Math.round(value)} px`;
-  if (unit === 'seconds') return `${Math.round(value)} s`;
+  if (unit === 'seconds') return value >= 60 ? `${Math.floor(value / 60)} min${value % 60 ? ` ${Math.round(value % 60)} s` : ''}` : `${Math.round(value)} s`;
   return `${Math.round((unit === 'share' ? (value - min) / (max - min) : value) * 100)} %`;
 }
 
@@ -470,7 +492,7 @@ export const FOUND_SETTINGS: FoundSetting[] = [
   ...SETTING_PAGES.flatMap(({ view, groups }) => groups.flatMap((group) => group.settings.map(({ title, words = '', hint = '' }) => ({ title, view, words: `${words} ${group.title} ${hint}` })))),
   { title: 'Make room for all widgets', view: 'widgetBar', words: 'overlap overlapping full fit shrink smaller space too many' },
   ...ISLANDS.map(({ label, hint }) => ({ title: label, view: 'widgetBar' as const, words: `bar island widget ${hint}` })),
-  ...ACTIVITIES.map(({ label, hint }) => ({ title: `Dynamic island: ${label}`, view: 'widgetNotch' as const, words: `notch top of the screen ${hint}` })),
+  ...ACTIVITIES.map(({ label, hint }) => ({ title: `Motion island: ${label}`, view: 'widgetNotch' as const, words: `notch top of the screen ${hint}` })),
   ...KINDS.map(({ label, hint }) => ({ title: `Card: ${label}`, view: 'widgetDesktop' as const, words: `desktop wallpaper lock screen widget ${hint}` })),
   ...GLASS_APPS.map(({ label, hint = '' }) => ({ title: label, view: 'widgetWindows' as const, words: `glass blur transparent background ${hint}` })),
 ];

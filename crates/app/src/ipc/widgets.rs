@@ -183,7 +183,12 @@ pub async fn widgets_status() -> Result<Status, String> {
 
 /// The widgets in one look: their layout, and each picture as a data URL.
 #[tauri::command]
-pub async fn widgets_render(app: AppHandle, dark: bool, accent: String) -> Result<Value, String> {
+pub async fn widgets_render(
+    app: AppHandle,
+    dark: bool,
+    accent: String,
+    clock: String,
+) -> Result<Value, String> {
     jobs::blocking(move || {
         let state = app.state::<WidgetState>();
         let _guard = state
@@ -192,7 +197,7 @@ pub async fn widgets_render(app: AppHandle, dark: bool, accent: String) -> Resul
             .unwrap_or_else(|held| held.into_inner());
         let folder = crate::data_dir(&app).join("widget-preview");
         let painted = desktop()?
-            .render(&folder, dark, &accent)
+            .render(&folder, dark, &accent, &clock)
             .map_err(|error| error.to_string())?;
         let encode = base64::engine::general_purpose::STANDARD;
         let images: Map<String, Value> = painted
@@ -215,6 +220,7 @@ pub async fn widgets_cards(
     app: AppHandle,
     dark: bool,
     accent: String,
+    clock: String,
     cards: Vec<Value>,
 ) -> Result<Value, String> {
     jobs::blocking(move || {
@@ -225,7 +231,7 @@ pub async fn widgets_cards(
             .unwrap_or_else(|held| held.into_inner());
         let folder = crate::data_dir(&app).join("widget-cards");
         let painted = desktop()?
-            .render_cards(&folder, dark, &accent, &cards)
+            .render_cards(&folder, dark, &accent, &clock, &cards)
             .map_err(|error| error.to_string())?;
         let encode = base64::engine::general_purpose::STANDARD;
         let mut layers = painted.layers;
@@ -257,7 +263,7 @@ pub async fn widgets_arrange() -> Result<(), String> {
     jobs::blocking(|| desktop()?.arrange().map_err(|error| error.to_string())).await
 }
 
-/// Shows a sample call, song, download or message in the dynamic island.
+/// Shows a sample call, song, download or message in the motion island.
 #[tauri::command]
 pub async fn widgets_try_island(what: String) -> Result<(), String> {
     jobs::blocking(move || {

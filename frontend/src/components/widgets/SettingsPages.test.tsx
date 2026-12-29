@@ -83,9 +83,9 @@ describe('the pages of Advanced control', () => {
     expect(pending()).toEqual({ altTab: true });
   });
 
-  it('choose what the dynamic island shows, and try it only while the widgets run', () => {
+  it('choose what the motion island shows, and try it only while the widgets run', () => {
     open('widgetNotch');
-    const music = () => screen.getByRole('switch', { name: 'Show in the dynamic island: Music', hidden: true });
+    const music = () => screen.getByRole('switch', { name: 'Show in the motion island: Music', hidden: true });
     // All of it is shown once the island is on.
     expect(music()).toBeChecked();
     expect(music().closest('[inert]')).not.toBeNull();

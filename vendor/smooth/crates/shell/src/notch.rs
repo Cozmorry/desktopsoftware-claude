@@ -656,6 +656,14 @@ impl App {
         let n = &self.st.notch;
         self.notch.seen() && (n.open == Some(Tab::One(Activity::Music)) && view::track(&self.st).is_some_and(|t| t.playing) || self.st.voice.is_some() && n.places.all().any(|a| a == Activity::Voice) && (n.open.is_some() || view::pill(&self.st, Instant::now()) == Face::Pill))
     }
+    /// Utility: the card with the song is open: it can be made louder there.
+    pub fn notch_plays(&self) -> bool {
+        self.notch.seen() && self.st.notch.open == Some(Tab::One(Activity::Music)) && view::track(&self.st).is_some()
+    }
+    /// Utility: somebody holds a slider that says how loud something is.
+    pub fn notch_slides(&self) -> bool {
+        self.notch.held.as_ref().and_then(|h| h.slide.as_ref()).is_some_and(|s| matches!(s.0, Slide::Volume | Slide::App(_)))
+    }
     /// The panel of the voice chat is open here.
     pub fn notch_listens(&self) -> (bool, bool) {
         let here = self.notch.seen() && self.st.notch.places.all().any(|a| a == Activity::Voice);

@@ -1,8 +1,8 @@
-# Dynamic island
+# Motion island
 
 A small pill at the top of the screen that shows what goes on right now, opens when you
 want more, and is gone when there is nothing to show. It is part of the widgets program
-(`vendor/smooth`) and off until it is switched on: *Dynamic island* in Minimal control, or
+(`vendor/smooth`) and off until it is switched on: *Motion island* in Minimal control, or
 its own page under Widgets.
 
 In the code it is called the *notch*, because an *island* is already a widget on the bar.
@@ -135,3 +135,10 @@ These need a real desktop and have only been checked off the screen or on an inv
 8. *Only for news* with music: it hides after ten seconds, comes for the next song, and for the
    pointer at the middle of the upper edge.
 9. The samples of the page, a real call for each program in `calls.md`.
+
+## How loud the song is
+
+The card with the song has a slider and a button to mute. They change the volume of that player only, as the
+volume mixer of Windows does; which one that is, is told by its name in the media controls. A player without a
+sound of its own to be found moves the volume of the PC. The volumes are asked for only while the card is open.
+The wheel over the island changes the volume of the PC, as before.

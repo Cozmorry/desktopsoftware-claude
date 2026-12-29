@@ -23,7 +23,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::Bar => (g::APPS, tr("Bar")),
         Page::Home => (g::HOME, tr("Home panel")),
-        Page::Notch => ('\u{E90E}', tr("Dynamic island")),
+        Page::Notch => ('\u{E90E}', tr("Motion island")),
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
         Page::Keys => (g::KEYBOARD, tr("Shortcuts")),
@@ -336,6 +336,24 @@ fn rows(l: &mut List, p: Page) {
                 l.button(tr("Arrange the cards"), tr("Move them, change their size, add others"), tr("Open"), Act::Desk(crate::desk::Do::Arrange));
             }
             {
+                use smooth_core::desk::{Icons, Shown};
+                if cfg.desktop.on {
+                    l.pick(tr("When they are there"), tr("When idle: they come by themselves and go at the first movement"), picks!(cfg.desktop.shown, desktop.shown; tr("Always") => Shown::Always, tr("When idle") => Shown::Idle));
+                }
+                l.pick(
+                    tr("Desktop icons"),
+                    tr("They come back exactly where they were"),
+                    picks!(cfg.desktop.icons, desktop.icons; tr("Always shown") => Icons::Show, tr("Hidden when idle") => Icons::Idle, tr("Always hidden") => Icons::Hide),
+                );
+                if cfg.desktop.icons == Icons::Idle || cfg.desktop.on && cfg.desktop.shown == Shown::Idle {
+                    l.pick(
+                        tr("Idle after"),
+                        tr("Without a key or the mouse for so long"),
+                        picks!(cfg.desktop.icons_after, desktop.icons_after; tr("5 s") => 5, tr("10 s") => 10, tr("30 s") => 30, tr("1 min") => 60, tr("5 min") => 300),
+                    );
+                }
+            }
+            {
                 use smooth_platform::lockscreen::Source;
                 let what = match st.lock_source {
                     Source::Picture => tr("They become part of its picture. Yours is kept and comes back"),
@@ -427,6 +445,7 @@ fn rows(l: &mut List, p: Page) {
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
+            l.toggle(tr("Download ring around the browser"), tr("It fills with the download, then says 100%"), cfg.downloads.ring, |c| c.downloads.ring ^= true);
             // Utility: who the downloads island watches.
             if cfg.bar.order.contains(&Island::Downloads) {
                 use DownloadSource as S;
@@ -469,7 +488,7 @@ fn rows(l: &mut List, p: Page) {
         // Utility: the island at the top of the screen.
         Page::Notch => {
             use smooth_core::notch::{Activity, Look as Kind, Notch, Screens, Small, When};
-            l.toggle(tr("Dynamic island"), tr("At the top of the screen, for what goes on right now"), cfg.notch.on, |c| c.notch.on ^= true);
+            l.toggle(tr("Motion island"), tr("At the top of the screen, for what goes on right now"), cfg.notch.on, |c| c.notch.on ^= true);
             if cfg.notch.on || l.find.is_some() {
                 l.section(tr("What it shows"));
                 for a in Activity::ALL.iter().copied() {

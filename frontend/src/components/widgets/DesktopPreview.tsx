@@ -7,7 +7,7 @@ import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions } from '../../types/widgets';
 import { IslandPicture, RealGlass, RealPanel } from './RealWidgets';
 import { islandInfo } from './catalog';
-import { balanced, SIZE } from './fit';
+import { appsInMiddle, balanced, SIZE } from './fit';
 import { gathered, runs, together } from './groups';
 import { css, islandLayer, realBarWidth, u, useRendering } from './rendering';
 import type { Rendering } from './rendering';
@@ -61,13 +61,14 @@ function Island({ ids, options, rendering }: { ids: string[]; options: WidgetOpt
 
 /** The islands in a row, or with the apps in the middle and the others growing away from them. */
 function Islands({ options, order, rendering }: { options: WidgetOptions; order: string[]; rendering: Rendering }) {
+  const tray = useWidgetsStore((s) => s.status?.trayIcons ?? 0);
   // The last place of the button for the desktop is the corner of the screen.
   const corner = order.at(-1) === 'show-desktop';
   const islands = corner ? order.slice(0, -1) : order;
   // The pill with the apps in it stands in the middle as a whole.
   const one = together(options);
   const middle = islands.filter((id) => id === 'apps' || one(id, 'apps'));
-  const apps = islands.indexOf(middle[0] ?? 'apps');
+  const apps = appsInMiddle(islands, tray, window.screen.width / SIZE[options.size], one) ? islands.indexOf(middle[0] ?? 'apps') : -1;
   const show = (ids: string[]) => (
     <AnimatePresence initial={false} mode="popLayout">
       {runs(ids, options).map((all) => (

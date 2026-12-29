@@ -78,7 +78,7 @@ function Inside({ status, options }: { status: WidgetStatus; options: WidgetOpti
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const fits = (...texts: string[]) => words.every((word) => texts.join(' ').toLowerCase().includes(word));
   const tools = TOOLS.filter(({ name, what, battery }) => (status.hasBattery || !battery) && fits(name, what));
-  const activities = ACTIVITIES.filter(({ label, hint }) => fits('dynamic island', label, hint));
+  const activities = ACTIVITIES.filter(({ label, hint }) => fits('motion island', label, hint));
   const islands = ISLANDS.filter(({ label, hint }) => fits(label, hint));
   const panels = partsFor(status.hasBattery).filter(({ name, what }) => fits(name, what));
   const [keys, mouse] = [KEYS.filter((pair) => fits(...pair)), MOUSE.filter((pair) => fits(...pair))];
@@ -105,7 +105,7 @@ function Inside({ status, options }: { status: WidgetStatus; options: WidgetOpti
           })}
         </ul>
       ))}
-      {card(activities.length, 'In the dynamic island', 'At the top of the screen, only while it goes on.', (
+      {card(activities.length, 'In the motion island', 'At the top of the screen, only while it goes on.', (
         <ul className={GRID}>
           {activities.map(({ id, label, hint, icon }) => {
             const on = options.notchOn && options.notchShow.includes(id);

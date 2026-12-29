@@ -124,3 +124,30 @@ smooth --render desk-clock-large out.png
 
 Tests that open windows or change the lock screen are ignored; run them by hand with
 `cargo test -p smooth-shell -- --ignored cards_stay` and `-- --ignored there_and_back`.
+
+## Only while nobody is there
+
+`desktop.shown = "idle"`: the cards come after `desktop.icons_after` seconds without a key or the mouse, the same
+time as for the shortcuts, and go at the first movement. `platform/src/idle.rs` tells when; its thread is
+only there in this mode. The fade is one alpha for all cards (`fade` in `cards.rs`), turns round where it is, and
+at its end the windows are hidden, so they are not in the way of the mouse. While they are away they count as
+not seen: nothing is painted, no clock ticks. Arranging them and writing a note keep them there. They lie behind
+other windows, as always.
+
+## The shortcuts of Windows
+
+`desktop.icons`: `show`, `idle` (after `desktop.icons_after` seconds without a key or the mouse) or
+`hide`. In `platform/src/deskicons.rs`, on a thread that is only there while it is needed.
+
+- Nothing is moved, taken out or loaded again. The list of Explorer (`SysListView32` in
+  `SHELLDLL_DefView`) is hidden with `ShowWindowAsync`, as *Show desktop icons* of Windows does it, so
+  Explorer keeps every place and picture. A test compares them on a list of the same kind, to the last pixel.
+- A mark on that window (`Smooth.IconsHidden`) says that it was us. The guard, `--restore`, the next
+  start and the end of the program show the icons if it is there. Who has switched them off in the menu of
+  Windows keeps it that way.
+- The animation: a picture of the desktop lies over it while the list is hidden below; what
+  differs between the two pictures are the icons, and those sink and fade. A touch of the mouse
+  turns it round. Where something else paints the wallpaper (moving wallpapers), over a full-screen
+  program and with animations switched off, it happens at once.
+- While they are away, the time of the last input is asked for about ten times a second, once a second with the
+  display off.

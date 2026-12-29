@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WIDGET_DEFAULTS } from '../../lib/widgetDefaults';
-import { balanced } from './fit';
+import { appsInMiddle, balanced, barFit } from './fit';
 import { gathered, moveInBar, runs, together, toggleSection } from './groups';
 
 const on = { combine: true, groups: [['cpu', 'disk', 'memory'], ['status', 'ai']] };
@@ -35,6 +35,15 @@ describe('combined widgets', () => {
     const one = together({ combine: true, groups: [['memory', 'cpu', 'disk']] });
     expect(balanced(order, 0, 1200, one)).toEqual(['memory', 'cpu', 'disk', 'apps', 'pill', 'status']);
     expect(balanced(order, 0, 900, () => true)).toEqual(order);
+  });
+
+  it('keep their size and stand in the middle when nearly all are in one pill', () => {
+    const all = ['cpu', 'task-manager', 'search', 'pill', 'tray', 'status', 'ai', 'steam', 'show-desktop'];
+    const options = { size: 'normal' as const, appsInMiddle: true, combine: true, groups: [all] };
+    expect(barFit([...all, 'apps'], 8, options, 1920).size).toBe(1);
+    expect(appsInMiddle([...all, 'apps'], 8, 1920, together(options))).toBe(false);
+    expect(appsInMiddle(['disk', 'memory', 'pill', 'apps', 'status', 'ai'], 0, 1920, together({ combine: true, groups: [['disk', 'memory']] }))).toBe(true);
+    expect(barFit([...all, 'apps'], 8, { ...options, groups: [[...all, 'apps']] }, 1920).size).toBe(1);
   });
 
   it('start with three that are on the bar', () => {

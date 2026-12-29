@@ -189,3 +189,13 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
 - An appointment knows the address of its meeting on the internet (ics.rs).
 - --notch opens or closes the island with the keyboard, --notch-test shows a sample (main.rs, win.rs).
 - --render: "notch-music", "notch-four", "notch-call" and others paint it (render.rs, notch_picture.rs).
+- --render: clock=h12, h24 or auto writes the time that way, and "steam-sample" and "bar-steam" have games that
+  do not exist (render.rs).
+- The shortcuts of Windows on the desktop can be hidden, always or while nobody uses the computer
+  (platform/deskicons.rs, desk.rs, cards.rs, app.rs, guard.rs, main.rs, core/desk.rs, views/settings.rs, lang).
+- A ring around a browser on the bar shows its download (platform/webload.rs, downloads.rs, state.rs, app.rs, ui.rs,
+  surface.rs, parts.rs, views/bar.rs, views/settings.rs, core/config.rs, lang).
+- The card of the song in the island at the top says and changes how loud the player is (views/notch.rs, notch.rs, app.rs,
+  acts.rs, platform/audio.rs).
+- The cards on the desktop can come only while nobody uses the computer (platform/idle.rs, cards.rs, desk.rs, app.rs,
+  jobs.rs, core/desk.rs, views/settings.rs, lang).

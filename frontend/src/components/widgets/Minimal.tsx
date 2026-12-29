@@ -164,6 +164,7 @@ export function MinimalControls({ options }: { options: WidgetOptions }) {
           <Pick title="On the bar" hint="Time, music and your apps are always there."><IslandChips options={options} /></Pick>
           <Same view="widgetBar" title="Place on the screen" options={options} beside />
           <Same view="widgetBar" title="Hide by itself" options={options} />
+          <Same view="widgetBar" title="Download ring around your browser" options={options} hint="It fills with the download, then says 100%." beside />
           {several && <Pick title="Screens with the bar" hint="The other screens keep the Windows taskbar."><ScreenPicker options={options} /></Pick>}
         </Stack>
       </GlassCard>
@@ -174,9 +175,12 @@ export function MinimalControls({ options }: { options: WidgetOptions }) {
             <Switch label="New Start, Alt + Tab and Win + V" checked={taken !== 'none'} onChange={() => apply(takeAll(taken === 'none'))} />
           </Pick>
           <Same view="widgetDesktop" title="Widgets on the desktop" options={options} hint="A clock, your to-dos, a calendar and notes on your wallpaper, behind all windows." beside />
-          <Same view="widgetNotch" title="Dynamic island" options={options} hint="Music, calls, downloads, messages and batteries at the top of the screen, only while they go on." beside />
+          {options.desktopOn && <Same view="widgetDesktop" title="Widgets on your desktop" options={options} />}
+          <Same view="widgetDesktop" title="Icons of Windows on your desktop" options={options} hint="Hidden ones come back exactly where they were." />
+          <Same view="widgetNotch" title="Motion island" options={options} hint="Music, calls, downloads, messages and batteries at the top of the screen, only while they go on." beside />
           <Same view="widgetKeys" title="Step aside for games" options={options} beside />
           <PresetPick title="Notifications" presets={NOTE_PLACES} options={options} />
+          <Same view="widgetAccounts" title="Time format" options={options} hint="16:29 or 4:29 PM. Automatic is as in Windows." />
           <Same view="widgetAccounts" title="Town" options={options} hint="For the weather on the bar. What you type is sent to Open-Meteo to find it." />
         </Stack>
       </GlassCard>

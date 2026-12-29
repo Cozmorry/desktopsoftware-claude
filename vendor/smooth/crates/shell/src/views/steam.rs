@@ -51,7 +51,8 @@ fn cover(ui: &mut Ui, r: Rect, g: &Game, p: &Option<PathBuf>) {
     let c = ui.c;
     let there = p.as_ref().filter(|_| ui.p.sees(r)).and_then(|p| ui.st.icon(&format!("{COVER}{}", p.to_string_lossy())));
     match there {
-        Some(b) => ui.p.image(&b, r, 9.0, 1.0),
+        // What is not installed is a little paler.
+        Some(b) => ui.p.image(&b, r, 9.0, if g.installed { 1.0 } else { 0.55 }),
         None => {
             ui.p.fill(r, 9.0, c.track);
             // Without a picture the name has to do.
@@ -60,8 +61,16 @@ fn cover(ui: &mut Ui, r: Rect, g: &Game, p: &Option<PathBuf>) {
             }
         }
     }
-    let s = ui.spot(r, &g.name, 9.0, Act::Launch(format!("steam://rungameid/{}", g.id)));
-    s.tip = Some(g.name.clone());
+    if !g.installed {
+        let q = rect(r.right() - 25.0, r.bottom() - 25.0, 19.0, 19.0);
+        ui.p.circle(q.cx(), q.cy(), 9.5, smooth_core::color::Color::BLACK.alpha(0.6));
+        ui.p.icon(g::DOWNLOAD, q, 10.0, smooth_core::color::Color::WHITE);
+    }
+    let name = if g.name.is_empty() { tr("Steam game") } else { &g.name };
+    // One that is not here opens in the library of Steam, where it can be installed.
+    let (label, act) = if g.installed { (name.to_string(), Act::Launch(format!("steam://rungameid/{}", g.id))) } else { (format!("{name}, {}", tr("not installed")), Act::Url(format!("steam://nav/games/details/{}", g.id))) };
+    let s = ui.spot(r, &label, 9.0, act);
+    s.tip = Some(label);
 }
 
 pub fn draw(ui: &mut Ui) {

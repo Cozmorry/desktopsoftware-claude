@@ -719,6 +719,15 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 None => Drawn::Letter(name),
             };
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
+            // Utility: a file the browser is getting.
+            if let Some(load) = st.web_load(t) {
+                let side = (icon.w + 11.0).min(38.0);
+                let (key, draw) = match load {
+                    WebLoad::Part(share) => ("ring", Drawn::Ring(share, c.good)),
+                    WebLoad::All => ("full", Drawn::Full(c.good, if c.good.r * 0.3 + c.good.g * 0.59 + c.good.b * 0.11 > 0.5 { Color::BLACK.alpha(0.86) } else { Color::WHITE })),
+                };
+                ui.out.sprites.push(Sprite { key: format!("{key}:{}", t.id), r: rect(icon.cx() - side / 2.0, icon.cy() - side / 2.0, side, side), draw, magnify: true });
+            }
             if !t.windows.is_empty() {
                 let w = if on {
                     16.0

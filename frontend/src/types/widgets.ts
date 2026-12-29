@@ -23,7 +23,7 @@ export interface WidgetOptions {
   noteIslandSize: 'auto' | 'small' | 'normal' | 'large';
   noteIslandOn: 'active' | 'main' | 'every';
   noteIslandSpeed: 'smooth' | 'fast' | 'slow';
-  /** The dynamic island at the top of the screen, and what is shown in it. */
+  /** The motion island at the top of the screen, and what is shown in it. */
   notchOn: boolean;
   notchShow: string[];
   notchScreens: 'main' | 'active' | 'every';
@@ -143,9 +143,17 @@ export interface WidgetOptions {
   /** Who the downloads widget watches: `steam`, `epic`, ... */
   downloadSources: string[];
   downloadsTell: boolean;
+  /** A ring around the browser on the bar while it downloads. */
+  downloadsRing: boolean;
   /** Cards on the wallpaper, and on the picture of the lock screen. */
   desktopOn: boolean;
   lockOn: boolean;
+  /** The shortcuts of Windows on the desktop: always there, gone while nobody uses the PC, or gone. */
+  desktopIcons: 'show' | 'idle' | 'hide';
+  /** The cards: always there, or only while nobody uses the PC. */
+  desktopShown: 'always' | 'idle';
+  /** Seconds without a key or the mouse, for both. */
+  desktopIconsAfter: number;
   desktopItems: DeskItem[];
 }
 

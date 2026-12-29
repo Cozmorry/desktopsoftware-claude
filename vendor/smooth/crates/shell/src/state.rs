@@ -448,6 +448,8 @@ pub struct State {
     /// Utility: what is downloading, and the one of several that is looked at.
     pub downloads: Vec<os::downloads::Download>,
     pub download_open: Option<String>,
+    /// Utility: browsers that have just got the whole file, and until when that is said.
+    pub web_full: Vec<(&'static str, Instant)>,
     pub naming: Option<String>,
     /// Utility: the voice chat that runs, and the browsers, known once somebody has asked.
     pub voice: Option<os::voice::Call>,
@@ -569,6 +571,25 @@ impl Mic {
     }
 }
 
+/// Utility: how far a browser is with what it gets.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum WebLoad {
+    /// `None`: it does not know itself how much there will be.
+    Part(Option<f32>),
+    All,
+}
+fn web_load(all: &[os::downloads::Download], full: &[(&'static str, Instant)], browser: &str) -> Option<WebLoad> {
+    use smooth_core::config::DownloadSource;
+    let own: Vec<_> = all.iter().filter(|d| d.source == DownloadSource::Browsers && (d.from == browser || d.from == "Browser")).collect();
+    if own.is_empty() {
+        return full.iter().any(|f| f.0 == browser || f.0 == "Browser").then_some(WebLoad::All);
+    }
+    let known: Vec<_> = own.iter().filter_map(|d| Some((d.done, d.total?))).collect();
+    let (done, total) = known.iter().fold((0, 0), |s, d| (s.0 + d.0, s.1 + d.1));
+    // Not all of it before the browser says so.
+    Some(WebLoad::Part((total > 0).then(|| (done as f64 / total as f64).min(0.99) as f32)))
+}
+
 impl State {
     /// Utility: what the microphone of the call does.
     pub fn voice_state(&self) -> Mic {
@@ -627,6 +648,7 @@ impl State {
             devices: vec![],
             downloads: vec![],
             download_open: None,
+            web_full: vec![],
             naming: None,
             voice: None,
             voice_mark: None,
@@ -752,6 +774,14 @@ impl State {
     fn own_only(&self, monitor: isize) -> bool {
         let b = &self.cfg.bar;
         b.all_screens && (b.apps_on == AppsOn::Own || b.apps_on == AppsOn::MainAndOwn && monitor != self.main)
+    }
+    /// Utility: what the ring around this app shows, if it is a browser that gets a file.
+    pub fn web_load(&self, t: &Task) -> Option<WebLoad> {
+        if !self.cfg.downloads.ring {
+            return None;
+        }
+        let browser = t.windows.iter().find_map(|h| os::downloads::browser(&self.wins.iter().find(|w| w.hwnd == *h)?.exe))?;
+        web_load(&self.downloads, &self.web_full, browser)
     }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {
@@ -935,5 +965,19 @@ mod tests {
         st.now = d.at(23 * 60 + 30);
         st.own = vec![own("Birthday", d.add(1).at(0))];
         assert_eq!(st.next_event(), None);
+    }
+
+    #[test]
+    fn the_ring_around_a_browser() {
+        use smooth_core::config::DownloadSource;
+        use WebLoad::*;
+        let one = |from: &'static str, done, total| os::downloads::Download { done, total, ..os::downloads::Download::sample("web:a", DownloadSource::Browsers, from) };
+        assert_eq!(web_load(&[], &[], "Edge"), None);
+        assert_eq!(web_load(&[one("Edge", 25, Some(100))], &[], "Edge"), Some(Part(Some(0.25))));
+        assert_eq!(web_load(&[one("Edge", 25, Some(100))], &[], "Firefox"), None);
+        assert_eq!(web_load(&[one("Edge", 25, None)], &[], "Edge"), Some(Part(None)), "a server that does not say it");
+        assert_eq!(web_load(&[one("Edge", 100, Some(100)), one("Edge", 100, Some(100))], &[], "Edge"), Some(Part(Some(0.99))), "the browser says when it is done");
+        assert_eq!(web_load(&[], &[("Edge", Instant::now())], "Edge"), Some(All));
+        assert_eq!(web_load(&[one("Edge", 1, Some(4))], &[("Edge", Instant::now())], "Edge"), Some(Part(Some(0.25))), "the next one has begun");
     }
 }

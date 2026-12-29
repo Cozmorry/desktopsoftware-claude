@@ -194,7 +194,7 @@ fn form(st: &mut State, name: &str) -> Option<Face> {
         "call" | "call-hide" => {
             let can = name == "call";
             let face = can.then(|| os::image::load(r"C:\Windows\Web\Wallpaper\ThemeA\img20.jpg", 128).ok()).flatten();
-            st.notch.ring(os::calls::Ringing { id: 1, app: "Discord".into(), source: "MSEdge".into(), name: "Tim Cook".into(), face, answer: can, decline: can });
+            st.notch.ring(os::calls::Ringing { id: 1, app: "Discord".into(), source: "MSEdge".into(), name: "Ola Nowak".into(), face, answer: can, decline: can });
             Face::Ringing
         }
         "open-music" => {

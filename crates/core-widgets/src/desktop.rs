@@ -168,6 +168,7 @@ impl Desktop {
         folder: &Path,
         dark: bool,
         accent: &str,
+        clock: &str,
     ) -> Result<Rendering, WidgetError> {
         self.check()?;
         let windows;
@@ -182,6 +183,7 @@ impl Desktop {
             dark,
             accent,
             battery: core_system::os::has_battery(),
+            clock,
         };
         preview::render(&self.program, folder, look)
     }
@@ -193,6 +195,7 @@ impl Desktop {
         folder: &Path,
         dark: bool,
         accent: &str,
+        clock: &str,
         cards: &[Json],
     ) -> Result<Rendering, WidgetError> {
         self.check()?;
@@ -205,6 +208,7 @@ impl Desktop {
             dark,
             accent: &accent,
             battery: core_system::os::has_battery(),
+            clock,
         };
         let drawn = preview::render_cards(&self.program, folder, look, cards);
         let _ = std::fs::remove_dir_all(folder);
@@ -453,7 +457,7 @@ impl Desktop {
         }
     }
 
-    /// Shows a sample in the dynamic island for a few seconds, also while that is off.
+    /// Shows a sample in the motion island for a few seconds, also while that is off.
     pub fn try_island(&self, what: &str) -> Result<(), WidgetError> {
         if !matches!(what, "call" | "music" | "download" | "message") {
             return Err(desktop_error("there is no such sample"));

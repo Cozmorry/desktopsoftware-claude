@@ -26,11 +26,11 @@ export interface Rendering {
 
 const cache = new Map<string, Promise<Rendering>>();
 
-function render(dark: boolean, accent: string): Promise<Rendering> {
-  const key = `${dark} ${accent}`;
+function render(dark: boolean, accent: string, clock: WidgetOptions['clock']): Promise<Rendering> {
+  const key = `${dark} ${accent} ${clock}`;
   let drawn = cache.get(key);
   if (!drawn) {
-    drawn = invoke<Rendering>('widgets_render', { dark, accent });
+    drawn = invoke<Rendering>('widgets_render', { dark, accent, clock });
     cache.set(key, drawn);
     drawn.catch(() => cache.delete(key));
   }
@@ -58,7 +58,7 @@ export function useRendering(options: WidgetOptions): { rendering: Rendering | n
   useEffect(() => {
     if (!ready) return;
     let cancelled = false;
-    render(dark, accent)
+    render(dark, accent, options.clock)
       .then((rendering) => {
         if (!cancelled) setState({ rendering, failed: false });
       })
@@ -68,7 +68,7 @@ export function useRendering(options: WidgetOptions): { rendering: Rendering | n
     return () => {
       cancelled = true;
     };
-  }, [ready, dark, accent]);
+  }, [ready, dark, accent, options.clock]);
   return state;
 }
 

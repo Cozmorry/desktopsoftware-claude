@@ -126,6 +126,11 @@ pub struct Desk {
     typed: Option<Instant>,
     /// How often in a row the cards had to be laid down again.
     laid: u8,
+    /// Utility: nobody uses the computer, and who tells that.
+    idle: bool,
+    watch: Option<smooth_platform::idle::Watch>,
+    /// Utility: the cards are there, or on their way in.
+    here: bool,
 }
 impl Desk {
     pub fn is_empty(&self) -> bool {
@@ -297,6 +302,8 @@ impl App {
         if !d.on || self.run.hands_off {
             self.desk.clear();
             self.st.desk = DeskState::default();
+            self.desk.here = false;
+            cards::be(&[], true);
             return;
         }
         let wanted: Vec<(usize, Item)> = d.on(false).map(|(n, i)| (n, i.clone())).collect();
@@ -323,13 +330,18 @@ impl App {
         slots.retain(|p| p.win != 0);
         free.into_iter().for_each(win::destroy);
         self.desk.panes = slots;
+        if !self.desk.here && !self.desk_wanted() && cards::here() == 255 {
+            // They were never there; the first time they come softly, too.
+            cards::be(&[], false);
+        }
+        self.desk_presence();
         self.desk_look();
         self.desk_order();
     }
 
     /// Right on top of the desktop, or over everything while they are being arranged.
     pub fn desk_order(&mut self) {
-        if self.desk.is_empty() || self.st.desk.arranging {
+        if self.desk.is_empty() || self.st.desk.arranging || !self.desk.here {
             return;
         }
         let moved = cards::settle(&self.desk.windows());
@@ -355,7 +367,7 @@ impl App {
         for n in 0..self.desk.panes.len() {
             let p = &mut self.desk.panes[n];
             let at = glassed::Place { x: p.r.x as i32, y: p.r.y as i32, w: p.r.w as i32, h: p.r.h as i32, corners: glassed::Corners::Square };
-            p.seen = awake && !glassed::covered(&at, &above);
+            p.seen = awake && self.desk.here && !glassed::covered(&at, &above);
             if p.seen && p.stale {
                 self.desk_paint(n);
             }
@@ -424,7 +436,7 @@ impl App {
         let painted = paint(&gfx, st, &p.card, p.r, p.unit, glass, st.desk.arranging);
         let done = painted.and_then(|(bgra, out)| {
             p.out = out;
-            cards::show(p.win, (p.r.x as i32, p.r.y as i32), (p.r.w as u32, p.r.h as u32), &bgra)
+            cards::show(p.win, (p.r.x as i32, p.r.y as i32), (p.r.w as u32, p.r.h as u32), &bgra, cards::here())
         });
         p.stale = done.is_err();
         p.stamp = stamp(st, &p.card, world, p.r, p.unit);
@@ -832,7 +844,7 @@ impl App {
         t.stamp = world;
         if let Ok((bgra, out)) = strip(&self.gfx, &self.st, t.r, t.unit) {
             t.out = out;
-            let _ = cards::show(t.win, (t.r.x as i32, t.r.y as i32), (t.r.w as u32, t.r.h as u32), &bgra);
+            let _ = cards::show(t.win, (t.r.x as i32, t.r.y as i32), (t.r.w as u32, t.r.h as u32), &bgra, 255);
         }
     }
 
@@ -844,6 +856,7 @@ impl App {
                 self.st.desk.arranging = true;
                 self.set(|c| c.desktop.on = true);
                 self.show_tools();
+                self.desk_presence();
                 self.desk_look();
                 self.desk_all();
                 self.desk_lift();
@@ -857,6 +870,7 @@ impl App {
                 self.desk_look();
                 self.desk_all();
                 self.desk_order();
+                self.desk_presence();
             }
             Do::Add(kind) => {
                 let monitor = self.desk.tools.as_ref().map(|t| t.monitor);
@@ -927,9 +941,80 @@ impl App {
     fn desk_lift(&self) {
         self.desk.windows().into_iter().chain(self.desk.tools.as_ref().map(|t| t.win)).for_each(cards::lift);
     }
+    /// Utility: are the cards to be there now? While they are arranged or written on in any case.
+    fn desk_wanted(&self) -> bool {
+        self.st.cfg.desktop.shown == desk::Shown::Always || self.desk.idle || self.st.desk.arranging || self.st.desk.writing.is_some()
+    }
+    /// Utility: let them come or go.
+    fn desk_presence(&mut self) {
+        let here = self.desk_wanted();
+        if here == self.desk.here {
+            return;
+        }
+        self.desk.here = here;
+        // Nobody watches what lies behind other windows.
+        let seen = |a: &Self| a.desk.panes.iter().any(|p| p.seen);
+        let was = seen(self);
+        self.desk_look();
+        self.desk_order();
+        let places: Vec<_> = self.desk.panes.iter().map(|p| (p.win, p.r.x as i32, p.r.y as i32)).collect();
+        if self.motion.reduced || !(was || seen(self)) {
+            cards::be(&places, here);
+            if !here {
+                self.desk_gone();
+            }
+            return;
+        }
+        let link = self.link.clone();
+        cards::fade(places, here, move || {
+            if !here {
+                link.send(crate::jobs::Msg::DeskGone);
+            }
+        });
+    }
+    /// Utility: they have faded. What cannot be seen is not in the way of the mouse either.
+    pub fn desk_gone(&mut self) {
+        if !self.desk.here {
+            cards::hide(&self.desk.windows());
+        }
+    }
+    /// Utility: nobody uses the computer any more, or somebody does again.
+    pub fn desk_idle(&mut self, on: bool) {
+        self.desk.idle = on;
+        self.desk_presence();
+    }
+    /// Utility: whether anybody has to look for that.
+    pub fn idle_wish(&mut self) {
+        let d = &self.st.cfg.desktop;
+        let (after, awake) = (d.icons_after, self.desk_awake());
+        if !d.on || d.shown == desk::Shown::Always || self.run.hands_off {
+            (self.desk.watch, self.desk.idle) = (None, false);
+        } else if let Some(w) = &self.desk.watch {
+            w.tell(after, awake);
+        } else {
+            self.desk.watch = Some(smooth_platform::idle::Watch::new(after, awake, self.link.post(crate::jobs::Msg::Idle)));
+        }
+    }
+    /// The shortcuts of Windows on the desktop, as the settings have it.
+    pub fn icons_wish(&mut self) {
+        self.idle_wish();
+        use smooth_core::desk::Icons;
+        use smooth_platform::deskicons::{set, Mode, Wish};
+        let d = &self.st.cfg.desktop;
+        let mode = match d.icons {
+            Icons::Show => Mode::Show,
+            Icons::Idle => Mode::Idle(d.icons_after),
+            Icons::Hide => Mode::Hide,
+        };
+        set(Wish { mode, smooth: !self.motion.reduced, awake: self.desk_awake() });
+    }
+
     /// After the settings have changed.
     pub fn desk_changed(&mut self, was: &smooth_core::desk::Desktop) {
         let now = self.st.cfg.desktop.clone();
+        if (was.icons, was.icons_after, was.on, was.shown) != (now.icons, now.icons_after, now.on, now.shown) {
+            self.icons_wish();
+        }
         if was.on != now.on || was.lock != now.lock {
             // The glass needs the blurred wallpaper.
             self.wallpaper();
@@ -940,6 +1025,7 @@ impl App {
                 self.desk_lift();
             }
         }
+        self.desk_presence();
         let locked = |d: &desk::Desktop| (d.lock, d.on(true).map(|i| i.1.clone()).collect::<Vec<_>>());
         if (was.lock || now.lock) && locked(was) != locked(&now) {
             self.lock_changed(now.lock && now.on(true).next().is_some());

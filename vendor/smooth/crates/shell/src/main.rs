@@ -45,7 +45,7 @@ const HELP: &str = "smooth [option]
   --restore     bring the Windows taskbar back
   --reload      let the running copy read its settings again
   --arrange     let the running copy arrange the cards on the desktop
-  --notch       open or close the dynamic island, with the keyboard
+  --notch       open or close the motion island, with the keyboard
   --notch-test  show a sample in it: call, music, download or message
   --forget      no longer start with Windows, and disconnect from Claude Code
   --version";
@@ -80,6 +80,7 @@ fn main() {
         "--restore" => {
             taskbar::restore();
             smooth_platform::glassed::restore();
+            smooth_platform::deskicons::restore();
         }
         "--quit" => {
             // Come back only when it is gone, so that whatever follows can start a new one.
@@ -160,12 +161,14 @@ fn run(trial: bool, signin: bool) {
         Ok(Err(e)) => {
             taskbar::give_back(PATIENCE);
             smooth_platform::glassed::restore();
+            smooth_platform::deskicons::restore();
             install::failed(&e);
             std::process::exit(1);
         }
         Err(_) => {
             taskbar::give_back(PATIENCE);
             smooth_platform::glassed::restore();
+            smooth_platform::deskicons::restore();
             std::process::exit(guard::PANIC as i32);
         }
     }

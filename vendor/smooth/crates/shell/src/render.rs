@@ -40,7 +40,8 @@ pub fn com_stays() {
 
 /// `what out.png [light] [en|pl|ru|…] [desktop] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb]`
 /// With an accent the picture is used as it is, so that several views can be put back into one scene.
-/// Utility: `desktop` paints a computer without a battery, and `layers` has more islands.
+/// Utility: `desktop` paints a computer without a battery, `clock=h12` (or `h24`, or `auto` for what Windows has) the time
+/// that way, and `layers` has more islands.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
         RoInitialize(RO_INIT_SINGLETHREADED)?;
@@ -52,7 +53,20 @@ pub fn run(args: &[String]) -> Result<()> {
         gfx.shared.set_locale(smooth_core::i18n::tag());
         SCROLL.store(val("scroll").and_then(|s| s.parse().ok()).unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
+        let hours = |st: &mut State| {
+            use smooth_core::config::Clock;
+            st.cfg.general.clock = match val("clock") {
+                Some("h12") => Clock::H12,
+                Some("h24") => Clock::H24,
+                Some(_) => {
+                    st.look.h24 = os::util::system_look().h24;
+                    Clock::Auto
+                }
+                None => return,
+            };
+        };
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
+        hours(&mut st);
         if has("desktop") {
             st.battery = None;
         }
@@ -67,6 +81,7 @@ pub fn run(args: &[String]) -> Result<()> {
             icons.insert(format!("{}{}", crate::icons::FACE, val("face").unwrap_or("")), picture("face"));
             let staged = || {
                 let mut st = demo(!has("light"), None, val("accent").and_then(Color::parse));
+                hours(&mut st);
                 if has("desktop") {
                     st.battery = None;
                 }
@@ -461,6 +476,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             steam(st);
             What::Widget(Island::Steam)
         }
+        // With games that do not exist, for pictures anybody may see.
+        "steam-sample" | "bar-steam" => {
+            steam_with(st, vec![]);
+            if name == "bar-steam" {
+                return Some(vec![]);
+            }
+            What::Widget(Island::Steam)
+        }
         "bar-chat" | "bar-muted" | "bar-quiet" | "bar-deaf" => {
             st.voice_mark = (name == "bar-deaf").then_some(os::voice::Mark::Deaf);
             call(st, name == "bar-muted");
@@ -468,6 +491,18 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 c.talking = false;
             }
             st.cfg.bar.order = vec![Island::Memory, Island::Find, Island::Pill, Island::Apps, Island::Voice, Island::Status];
+            return Some(vec![]);
+        }
+        // Utility: Edge gets a file: `bar-ring`, `bar-ring-unknown`, `bar-ring-full`.
+        "bar-ring" | "bar-ring-unknown" | "bar-ring-full" => {
+            use smooth_core::config::DownloadSource;
+            let one = os::downloads::Download { done: 64, total: (name == "bar-ring").then_some(100), ..os::downloads::Download::sample("web:a", DownloadSource::Browsers, "Edge") };
+            (st.cfg.downloads.ring, st.downloads) = (true, if name.ends_with("full") { vec![] } else { vec![one] });
+            st.web_full = vec![("Edge", Instant::now() + Duration::from_secs(60))];
+            st.wins.push(os::wins::Win { hwnd: 401, title: "Edge".into(), aumid: "MSEdge".into(), exe: r"C:\Edge\msedge.exe".into(), pid: 1, minimized: false, monitor: 1 });
+            if let Some(t) = st.tasks.iter_mut().find(|t| t.id == "MSEdge") {
+                t.windows = vec![401];
+            }
             return Some(vec![]);
         }
         "menu-private" => {
@@ -563,7 +598,7 @@ pub fn downloads(st: &mut State, n: usize) {
         history: (0..30).map(|i| (speed * 1048576.0 * if i < 4 { i as f64 / 5.0 } else { 0.92 + 0.08 * ((i * k) as f64 * 0.7).sin() }) as f32).collect(),
     };
     let mut all = vec![
-        one("steam:1", "Ocean Depths", Source::Steam, "Steam", 0.171, 14.7, 31.6, 1),
+        one("steam:1", "Ocean Depths", Source::Steam, "Steam", 9.4, 14.7, 31.6, 1),
         one("epic:1", "Star Harvest", Source::Epic, "Epic Games", 22.4, 41.0, 12.3, 2),
         one("web:1", "holiday-video.mp4", Source::Browsers, "Edge", 0.82, 0.0, 4.1, 3),
     ];
@@ -916,6 +951,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         }
         for s in &out.sprites {
             draw_sprite(p, &st.pal, &s.draw, s.r);
+            if let Drawn::Ring(share, col) = &s.draw {
+                p.arc(s.r.cx(), s.r.cy(), (s.r.w - crate::ui::RING) / 2.0, crate::ui::RING, 0.0, share.unwrap_or(0.22), *col);
+            }
         }
         if let Some(d) = out.countdown {
             p.arc(d.at.cx(), d.at.cy(), (d.at.w - d.line) / 2.0, d.line, 1.0 - 0.64, 1.0, d.colour);
@@ -1138,11 +1176,13 @@ fn tray(st: &mut State) {
 }
 
 /// Utility: Steam with the games of this computer, or a few made-up ones.
-fn steam(st: &mut State) {
+pub fn steam(st: &mut State) {
+    steam_with(st, os::steam::games());
+}
+fn steam_with(st: &mut State, own: Vec<os::steam::Game>) {
     st.steam = Some(os::steam::now().map_or(os::steam::Steam { exe: r"C:\Windows\System32\notepad.exe".into(), online: true }, |s| os::steam::Steam { online: true, ..s }));
-    let own = os::steam::games();
-    let made_up = |(n, name): (usize, &str)| os::steam::Game { id: n as u32, name: name.into(), played: 10 - n as i64, tall: None, wide: None };
-    let games = if own.is_empty() { ["Ocean Depths", "Night Drive", "Paper Kingdom", "Orbit", "Quiet Hills", "Gearbox Town"].into_iter().enumerate().map(made_up).collect() } else { own };
+    let made_up = |(n, name): (usize, &str)| os::steam::Game { id: n as u32, name: name.into(), installed: n < 4, played: 10 - n as i64, tall: None, wide: None };
+    let games = if own.is_empty() { ["Ocean Depths", "Night Drive", "Paper Kingdom", "Orbit", "Quiet Hills", "Copper Town", "Low Tide", "Skyline", "Last Lantern", "Snowfall"].into_iter().enumerate().map(made_up).collect() } else { own };
     st.games = Some(games);
     if !st.cfg.bar.order.contains(&Island::Steam) {
         st.cfg.bar.put(Island::Steam);
@@ -1150,7 +1190,9 @@ fn steam(st: &mut State) {
 }
 /// Utility: a voice chat on the bar, in which somebody speaks or is muted.
 pub fn call(st: &mut State, muted: bool) {
-    let exe = r"C:\Windows\System32\notepad.exe".to_string();
+    // With its own icon where it is installed, as in a real call.
+    let discord = std::env::var_os("LOCALAPPDATA").map(|d| std::path::Path::new(&d).join(r"Discord\Discord.exe"));
+    let exe = discord.filter(|p| p.is_file()).map_or(r"C:\Windows\System32\notepad.exe".into(), |p| p.to_string_lossy().into_owned());
     let since = Instant::now().checked_sub(Duration::from_secs(754)).unwrap_or_else(Instant::now);
     st.voice = Some(os::voice::Call { name: "Discord", exe, muted, talking: !muted, level: if muted { 0 } else { 13 }, volume: Some(0.7), since });
     for i in [Island::Find, Island::Voice] {

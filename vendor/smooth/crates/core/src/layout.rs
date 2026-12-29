@@ -62,33 +62,42 @@ fn side(s: &[Island], tray: usize) -> f32 {
     s.iter().map(|i| usual(*i, tray) + 8.0).sum()
 }
 /// What a bar takes that has the apps in the middle of the screen: both sides get as much as the longer one needs.
-fn centred_needs(order: &[Island], tray: usize) -> f32 {
-    let Some(at) = order.iter().position(|i| *i == Island::Apps) else { return side(order, tray) + 8.0 };
-    usual(Island::Apps, tray) + 2.0 * (side(&order[..at], tray).max(side(&order[at + 1..], tray)) + 8.0)
+fn centred_needs(order: &[Island], tray: usize, together: &dyn Fn(Island, Island) -> bool) -> f32 {
+    let Some((a, b)) = middle(order, together) else { return side(order, tray) + 8.0 };
+    side(&order[a..b], tray) - 8.0 + 2.0 * (side(&order[..a], tray).max(side(&order[b..], tray)) + 8.0)
+}
+/// Utility: from where to where the apps stand in the row, with all that is in one island with them.
+fn middle(order: &[Island], together: &dyn Fn(Island, Island) -> bool) -> Option<(usize, usize)> {
+    let ours = |i: &Island| *i == Island::Apps || together(*i, Island::Apps);
+    order.contains(&Island::Apps).then(|| (order.iter().position(ours).unwrap_or(0), order.iter().rposition(ours).map_or(0, |n| n + 1)))
+}
+/// Utility: are there sections of one island in it? Such a long one cannot be shared out between both sides.
+pub fn has_groups(order: &[Island], together: &dyn Fn(Island, Island) -> bool) -> bool {
+    order.windows(2).any(|w| together(w[0], w[1]))
 }
 /// Utility: the order in which the islands are shown on a screen `w` units wide, with the apps in the middle. What has
 /// no room on its side goes over to the end of the other one, the outermost first. `together`: these two are sections of one
 /// island, which goes as a whole or not at all.
 pub fn balanced(order: &[Island], tray: usize, w: f32, together: &dyn Fn(Island, Island) -> bool) -> Vec<Island> {
     let mut order = order.to_vec();
-    while centred_needs(&order, tray) > w {
-        let Some(at) = order.iter().position(|i| *i == Island::Apps) else { break };
-        let longer = side(&order[..at], tray).max(side(&order[at + 1..], tray));
+    while centred_needs(&order, tray, together) > w {
+        let Some((at, after)) = middle(&order, together) else { break };
+        let longer = side(&order[..at], tray).max(side(&order[after..], tray));
         let left = side(&order[..at], tray) == longer;
         // The button for the desktop keeps its corner.
         let end = order.len() - (order.last() == Some(&Island::ShowDesktop)) as usize;
-        let from: Vec<usize> = if left { (0..at).collect() } else { (at + 1..end).rev().collect() };
+        let from: Vec<usize> = if left { (0..at).collect() } else { (after..end).rev().collect() };
         let better = from.into_iter().find_map(|k| {
             let mut next = order.clone();
             let of = |i: &Island| *i == order[k] || together(*i, order[k]);
             let (from, n) = (order.iter().position(of)?, order.iter().filter(|i| of(i)).count());
-            if (from..from + n).contains(&at) || from + n > end {
+            if from + n > end {
                 return None;
             }
             let block: Vec<Island> = next.drain(from..from + n).collect();
             let to = if left { end - n } else { 0 };
             next.splice(to..to, block);
-            (centred_needs(&next, tray) < centred_needs(&order, tray)).then_some(next)
+            (centred_needs(&next, tray, together) < centred_needs(&order, tray, together)).then_some(next)
         });
         let Some(next) = better else { break };
         order = next;
@@ -99,7 +108,13 @@ pub fn balanced(order: &[Island], tray: usize, w: f32, together: &dyn Fn(Island,
 pub fn bar_fit(order: &[Island], tray: usize, centred: bool, w: f32, together: &dyn Fn(Island, Island) -> bool) -> f32 {
     // Downloads are only there now and then, and the bar does not change its size for them.
     let order = &order.iter().copied().filter(|i| *i != Island::Downloads).collect::<Vec<_>>();
-    let needs = if centred { centred_needs(&balanced(order, tray, w, together), tray) } else { side(order, tray) + 8.0 };
+    let row = side(order, tray) + 8.0;
+    let needs = match centred {
+        // Then the row is in the middle as a whole, rather than small.
+        true if has_groups(order, together) => row.min(centred_needs(&balanced(order, tray, w, together), tray, together)),
+        true => centred_needs(&balanced(order, tray, w, together), tray, together),
+        false => row,
+    };
     if needs <= w {
         return 1.0;
     }
@@ -107,11 +122,11 @@ pub fn bar_fit(order: &[Island], tray: usize, centred: bool, w: f32, together: &
 }
 
 /// Utility: move a whole row so that `who` is in the middle of the screen, as far as the others stay between `from` and
-/// `to`. What is beside it then grows outwards.
-pub fn hold_middle<K: Copy + PartialEq>(row: &mut [Placed<K>], who: K, width: f32, from: f32, to: f32) {
-    let Some(p) = row.iter().find(|p| p.kind == who) else { return };
+/// `to`. What is beside it then grows outwards. If that is several, they are as one.
+pub fn hold_middle<K: Copy>(row: &mut [Placed<K>], who: &dyn Fn(K) -> bool, width: f32, from: f32, to: f32) {
+    let (Some(p), Some(q)) = (row.iter().find(|p| who(p.kind)), row.iter().rfind(|p| who(p.kind))) else { return };
     let (first, last) = (row[0].x, row[row.len() - 1].x + row[row.len() - 1].w);
-    let by = ((width - p.w) / 2.0 - p.x).round();
+    let by = ((width - (q.x + q.w - p.x)) / 2.0 - p.x).round();
     // A row that is too long for it stays centred as a whole.
     let by = if last - first > to - from { 0.0 } else { by.clamp(from - first, to - last) };
     row.iter_mut().for_each(|p| p.x += by);
@@ -240,6 +255,13 @@ mod tests {
         assert_eq!(shown[..], [Memory, Cpu, Disk, Apps, Pill, Status]);
         let shown = balanced(&order, 0, 900.0, &|_, _| true);
         assert_eq!(shown[..], order, "nothing leaves the apps it is one with");
+        // Nearly all of it in one, and the apps beside it: as on a real desktop. The row has room, so nothing gets small.
+        let order = [Cpu, TaskManager, Find, Pill, Tray, Status, Ai, Steam, ShowDesktop, Apps];
+        let one = |a: Island, b: Island| a != Apps && b != Apps;
+        assert_eq!(bar_fit(&order, 8, true, 1920.0, &one), 1.0);
+        assert!(bar_fit(&order, 8, true, 1920.0, &ALONE) >= 0.9);
+        let all = [Cpu, TaskManager, Find, Pill, Apps, Tray, Status, Ai, Steam, ShowDesktop];
+        assert_eq!(bar_fit(&all, 8, true, 1920.0, &|_, _| true), 1.0);
     }
     #[test]
     fn a_dropped_window_stays_on_its_screen() {
@@ -259,7 +281,7 @@ mod tests {
     fn what_is_in_the_middle_stays_there_while_its_neighbours_grow() {
         let at = |left: f32, right: f32, apps: f32| {
             let mut p = row(&[it('l', left), it('a', apps), it('r', right)], 1920.0, 8.0);
-            hold_middle(&mut p, 'a', 1920.0, 8.0, 1912.0);
+            hold_middle(&mut p, &|k| k == 'a', 1920.0, 8.0, 1912.0);
             assert!(even(&p), "{p:?}");
             assert!(p[0].x >= 8.0 && p[2].x + p[2].w <= 1912.0, "{p:?}");
             p[1].x + p[1].w / 2.0
@@ -271,7 +293,7 @@ mod tests {
         assert!(at(100.0, 900.0, 380.0) < 960.0, "it gives way when a side is full");
         let mut p = row(&[it('l', 2000.0), it('a', 100.0)], 1920.0, 8.0);
         let was = p.clone();
-        hold_middle(&mut p, 'a', 1920.0, 8.0, 1912.0);
+        hold_middle(&mut p, &|k| k == 'a', 1920.0, 8.0, 1912.0);
         assert_eq!(p, was, "a row without room is left as it is");
     }
     #[test]

@@ -94,9 +94,8 @@ fn small(w: &What) -> bool {
     matches!(w, What::Windows(_) | What::Shot)
 }
 /// Utility: a panel goes back into the group it has opened around.
-fn go_home(s: &Surface, groups: &[(usize, Rect)], st: &State, k: f32, motion: Motion) -> Result<()> {
-    let group = section_of(st, &s.what).and_then(|i| st.cfg.bar.group_of(i));
-    let to = groups.iter().find(|g| Some(g.0) == group).map_or(s.from, |g| g.1);
+fn go_home(s: &Surface, k: f32, motion: Motion) -> Result<()> {
+    let to = s.from;
     s.glass.move_to(Shape { rect: px(to, k), radius: to.h / 2.0 * k }, motion.retreat())?;
     s.glass.dim(0.0, motion.closing().mul_f32(0.8))
 }
@@ -550,12 +549,15 @@ impl Overlay {
         // Utility: a panel that opens around a group. Its neighbours make room.
         let mut groups = layout::joined(st, &places);
         let around = panel.as_ref().and_then(|p| {
-            let g = st.cfg.bar.group_of(section_of(st, &p.what)?)?;
+            let section = section_of(st, &p.what)?;
+            let g = st.cfg.bar.group_of(section)?;
             let from = groups.iter().find(|j| j.0 == g)?.1;
-            let (whole, page) = layout::around(st, self.ctx, from, views::size(st, &sh, self.ctx, &p.what));
+            // It can have been left out on a narrow screen.
+            let own = places.iter().find(|p| p.0 == section).map_or(from, |p| p.1);
+            let (whole, page) = layout::around(st, self.ctx, from, own, views::size(st, &sh, self.ctx, &p.what));
             Some((p.what.clone(), g, whole, page))
         });
-        if let Some((_, g, whole, _)) = &around {
+        if let Some((_, g, whole, _)) = around.as_ref().filter(|a| a.2 != a.3) {
             layout::make_room(st, self.ctx, &mut places, *g, *whole);
             groups = layout::joined(st, &places);
         }
@@ -569,6 +571,27 @@ impl Overlay {
         let mut old = std::mem::take(&mut self.bar);
         for (i, r) in &places {
             let what = panel.as_ref().map(|p| &p.what).filter(|_| grown.is_some_and(|(owner, _)| owner == *i)).cloned().unwrap_or(What::Island(*i));
+            let bare = st.cfg.bar.group_of(*i).is_some() && matches!(what, What::Island(_));
+            // Utility: glass that was hidden comes back black: what is behind the window is lost to it. So one that leaves a
+            // group gets a new piece, in the same place.
+            if let Some(k) = old.iter().position(|b| b.0 == *i && b.1.glass.is_bare() && !bare) {
+                let was = old.remove(k).1;
+                if let Some(c) = self.carriers.iter().position(|c| c.0 == *i).map(|n| self.carriers.remove(n).1) {
+                    let _ = self.bars.Children().and_then(|v| v.Remove(&c.visual));
+                }
+                let mut s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
+                let c = Carrier::new(&self.gfx, &s.glass)?;
+                self.bars.Children()?.InsertAtTop(&c.visual)?;
+                s.glass.move_to(was.glass.shape(Instant::now()), None)?;
+                s.glass.show()?;
+                if !self.side.shows(*i) {
+                    c.stow()?;
+                }
+                s.update(&cx, &what, *r, 0, motion.panel())?;
+                self.carriers.push((*i, c));
+                self.bar.push((*i, s));
+                continue;
+            }
             match old.iter().position(|b| b.0 == *i) {
                 Some(k) => {
                     let (_, mut s) = old.remove(k);
@@ -581,7 +604,7 @@ impl Overlay {
                         _ => motion.panel(),
                     };
                     s.update(&cx, &what, *r, dirty, spring)?;
-                    s.glass.bare(st.cfg.bar.group_of(*i).is_some() && matches!(what, What::Island(_)))?;
+                    s.glass.bare(bare)?;
                     if opens || held {
                         s.glass.lift(0.0, motion.feedback())?;
                         // Panels lie above the other islands.
@@ -597,7 +620,7 @@ impl Overlay {
                 }
                 None => {
                     let s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
-                    s.glass.bare(st.cfg.bar.group_of(*i).is_some() && matches!(what, What::Island(_)))?;
+                    s.glass.bare(bare)?;
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
                     if first || !self.side.shows(*i) {
@@ -706,14 +729,18 @@ impl Overlay {
         if self.pop.is_some() && (self.low != around.is_some() || other) {
             let s = self.pop.take().unwrap();
             if self.low {
-                go_home(&s, &groups, st, self.scale, motion)?;
+                go_home(&s, self.scale, motion)?;
             } else {
                 s.glass.stow(Home::new(px(s.rect, self.scale), px(s.from, self.scale)), motion.closing())?;
             }
             self.leaving.push((s, None));
         }
         if let Some((what, g, whole, page)) = &around {
-            let from = groups.iter().find(|j| j.0 == *g).map_or(*whole, |j| j.1);
+            // Out of all of its foot, or out of its section if it stands above that.
+            let from = match marked.filter(|_| whole == page) {
+                Some((_, r)) => *r,
+                None => groups.iter().find(|j| j.0 == *g).map_or(*whole, |j| j.1),
+            };
             match self.pop.as_mut() {
                 Some(s) => {
                     s.stand(*whole, *page, self.scale)?;
@@ -1579,6 +1606,103 @@ mod tests {
                     assert!(o.leaving.is_empty() && o.island(Apps).is_some());
                 }
             }
+        });
+    }
+
+    /// Nearly the whole bar in one: its panel has its own size, and what leaves it gets its own glass, in its place.
+    #[test]
+    #[ignore = "makes windows on a desktop that is never shown"]
+    fn an_island_leaves_a_long_group() {
+        crate::hidden::there(w!("SmoothLongTest"), || {
+            use crate::{hidden, render};
+            use Island::*;
+            let gfx = Gfx::new().unwrap();
+            let (m, motion) = (hidden::screen(), Motion::default());
+            let mut st = render::demo(false, None, None);
+            render::steam(&mut st);
+            st.cfg.bar.order = vec![Memory, TaskManager, Find, Pill, Apps, Status, Ai, Steam, ShowDesktop];
+            (st.cfg.bar.combine, st.cfg.bar.groups) = (true, vec![st.cfg.bar.order.clone()]);
+            let mut o = Overlay::new(&gfx, &st, &m).unwrap();
+            o.restyle(&st, motion, false, None).unwrap();
+            let open = |i: Island| Shown { panel: Some(Panel { what: What::Widget(i), monitor: m.id, from: rect(0.0, 0.0, 1.0, 1.0) }), ..Default::default() };
+            let mut shots = 0;
+            let mut film = |o: &mut Overlay, times: &[u64]| {
+                for ms in times {
+                    hidden::rest(Duration::from_millis(*ms), |now| o.tick(now));
+                    hidden::picture(o.show, (0, m.h - 560, m.w, 560), &format!("long-{shots:02}"));
+                    shots += 1;
+                }
+            };
+            let row = |o: &Overlay| o.bar.iter().map(|b| b.1.rect).fold((f32::MAX, 0.0f32), |a, r| (a.0.min(r.x), a.1.max(r.right())));
+            o.refresh(&st, motion, &Shown::default(), crate::views::topic::ALL).unwrap();
+            film(&mut o, &[500]);
+            let all = row(&o);
+            o.refresh(&st, motion, &open(Steam), 0).unwrap();
+            film(&mut o, &[60, 60, 700]);
+            let s = o.pop.as_ref().unwrap();
+            assert!(s.rect.w < 600.0 && s.whole == Some(s.rect) && s.rect.bottom() < o.island(Steam).unwrap().y);
+            assert_eq!(row(&o), all, "nobody had to move for it");
+            o.refresh(&st, motion, &open(Memory), 0).unwrap();
+            film(&mut o, &[60, 60, 700]);
+            o.refresh(&st, motion, &Shown::default(), 0).unwrap();
+            film(&mut o, &[700]);
+            // The apps go their own way.
+            st.cfg.bar.groups[0].retain(|i| *i != Apps);
+            st.cfg.bar.gather();
+            o.refresh(&st, motion, &Shown::default(), 0).unwrap();
+            film(&mut o, &[60, 100, 700]);
+            let now = row(&o);
+            assert!((now.0 + now.1 - o.ctx.w).abs() < 4.0, "all of it is in the middle: {now:?}");
+            assert_eq!(o.bar.len(), 9);
+            assert!(o.bar.iter().all(|b| b.1.glass.is_bare() == (b.0 != Apps)) && o.carriers.len() == 9 && o.leaving.is_empty());
+            // And back again.
+            st.cfg.bar.groups[0].push(Apps);
+            st.cfg.bar.gather();
+            o.refresh(&st, motion, &Shown::default(), 0).unwrap();
+            film(&mut o, &[700]);
+            assert!(o.bar.iter().all(|b| b.1.glass.is_bare()));
+        });
+    }
+
+    /// Utility: the ring around a browser goes on from where it was, and 100 % covers the icon for a moment.
+    #[test]
+    #[ignore = "makes windows on a desktop that is never shown"]
+    fn a_browser_gets_its_ring() {
+        crate::hidden::there(w!("SmoothRingTest"), || {
+            use crate::{hidden, render};
+            use smooth_core::config::DownloadSource;
+            let gfx = Gfx::new().unwrap();
+            let (m, motion) = (hidden::screen(), Motion::default());
+            let mut st = render::demo(true, None, None);
+            st.cfg.bar.order = vec![Island::Pill, Island::Apps, Island::Status];
+            st.cfg.downloads.ring = true;
+            let task = st.tasks.first().unwrap().clone();
+            st.wins.push(smooth_platform::wins::Win { hwnd: 401, title: "Edge".into(), aumid: task.id.clone(), exe: r"C:\Edge\msedge.exe".into(), pid: 1, minimized: false, monitor: m.id });
+            st.tasks[0].windows = vec![401];
+            let mut o = Overlay::new(&gfx, &st, &m).unwrap();
+            o.restyle(&st, motion, false, None).unwrap();
+            let mut shots = 0;
+            let mut step = |o: &mut Overlay, st: &State, times: &[u64]| {
+                o.refresh(st, motion, &Shown::default(), crate::views::topic::ALL).unwrap();
+                for ms in times {
+                    hidden::rest(Duration::from_millis(*ms), |now| o.tick(now));
+                    hidden::picture(o.show, (m.w / 2 - 420, m.h - 90, 840, 90), &format!("ring-{shots:02}"));
+                    shots += 1;
+                }
+            };
+            step(&mut o, &st, &[400]);
+            let load = |done, total| smooth_platform::downloads::Download { done, total, ..smooth_platform::downloads::Download::sample("web:a", DownloadSource::Browsers, "Edge") };
+            st.downloads = vec![load(1, None)];
+            step(&mut o, &st, &[500, 400]);
+            for done in [20, 55, 90] {
+                st.downloads = vec![load(done, Some(100))];
+                step(&mut o, &st, &[700, 1300]);
+            }
+            st.downloads.clear();
+            st.web_full = vec![("Edge", Instant::now())];
+            step(&mut o, &st, &[120, 500]);
+            st.web_full.clear();
+            step(&mut o, &st, &[500]);
         });
     }
 }

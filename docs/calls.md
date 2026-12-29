@@ -1,4 +1,4 @@
-# Calls in the Dynamic island
+# Calls in the Motion island
 
 The widgets notice that somebody is calling, show who, and answer or decline where Windows and the calling program
 allow it. The code is `vendor/smooth/crates/platform/src/calls.rs`.
@@ -54,7 +54,7 @@ Nothing is written down or sent, and no files of the calling programs are read.
 
 ## To try
 
-With the Dynamic island on, have somebody call you, once with the program minimised:
+With the Motion island on, have somebody call you, once with the program minimised:
 
 1. Phone Link: a phone call. Does the island show the name, and do both buttons work?
 2. Teams: with "Notification style" on Teams built-in, then on Windows.

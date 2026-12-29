@@ -48,6 +48,8 @@ const HEAD: f32 = 24.0;
 const WIDE: f32 = 560.0;
 const CARD: f32 = 344.0;
 const DAY: f32 = 104.0;
+/// Utility: the row for how loud the song is, and how much wider its card is with it.
+const LOUD: f32 = 26.0;
 /// How many of a kind a card lists.
 const ROWS: usize = 3;
 const ROW: f32 = 44.0;
@@ -560,7 +562,11 @@ pub fn size(st: &State, sh: &Shared, f: &Face) -> (f32, f32) {
         },
         Face::Grown => (CARD, letter_height(st, sh)),
         Face::Open(tab) => {
-            let w = if matches!(tab, Tab::Day | Tab::One(Activity::Music | Activity::Events)) { WIDE } else { CARD };
+            let w = match tab {
+                Tab::One(Activity::Music) if track(st).is_some() => WIDE + LOUD,
+                Tab::Day | Tab::One(Activity::Music | Activity::Events) => WIDE,
+                _ => CARD,
+            };
             let head = if has_head(st, *tab) { HEAD + 8.0 } else { 2.0 };
             (w, PAD * 2.0 + head + inside(st, sh, *tab))
         }
@@ -584,6 +590,7 @@ fn has_head(st: &State, tab: Tab) -> bool {
 fn inside(st: &State, sh: &Shared, tab: Tab) -> f32 {
     let list = |n: usize| n.clamp(1, ROWS) as f32 * ROW;
     match tab {
+        Tab::One(Activity::Music) if track(st).is_some() => DAY + LOUD,
         Tab::Day | Tab::One(Activity::Music | Activity::Events) => DAY,
         Tab::One(a) => match a {
             Activity::Voice => 40.0 + 10.0 + 14.0 + 10.0 + 32.0,
@@ -607,7 +614,7 @@ pub fn title(st: &State, f: &Face) -> String {
         Face::Ringing => Some(Activity::Calls),
         Face::Moment | Face::Grown => moment(st, Instant::now()),
     };
-    what.map_or(tr("Dynamic island"), name).to_string()
+    what.map_or(tr("Motion island"), name).to_string()
 }
 pub fn name(a: Activity) -> &'static str {
     match a {
@@ -803,7 +810,7 @@ pub fn draw(ui: &mut Ui, f: &Face) {
         Face::Rest => {
             let a = ui.p.area();
             ui.center(&st.clock(minutes(st.now)), rect(a.x, a.y - 1.0, a.w, a.h), NAME, 600, c.text);
-            ui.spot(a, tr("Dynamic island"), 10.0, Act::Notch(Do::Open(Tab::Day))).alt = Act::Open(What::Settings(Page::Notch));
+            ui.spot(a, tr("Motion island"), 10.0, Act::Notch(Do::Open(Tab::Day))).alt = Act::Open(What::Settings(Page::Notch));
         }
         Face::Pill => {
             let items = in_pill(st, &c);
@@ -945,11 +952,11 @@ fn music(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(t) = track(st) else { return day(ui, a) };
     let tint = tune(st, &c);
-    let r = a.cut_left(328.0);
+    let r = a.cut_left(328.0 + LOUD);
     a.cut_left(18.0);
     ui.p.fill_gradient(r, 18.0, &[(0.0, tint.alpha(0.34)), (1.0, tint.alpha(0.10))], true);
     let mut q = r.inset(10.0, 10.0);
-    let pic = q.cut_left(84.0);
+    let pic = q.cut_left(84.0 + LOUD);
     picture(ui, &Pic::Cover, pic);
     q.cut_left(13.0);
     let artist = if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist };
@@ -959,6 +966,7 @@ fn music(ui: &mut Ui, mut a: Rect) {
     }
     ui.text(&t.title, rect(q.x, q.y - 1.0, q.w - w - 6.0, 19.0), 14.0, 600, c.text);
     ui.text(artist, rect(q.x, q.y + 17.0, q.w, 16.0), 12.0, 400, c.dim);
+    loud(ui, q.cut_bottom(LOUD), &t.app.clone(), tint);
     let mut keys = q.cut_bottom(32.0);
     if t.duration > 0.0 {
         let now = t.now();
@@ -989,6 +997,44 @@ fn music(ui: &mut Ui, mut a: Rect) {
         round_key(ui, at(2.0), g::NEXT, tr("Next"), false, Act::Media(Cmd::Next));
     }
     week(ui, a, 5, 1);
+}
+
+/// Utility: what the player is allowed to be as loud as. Without a sound of its own to be found it is that of the PC.
+fn sound_of<'a>(st: &'a State, app: &str) -> Option<&'a smooth_platform::audio::Session> {
+    let mut own = st.sound.sessions.iter().filter(|s| s.is_of(app));
+    own.clone().find(|s| s.playing).or_else(|| own.next())
+}
+/// How loud the player is, with a button to mute it.
+fn loud(ui: &mut Ui, a: Rect, app: &str, tint: Color) {
+    let (st, c) = (ui.st, ui.c);
+    let own = sound_of(st, app);
+    let (volume, muted) = own.map_or((st.sound.volume, st.sound.muted), |s| (s.volume, s.muted));
+    let (mute, slide) = match own {
+        Some(s) => (Act::MuteApp(s.exe.clone(), !s.muted), Slide::App(s.exe.clone())),
+        None => (Act::Mute, Slide::Volume),
+    };
+    let r = rect(a.x, a.bottom() - 22.0, a.w, 22.0);
+    let b = rect(r.x - 4.0, r.y, 24.0, 22.0);
+    let gl = match (volume * 100.0) as u32 {
+        _ if muted => g::MUTE,
+        0 => g::VOLUME[0],
+        1..=33 => g::VOLUME[1],
+        34..=66 => g::VOLUME[2],
+        _ => g::VOLUME[3],
+    };
+    ui.p.icon(gl, b, 13.0, if muted { c.dim } else { c.text });
+    ui.spot(b, if muted { tr("Unmute") } else { tr("Mute") }, 8.0, mute).role = Role::Toggle(muted);
+    let v = if muted { 0.0 } else { volume.clamp(0.0, 1.0) };
+    ui.right(&percent(v), rect(r.right() - 38.0, r.y, 38.0, r.h), 10.5, 400, c.dim);
+    let hit = rect(r.x + 26.0, r.y + 3.0, r.w - 26.0 - 42.0, 16.0);
+    let bar = hit.center(hit.w, 4.0);
+    ui.p.fill(bar, 2.0, c.text.alpha(0.18));
+    ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), 2.0, tint.mix(c.text, 0.35));
+    ui.p.circle(bar.x + bar.w * v, bar.cy(), 4.5, c.text);
+    let s = ui.spot(hit, tr("Volume"), 0.0, Act::Slide(slide));
+    s.role = Role::Slider;
+    s.glow = None;
+    s.value = v;
 }
 
 /// The month, `days` days around today, and the next appointments.
@@ -1337,6 +1383,7 @@ pub fn facts(st: &State, f: &Face) -> String {
         Face::Grown | Face::Open(_) => {
             st.notch.places.all().chain([Activity::Messages]).for_each(|a| line(a, false));
             out += &format!("{:?}", (minutes(st.now), track(st).map(|t| (&t.title, t.now() as i64, t.playing, t.can_next, t.can_prev)), st.voice.as_ref().map(|v| (v.level, v.muted, v.since.elapsed().as_secs())), message(st).map(|m| (&m.0.body, m.1))));
+            out += &format!("{:?}", track(st).map(|t| sound_of(st, &t.app).map_or((st.sound.volume, st.sound.muted), |s| (s.volume, s.muted))));
             out += &format!("{:?}", (&st.devices, st.battery, downloads(st).iter().map(|d| (d.done, d.speed as i64, d.state)).collect::<Vec<_>>(), st.weather.as_ref().map(|w| w.temp as i32), st.icons.borrow().values().filter(|i| i.is_some()).count()));
         }
     }

@@ -66,6 +66,8 @@ pub enum Tick {
     Reveal,
     /// Is the window on the pointer still wanted there?
     Haul,
+    /// Utility: 100 % over a browser has been read.
+    Full,
     /// Icons of what is being started hop again.
     Hop,
     Switcher,
@@ -145,6 +147,8 @@ fn with_bar(all: Vec<util::Monitor>, off: &[String], names: impl Fn() -> Vec<uti
 
 /// After this many failures the taskbar comes back while we keep trying.
 const GIVE_BACK: u32 = 3;
+/// Utility: how long 100 % stays over a browser.
+const FULL: Duration = Duration::from_millis(2600);
 /// How long a login code is offered.
 const CODE: Duration = Duration::from_secs(45);
 /// How often to look for a new version, in milliseconds.
@@ -289,6 +293,11 @@ pub struct App {
     pins_were: Vec<String>,
     /// Utility: tells how Steam is while its island is on the bar.
     steam: Option<os::steam::Watch>,
+    /// Utility: somebody wants to know about downloads, not only the ring around a browser.
+    loads_told: bool,
+    /// Utility: a panel shows how loud each program is, and what the thread for the sound was told last.
+    pub mixes: bool,
+    watched: Option<bool>,
     /// Utility: what the voice worker was told last, and the small browser window.
     voice_told: (Vec<String>, (bool, bool)),
     /// Utility: the window of the app that shows the microphone, too, and the number it was told last.
@@ -406,6 +415,9 @@ impl App {
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
             steam: None,
+            loads_told: false,
+            mixes: false,
+            watched: None,
             voice_told: Default::default(),
             voice_view: os::voiceview::viewer().filter(|_| !run.trial).map(|h| (h, None)),
             web_pending: None,
@@ -446,6 +458,7 @@ impl App {
             a.at(t, now);
         }
         a.desk_sync();
+        a.icons_wish();
         a.notch_calls();
         a.after(Tick::Lock, 20_000);
         a.arrived();
@@ -594,6 +607,7 @@ impl App {
         let batteries = self.notch_needs(Activity::Devices) || self.desk.shows(Kind::Batteries) || widget == Some(Island::Batteries) || bar && self.st.cfg.bar.order.contains(&Island::Batteries);
         let _ = self.to.batteries.send(os::batteries::Cmd::On(batteries));
         self.demand_voice(bar, widget);
+        self.mixer_watch();
         let downloads = self.notch_needs(Activity::Downloads) || matches!(widget, Some(Island::Downloads | Island::Steam)) || bar && self.st.cfg.bar.order.contains(&Island::Downloads);
         // Utility: whether Steam is there matters only to its island.
         let steam = self.st.cfg.bar.order.contains(&Island::Steam);
@@ -603,8 +617,15 @@ impl App {
                 (self.st.steam, self.st.games) = (None, None);
             }
         }
-        let _ = self.to.downloads.send(os::downloads::Cmd::Sources(self.st.cfg.downloads.sources.clone()));
-        let _ = self.to.downloads.send(os::downloads::Cmd::On(downloads));
+        // Utility: for the ring around a browser only those are looked at.
+        let ring = bar && self.st.cfg.downloads.ring;
+        self.loads_told = downloads;
+        let mut sources = if downloads { self.st.cfg.downloads.sources.clone() } else { vec![] };
+        if ring && !sources.contains(&smooth_core::config::DownloadSource::Browsers) {
+            sources.push(smooth_core::config::DownloadSource::Browsers);
+        }
+        let _ = self.to.downloads.send(os::downloads::Cmd::Sources(sources));
+        let _ = self.to.downloads.send(os::downloads::Cmd::On(downloads || ring));
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network | Island::TaskManager);
         let stats = self.desk.shows(Kind::System) || widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
         if stats && !self.waiting(Tick::Stats) {
@@ -739,6 +760,10 @@ impl App {
                 let _ = self.to.stats.send(ask);
             }
             Tick::Note => self.note_tick(),
+            Tick::Full => {
+                self.st.web_full.retain(|f| f.1 > Instant::now());
+                self.dirty |= topic::DOWNLOADS;
+            }
             Tick::Pill => {
                 let now = Instant::now();
                 if self.st.toast.as_ref().is_some_and(|t| t.until <= now) {
@@ -869,7 +894,10 @@ impl App {
             Tick::Clean if self.st.update.busy() => {}
             Tick::Clean => crate::update::clean(),
             Tick::Save => self.save(),
-            Tick::Restyle => self.restyle(),
+            Tick::Restyle => {
+                self.restyle();
+                self.icons_wish();
+            }
             Tick::Sheets => self.sheets(false),
             Tick::Display => {
                 self.rebuild();
@@ -980,11 +1008,15 @@ impl App {
                 self.visible = on;
                 self.dirty |= topic::CLOCK;
                 self.desk_look();
+                self.icons_wish();
                 if on {
                     self.lock_lit();
                 }
             }
-            Ev::Locked(on) => self.locked(on),
+            Ev::Locked(on) => {
+                self.locked(on);
+                self.icons_wish();
+            }
             Ev::VoiceView if !self.run.trial => {
                 self.voice_view = os::voiceview::viewer().map(|h| (h, None));
                 self.dirty |= topic::VOICE;
@@ -996,6 +1028,7 @@ impl App {
                 }
             }
             Ev::Explorer => {
+                self.icons_wish();
                 // A new taskbar knows nothing about the old one, nor about our strips.
                 if !self.run.trial {
                     taskbar::forget_told();
@@ -1148,6 +1181,7 @@ impl App {
     }
 
     pub fn message(&mut self, m: Msg) {
+        let held = self.notch_slides();
         let st = &mut self.st;
         match m {
             Msg::Key(k) => self.key(k),
@@ -1180,7 +1214,7 @@ impl App {
             }
             Msg::Sound(s) => {
                 // While a slider is being dragged it knows better.
-                let mine = matches!(&self.grab, crate::input::Grab::Slide(Slide::Volume | Slide::App(_), ..));
+                let mine = matches!(&self.grab, crate::input::Grab::Slide(Slide::Volume | Slide::App(_), ..)) || held;
                 if !mine && st.sound != s {
                     let turned = st.sound.device == s.device && (st.sound.volume, st.sound.muted) != (s.volume, s.muted);
                     st.sound = s;
@@ -1491,6 +1525,8 @@ impl App {
             }),
             Msg::Picked(p) => self.picked(p),
             Msg::DeskPicture(n, file) => self.desk_picture(n, file),
+            Msg::Idle(on) => self.desk_idle(on),
+            Msg::DeskGone => self.desk_gone(),
             Msg::LockBase(b) => self.lock_base(b),
             Msg::LockSet(r) => self.lock_set(r),
         }
@@ -2161,11 +2197,19 @@ impl App {
         self.soft = true;
         self.dirty |= topic::VIEW;
     }
+    /// Utility: how loud each program is matters to the list of them, and to the song in the island at the top.
+    pub fn mixer_watch(&mut self) {
+        let on = self.mixes || self.notch_plays();
+        if self.watched != Some(on) {
+            self.watched = Some(on);
+            let _ = self.to.audio.send(audio::Cmd::Watch(on));
+        }
+    }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
         self.st.mixer = false;
-        let watch = matches!(w, What::Quick(Quick::Sound));
-        let _ = self.to.audio.send(audio::Cmd::Watch(watch));
+        self.mixes = matches!(w, What::Quick(Quick::Sound));
+        self.mixer_watch();
         match w {
             What::Widget(Island::Find) => {
                 self.load_browsers();
@@ -2252,7 +2296,8 @@ impl App {
         if matches!(p.what, What::Welcome(_)) && !self.st.cfg.general.welcomed {
             self.set(|c| c.general.welcomed = true);
         }
-        let _ = self.to.audio.send(audio::Cmd::Watch(false));
+        self.mixes = false;
+        self.mixer_watch();
         self.focus = None;
         self.soft = false;
         self.switch_cursor = None;
@@ -2353,7 +2398,14 @@ impl App {
     fn downloads(&mut self, r: os::downloads::Report) {
         self.st.downloads = r.all;
         self.dirty |= topic::DOWNLOADS;
-        if !self.st.cfg.downloads.tell || self.quiet() {
+        if self.st.cfg.downloads.ring {
+            for d in r.ready.iter().filter(|d| d.source == smooth_core::config::DownloadSource::Browsers) {
+                self.st.web_full.retain(|f| f.0 != d.from);
+                self.st.web_full.push((d.from, Instant::now() + FULL));
+                self.after(Tick::Full, FULL.as_millis() as u64 + 20);
+            }
+        }
+        if !self.st.cfg.downloads.tell || !self.loads_told || self.quiet() {
             return;
         }
         for d in r.ready {

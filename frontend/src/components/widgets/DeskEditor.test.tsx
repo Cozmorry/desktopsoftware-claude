@@ -48,6 +48,20 @@ describe('the editor of the cards', () => {
     await waitFor(() => expect(document.querySelectorAll('img')).toHaveLength(6));
   });
 
+  it('offers 12 and 24 hours beside the clock', () => {
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Clock card' }));
+    fireEvent.click(screen.getByRole('radio', { name: '12-hour' }));
+    expect(useWidgetsStore.getState().pending).toMatchObject({ clock: 'h12' });
+    fireEvent.click(screen.getByRole('button', { name: 'Title card' }));
+    expect(screen.queryByRole('radio', { name: '12-hour' })).toBeNull();
+  });
+
+  it('has the pictures painted with the time as it was chosen', async () => {
+    open({}, { clock: 'h12' });
+    await waitFor(() => expect(call).toHaveBeenCalledWith('widgets_cards', expect.objectContaining({ clock: 'h12' })));
+  });
+
   it('moves a card with the arrow keys, and takes that back', () => {
     open();
     const clock = screen.getByRole('button', { name: 'Clock card' });

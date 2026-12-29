@@ -70,7 +70,7 @@ export const ISLANDS: IslandInfo[] = [
   { id: 'voice', label: 'Voice chat', hint: 'Only there while you are in a call, such as on Discord', icon: Headphones },
   { id: 'search', label: 'Search button', hint: 'Finds apps, settings and files, and opens a small browser window', icon: Search },
   { id: 'downloads', label: 'Downloads', hint: 'Games and files on their way. Only there while something downloads', icon: Download },
-  { id: 'steam', label: 'Steam', hint: 'Your installed games with their covers, downloads and Big Picture. Only there where Steam is', icon: Gamepad2 },
+  { id: 'steam', label: 'Steam', hint: 'Your games with their covers, downloads and Big Picture. Only there where Steam is', icon: Gamepad2 },
   { id: 'show-desktop', label: 'Show desktop', hint: 'Hides all windows and brings them back', icon: Monitor },
 ];
 
@@ -83,10 +83,10 @@ export const DOWNLOAD_SOURCES: { id: string; label: string; hint: string }[] = [
   { id: 'battle-net', label: 'Battle.net', hint: 'Only that it is busy, and how fast it writes' },
   { id: 'gog', label: 'GOG Galaxy', hint: 'Only that it is busy, and how fast it writes' },
   { id: 'store', label: 'Microsoft Store and Xbox', hint: 'Percent and speed, with pause and resume' },
-  { id: 'browsers', label: 'Web browsers', hint: 'Files arriving in your Downloads folder: size and speed' },
+  { id: 'browsers', label: 'Web browsers', hint: 'Files arriving in your Downloads folder: percent, speed and time left' },
 ];
 
-/** What the dynamic island can show, the most important first. */
+/** What the motion island can show, the most important first. */
 export const ACTIVITIES: { id: string; label: string; hint: string; icon: LucideIcon }[] = [
   { id: 'calls', label: 'Incoming calls', hint: 'Who calls, with Answer and Decline where the program allows it', icon: PhoneIncoming },
   { id: 'voice', label: 'Voice chat', hint: 'Discord, Teams, Zoom and others: how long, mute, and whether you are heard', icon: Mic },

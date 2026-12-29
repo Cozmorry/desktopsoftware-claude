@@ -16,9 +16,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
   statistics, in the Alt+W panel or on the Overlay page, or switch on *Follow the
   mouse* to have them go where the pointer is (the keys on screen have the same
   switch). The Alt+W panel now opens on the monitor the mouse is on.
-- **Dynamic island.** A small black pill at the top of the screen for what goes on right
-  now: music, calls, voice chats, timer, downloads, messages and login codes,
-- **Dynamic island.** A tiny black pill at the top of the screen for what goes on right
+- **Motion island.** A tiny black pill at the top of the screen for what goes on right
   now, with icons only: the cover and its bars, a ring, a dot. When something is new it
   grows for a moment and says what, then shrinks again; or you let it show names all the
   time. It knows music, calls, voice chats, timer, downloads, messages and login codes,
@@ -26,10 +24,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
   Two of them share the pill, two more hang beside it, and with nothing to show it is
   gone. Click it or rest the pointer on it and it opens: the cover and the buttons of
   your player next to the week and the next appointment, or a card for the call, the
-  download or the message. You choose whether it is there while something runs, always, or
+  download or the message. A slider there makes only that player louder or quieter, with a
+  button to mute it. You choose whether it is there while something runs, always, or
   only for some seconds when something is new, and then slides up behind the edge. What it
   shows moves up from the bar and comes back when you switch the island off. It is off
-  until you switch it on, in Minimal control or under Widgets > Dynamic island, where each kind of news has its own switch and samples show
+  until you switch it on, in Minimal control or under Widgets > Motion island, where each kind of news has its own switch and samples show
   you what it looks like. Games and videos in full screen are left alone.
 - **Keyboard on the screen.** A new page under Monitor draws your keys and mouse,
   side buttons included, over games and apps and lights them up as you press them.
@@ -54,7 +53,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
   browser the first time the web is needed. The browser keeps the window size you last
   used: the small window is not passed on to the next one. Right-click the button for the
   other browsers and a private window.
-- **Steam on the bar.** A widget with the covers of your installed games; a click starts one.
+- **Steam on the bar.** A widget with the covers of your games: the installed ones, a
+  click starts one, and every other one you have played, which opens in Steam to install it.
   Those you played last are below, a running download is shown at the top, and three buttons
   open Steam's downloads, Big Picture and Steam itself. It reads what Steam keeps on your PC
   and asks nothing on the network. Without Steam it isn't there.
@@ -96,6 +96,20 @@ project adheres to [Semantic Versioning](https://semver.org/).
   picture and your monitor colours back, then deletes the files of the app and nothing
   else. Your settings stay unless you tick a box; then they go to the Recycle Bin. A
   second copy of the app on the same PC is left alone.
+- **Desktop icons that step aside.** Your shortcuts can fade away after some seconds
+  without a key or the mouse, and are back at the first touch; or stay hidden all the time.
+  They are only hidden, never moved or reloaded, so each comes back exactly where you put
+  it. Under Widgets > Desktop & lock screen and in Minimal control.
+- **Widgets that come when you are away.** The cards on the desktop can wait until nobody has
+  touched the mouse or a key for a while, come in softly, and vanish at the first movement.
+  Together with the icons above, your shortcuts make room for them. While they are away
+  nothing of them is measured or painted.
+- **Download ring around your browser.** Its icon on the bar gets a ring that fills with
+  the download, then says 100%. For Edge, Chrome, Brave, Opera and Firefox and files in your
+  Downloads folder. Under Widgets > Bar and in Minimal control.
+- **12-hour or 24-hour time** for every clock of the widgets, now easier to find: beside the
+  clock card of the desktop, in Minimal control and under Weather & accounts. The previews
+  in the app show it, too.
 - **End process tree** in the Task Manager of the widgets, for apps under Processes and for
   every process under Details. It leaves Explorer, the widgets and what Windows needs alone.
 

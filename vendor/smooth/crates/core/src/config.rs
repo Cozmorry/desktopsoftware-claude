@@ -240,10 +240,12 @@ pub struct Downloads {
     pub sources: Vec<DownloadSource>,
     /// A word in the pill when one is ready.
     pub tell: bool,
+    /// Utility: a ring around the browser on the bar that fills while it gets a file.
+    pub ring: bool,
 }
 impl Default for Downloads {
     fn default() -> Self {
-        Self { sources: DownloadSource::ALL.to_vec(), tell: true }
+        Self { sources: DownloadSource::ALL.to_vec(), tell: true, ring: false }
     }
 }
 
@@ -1072,7 +1074,7 @@ mod tests {
     fn downloads_are_watched_everywhere_unless_said_otherwise() {
         assert_eq!(Config::default().downloads.sources, DownloadSource::ALL);
         let c = Config::parse("[downloads]\nsources = [\"battle-net\", \"steam\", \"steam\"]\ntell = false");
-        assert_eq!(c.downloads, Downloads { sources: vec![DownloadSource::BattleNet, DownloadSource::Steam], tell: false });
+        assert_eq!(c.downloads, Downloads { sources: vec![DownloadSource::BattleNet, DownloadSource::Steam], tell: false, ..Default::default() });
     }
 
     #[test]

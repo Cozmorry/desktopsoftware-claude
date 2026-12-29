@@ -38,7 +38,7 @@ const VIEWS: &[&str] = &[
     "widget-downloads-many",
     "widget-steam",
     "note",
-    // The dynamic island, each as one picture, in black and as glass.
+    // The motion island, each as one picture, in black and as glass.
     "notch-small-two",
     "notch-small-two:glass",
     "notch-small-four",
@@ -101,6 +101,16 @@ fn hex_of<'a>(look: &Look<'a>) -> Result<&'a str, WidgetError> {
         .ok_or_else(|| failed("invalid accent colour"))
 }
 
+/// The argument for how the time is written.
+fn clock_of(look: &Look) -> Result<&'static str, WidgetError> {
+    match look.clock {
+        "auto" => Ok("clock=auto"),
+        "h24" => Ok("clock=h24"),
+        "h12" => Ok("clock=h12"),
+        _ => Err(failed("invalid clock")),
+    }
+}
+
 /// Paints single cards of the desktop. Each is a card as in the options, with
 /// `light` for the colour of the text where it has no ground. The layers are a
 /// list in the same order.
@@ -133,6 +143,7 @@ pub(crate) fn render_cards(
     let (folder_text, items) = (text(folder)?, format!("items={}", text(&list)?));
     let accent = format!("accent=#{hex}");
     let mut args = vec!["--render", "cards", &folder_text, &items, &accent, SCALE];
+    args.push(clock_of(&look)?);
     if !look.dark {
         args.push("light");
     }
@@ -212,6 +223,8 @@ pub(crate) struct Look<'a> {
     pub accent: &'a str,
     /// Show the battery of the sample data.
     pub battery: bool,
+    /// `auto`, `h24` or `h12`, as in the options.
+    pub clock: &'a str,
 }
 
 /// Paints the widgets with `exe`. The last look stays in `folder`, so opening
@@ -239,6 +252,7 @@ pub(crate) fn render(exe: &Path, folder: &Path, look: Look) -> Result<Rendering,
         .ok_or_else(|| failed("unusual folder name"))?;
     let accent = format!("accent=#{hex}");
     let mut args = vec!["--render", "layers", folder_text];
+    args.push(clock_of(&look)?);
     args.extend(VIEWS);
     args.extend([accent.as_str(), SCALE]);
     if !look.dark {
@@ -288,6 +302,7 @@ mod tests {
             dark: true,
             accent: "#8c7bff",
             battery: false,
+            clock: "h12",
         };
         let mut card = crate::cards::defaults()[0].clone();
         let refused = |card: &Json| {
@@ -316,6 +331,7 @@ mod tests {
                 dark: true,
                 accent,
                 battery: false,
+                clock: "h12",
             };
             assert!(render(missing, Path::new("C:/none"), look).is_err());
         }

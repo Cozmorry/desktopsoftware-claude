@@ -34,7 +34,7 @@ export function useCards(options: WidgetOptions, wanted: (Wanted & { id: number 
   const [state, setState] = useState({ painted: 0, failed: false });
   const last = useRef(new Map<number, { kind: string; picture: DeskPicture }>());
   // The day and the units are on some of them, too.
-  const more = `${dark} ${accent} ${options.units} ${new Date().toDateString()}`;
+  const more = `${dark} ${accent} ${options.units} ${options.clock} ${new Date().toDateString()}`;
   const looks = wanted.map(({ id, item, light }) => {
     const look = lookOf(item, light);
     return { id, look, key: `${more} ${JSON.stringify(look)}` };
@@ -46,7 +46,7 @@ export function useCards(options: WidgetOptions, wanted: (Wanted & { id: number 
     let cancelled = false;
     const timer = window.setTimeout(() => {
       const cards = list.map(([, look]) => ({ ...look, lock: false, screen: '', anchor: 'middle', x: 0, y: 0 }));
-      invoke<(DeskPicture | null)[]>('widgets_cards', { dark, accent, cards })
+      invoke<(DeskPicture | null)[]>('widgets_cards', { dark, accent, clock: options.clock, cards })
         .then((pictures) => {
           if (painted.size > KEPT) painted.clear();
           pictures.forEach((picture, index) => picture && painted.set(list[index]![0], picture));
@@ -60,7 +60,7 @@ export function useCards(options: WidgetOptions, wanted: (Wanted & { id: number 
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [missing, ready, dark, accent]);
+  }, [missing, ready, dark, accent, options.clock]);
   const pictures = new Map<number, DeskPicture>();
   for (const { id, look, key } of looks) {
     const picture = painted.get(key);

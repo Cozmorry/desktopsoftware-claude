@@ -22,7 +22,7 @@ programs, the registry, the list of processes and what Windows offers are read.
 | Microsoft Store, Xbox app | where Windows gives it | yes | yes | no | yes | the install queue of Windows (`AppInstallManager`) |
 | Epic Games | yes | rough, for a new install only | what the launcher writes to disk | no | no | `*.item` manifests, size of the game folder |
 | EA app, Ubisoft Connect, Battle.net, GOG Galaxy | only the program | no | what it writes to disk, shown as "Writing to disk" | no | no | the process writes more than 1 MB/s for a while |
-| Edge, Chrome, Brave, Opera, Firefox | the file (not for "Unconfirmed" files) | no, the whole size is not known | yes | no | no | `*.crdownload`, `*.part`, `*.opdownload` in the Downloads folder |
+| Edge, Chrome, Brave, Opera, Firefox | the file | yes, if the server says how large it is | yes | no | no | `*.crdownload`, `*.part`, `*.opdownload` in the Downloads folder |
 
 Honest limits:
 
@@ -39,12 +39,24 @@ Honest limits:
   places that are encrypted or not documented. What is shown is activity only:
   installing or checking files looks the same as downloading, and there is no
   "ready" message.
-- **Browsers:** their history databases, which have the whole size, are not read.
-  A file that was called off and one that finished look alike unless the finished
-  file is there under the expected name. Downloads saved somewhere else than the
-  Downloads folder are not seen.
+- **Browsers:** the size comes from the note a browser keeps for each running
+  download to go on with it after a crash: `shared_proto_db/*.log` in the profile of
+  Edge, Chrome, Brave and Opera, `downloads.json` in that of Firefox
+  (`crates/platform/src/webload.rs`). The entry is found by the name of the unfinished
+  file; only the size and the final name are taken. The history is not read, and
+  nothing leaves the PC. Tried with a real download in Edge; the others are written
+  after their format. Downloads saved somewhere else than the Downloads folder are not
+  seen.
 - Epic, EA app, Ubisoft Connect, Battle.net, GOG Galaxy and the Store were not
   tried with a real download; only Steam was.
+
+## The ring around a browser
+
+`downloads.ring`, off until it is switched on. The icon of the browser on the bar gets
+a ring that fills; its arc runs in the compositor from one number to the next, every
+two seconds. Without a size a piece of the ring goes round. When the file is there, 100%
+covers the icon for 2.6 seconds. It works without the Downloads widget; then only the
+Downloads folder is looked at, and other programs are not asked.
 
 ## Cost
 

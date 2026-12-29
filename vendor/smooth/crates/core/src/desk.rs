@@ -20,6 +20,14 @@ names!(
     /// `Title`: the day of the week, or a text of one's own, in very large letters.
     Kind { Title, Clock, Calendar, Todo, Note, Weather, Music, System, Batteries, Power, Picture }
 );
+names!(
+    /// Utility: the shortcuts of Windows on the desktop. `Idle`: gone while nobody uses the computer.
+    Icons { Show, Idle, Hide }
+);
+names!(
+    /// Utility: when the cards are there. `Idle`: only while nobody uses the computer.
+    Shown { Always, Idle }
+);
 names!(CardSize { Medium, Small, Large });
 names!(
     /// What is behind a card. `Glass` follows the theme, `Plain` has nothing.
@@ -76,6 +84,12 @@ pub struct Item {
 pub struct Desktop {
     pub on: bool,
     pub lock: bool,
+    /// Utility: what becomes of the shortcuts of Windows there.
+    pub icons: Icons,
+    /// Utility: when the cards are there.
+    pub shown: Shown,
+    /// With `Icons::Idle` or `Shown::Idle`: after so many seconds without a key or the mouse.
+    pub icons_after: u32,
     #[serde(deserialize_with = "tolerant")]
     pub items: Vec<Item>,
 }
@@ -113,7 +127,7 @@ pub fn photo(path: &str) -> bool {
 
 impl Default for Desktop {
     fn default() -> Self {
-        Self { on: false, lock: false, items: first() }
+        Self { on: false, lock: false, icons: Icons::Show, shown: Shown::Always, icons_after: 30, items: first() }
     }
 }
 
@@ -136,6 +150,7 @@ fn first() -> Vec<Item> {
 
 impl Desktop {
     pub fn repair(&mut self) {
+        self.icons_after = self.icons_after.clamp(3, 3600);
         self.items.truncate(MOST);
         let whole = WHOLE as i32;
         for i in &mut self.items {

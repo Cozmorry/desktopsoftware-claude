@@ -35,7 +35,7 @@ export function summaryOf(view: ViewId, options: WidgetOptions): string {
     case 'widgetPanels':
       return `${PANELS.filter(({ key }) => options[key]).length} of ${PANELS.length} parts in the home panel`;
     case 'widgetAlerts':
-      return options.doNotDisturb ? 'Quiet: they wait in the home panel' : options.notchOn && options.notchShow.includes('messages') ? 'In the dynamic island' : options.noteIsland ? 'At the top of the screen' : options.alertsInPill ? `In the pill, for ${options.alertSeconds} seconds` : 'Only in the home panel';
+      return options.doNotDisturb ? 'Quiet: they wait in the home panel' : options.notchOn && options.notchShow.includes('messages') ? 'In the motion island' : options.noteIsland ? 'At the top of the screen' : options.alertsInPill ? `In the pill, for ${options.alertSeconds} seconds` : 'Only in the home panel';
     case 'widgetKeys': {
       const keys = listed([options.winKey && 'Windows key', options.altTab && 'Alt + Tab', options.clipboardKey && options.clipboardHistory && 'Win + V']);
       return keys ? `Take over ${keys}` : 'Take over no keys';

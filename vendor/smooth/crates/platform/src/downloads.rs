@@ -73,6 +73,10 @@ impl Download {
     fn new(key: String, name: String, source: Source, from: &'static str) -> Self {
         Download { key, name, source, from, done: 0, total: None, speed: 0.0, state: State::Running, picture: None, can_pause: false, disk: false, history: vec![] }
     }
+    /// Utility: for tests and pictures.
+    pub fn sample(key: &str, source: Source, from: &'static str) -> Self {
+        Self::new(key.into(), key.into(), source, from)
+    }
     /// 0–1, if the whole is known.
     pub fn share(&self) -> Option<f32> {
         self.total.filter(|t| *t > 0).map(|t| (self.done as f64 / t as f64).min(1.0) as f32)
@@ -164,7 +168,7 @@ pub fn start(post: Post<Report>) -> Sender<Cmd> {
             if on {
                 let r = memory.look(&sources);
                 due = Instant::now()
-                    + if r.all.iter().any(|d| d.state.at_work()) {
+                    + if r.all.iter().any(|d| d.state.at_work()) || sources == [Source::Browsers] {
                         STEP
                     } else if r.all.is_empty() {
                         IDLE
@@ -179,6 +183,12 @@ pub fn start(post: Post<Report>) -> Sender<Cmd> {
         }
     });
     tx
+}
+
+/// The browser this program is, by its file: as in `Download::from`.
+pub fn browser(exe: &str) -> Option<&'static str> {
+    let file = exe.rsplit(['\\', '/']).next().unwrap_or(exe).to_ascii_lowercase();
+    BROWSERS.iter().find(|b| b.0 == file).map(|b| b.1)
 }
 
 /// The folder browsers put their files in.
@@ -213,6 +223,9 @@ impl Memory {
     fn look(&mut self, sources: &[Source]) -> Report {
         let on = |s| sources.contains(&s);
         let mut found = Found::default();
+        if *sources == [Source::Browsers] && self.web.idle() {
+            return self.tracks.settle(found, Instant::now());
+        }
         if sources.iter().any(|s| *s != Source::Store) {
             self.procs.look();
         }
@@ -880,7 +893,13 @@ fn partial(file: &str) -> Option<(Partial, Option<String>)> {
 struct Part {
     size: u64,
     grew: Option<Instant>,
+    /// What the browser has written down about it, and how often that was looked for.
+    noted: Option<crate::webload::Noted>,
+    asked: u8,
 }
+
+/// So many looks a browser has to write down how large a file is.
+const ASK: u8 = 15;
 
 #[derive(Default)]
 struct Web {
@@ -894,9 +913,14 @@ impl Web {
             return;
         }
         let Some(dir) = crate::apps::known_dir(&FOLDERID_Downloads) else { return };
-        self.look_in(&dir, &running, out);
+        self.look_in(&dir, &running, crate::webload::find, out);
     }
-    fn look_in(&mut self, dir: &Path, running: &[&'static str], out: &mut Found) {
+    /// Is there anything to look at? Asking that costs next to nothing.
+    fn idle(&self) -> bool {
+        let Some(dir) = crate::apps::known_dir(&FOLDERID_Downloads) else { return true };
+        self.files.is_empty() && !fs::read_dir(dir).into_iter().flatten().flatten().any(|e| partial(&e.file_name().to_string_lossy()).is_some())
+    }
+    fn look_in(&mut self, dir: &Path, running: &[&'static str], note: impl Fn(&str) -> Option<crate::webload::Noted>, out: &mut Found) {
         let now = Instant::now();
         let secs = self.at.map_or(0.0, |t| (now - t).as_secs_f64());
         self.at = Some(now);
@@ -918,7 +942,14 @@ impl Web {
                 Some(w) => w.grew,
                 None => fresh.then_some(now),
             };
-            self.files.insert(file.clone(), Part { size, grew });
+            let (mut noted, mut asked) = was.map_or((None, 0), |w| (w.noted.clone(), w.asked));
+            // It is there a moment after the start. A server that does not say how much it is never will.
+            if noted.as_ref().is_none_or(|n| n.total.is_none()) && asked < ASK && grew.is_some() {
+                asked += 1;
+                noted = note(&file).or(noted);
+            }
+            let known = noted.clone();
+            self.files.insert(file.clone(), Part { size, grew, noted, asked });
             there.insert(file.clone());
             // One left over from long ago is not a download.
             let Some(grew) = grew else { continue };
@@ -929,7 +960,10 @@ impl Web {
                 Partial::Chromium if chromium.len() == 1 => chromium[0],
                 Partial::Chromium => "Browser",
             };
+            let from = known.as_ref().map_or(from, |k| k.from);
+            let name = name.or(known.as_ref().and_then(|k| k.target.clone()));
             let mut d = Download::new(format!("web:{file}"), name.unwrap_or_else(|| "Download".into()), Source::Browsers, from);
+            d.total = known.and_then(|k| k.total).filter(|t| *t >= size);
             d.done = size;
             d.speed = speed;
             d.state = if now - grew < Duration::from_secs(8) { State::Running } else { State::Paused };
@@ -938,7 +972,7 @@ impl Web {
         // Gone, and the file it was to become is there: done. Otherwise it was called off.
         for (file, p) in &self.files {
             if !there.contains(file) && p.grew.is_some() {
-                let target = partial(file).and_then(|x| x.1);
+                let target = p.noted.as_ref().and_then(|n| n.target.clone()).or_else(|| partial(file).and_then(|x| x.1));
                 if target.is_some_and(|t| fs::metadata(dir.join(t)).is_ok_and(|m| m.len() > 0)) {
                     out.finished.push(format!("web:{file}"));
                 }
@@ -1108,13 +1142,15 @@ mod tests {
         let old = fs::File::create(dir.join("old.zip.part")).unwrap();
         old.set_modified(SystemTime::now() - Duration::from_secs(3600)).unwrap();
         drop(old);
+        let note = |f: &str| (f == "a.zip.crdownload").then(|| crate::webload::Noted { from: "Chrome", total: Some(400), target: Some("b.zip".into()) });
         let mut web = Web::default();
         let mut out = Found::default();
-        web.look_in(&dir, &["Edge"], &mut out);
-        assert_eq!(out.all.iter().map(|d| (d.name.as_str(), d.from, d.done)).collect::<Vec<_>>(), [("a.zip", "Edge", 100)]);
-        fs::rename(&part, dir.join("a.zip")).unwrap();
+        web.look_in(&dir, &["Edge"], note, &mut out);
+        assert_eq!(out.all.iter().map(|d| (d.name.as_str(), d.from, d.done)).collect::<Vec<_>>(), [("a.zip", "Chrome", 100)]);
+        assert_eq!(out.all[0].share(), Some(0.25), "the browser knows how much it will be");
+        fs::rename(&part, dir.join("b.zip")).unwrap();
         let mut out = Found::default();
-        web.look_in(&dir, &["Edge"], &mut out);
+        web.look_in(&dir, &["Edge"], note, &mut out);
         assert!(out.all.is_empty());
         assert_eq!(out.finished, ["web:a.zip.crdownload"]);
         let _ = fs::remove_dir_all(&dir);

@@ -137,9 +137,6 @@ impl Arc {
         s.SetStrokeThickness(line)?;
         s.SetStrokeStartCap(CompositionStrokeCap::Round)?;
         s.SetStrokeEndCap(CompositionStrokeCap::Round)?;
-        // It would begin at the right.
-        s.SetCenterPoint(v2(r.w / 2.0, r.h / 2.0))?;
-        s.SetRotationAngleInDegrees(-90.0)?;
         visual.Shapes()?.Append(&s)?;
         Ok(Arc { visual, ring })
     }
@@ -152,6 +149,40 @@ impl Arc {
         a.InsertKeyFrameWithEasingFunction(1.0, 1.0, &c.CreateLinearEasingFunction()?)?;
         a.SetDuration(span(time))?;
         self.ring.StartAnimation(h!("TrimStart"), &a)
+    }
+}
+
+impl Arc {
+    /// Utility: it fills up to this in `time`, from where it is; `None`: a piece of it goes round and round, for as long as
+    /// this ring is there.
+    pub fn fill(&self, share: Option<f32>, time: Option<Duration>) -> Result<()> {
+        let c = self.ring.Compositor()?;
+        let time = time.filter(|t| !t.is_zero());
+        let center = self.visual.Size()?;
+        self.visual.SetCenterPoint(v3(center.X / 2.0, center.Y / 2.0))?;
+        if share.is_none() && time.is_some() {
+            let a = c.CreateScalarKeyFrameAnimation()?;
+            let even = c.CreateLinearEasingFunction()?;
+            a.InsertKeyFrameWithEasingFunction(0.0, 0.0, &even)?;
+            a.InsertKeyFrameWithEasingFunction(1.0, 360.0, &even)?;
+            a.SetDuration(span(Duration::from_millis(1600)))?;
+            a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+            self.visual.StartAnimation(h!("RotationAngleInDegrees"), &a)?;
+        }
+        let to = share.unwrap_or(0.22).clamp(0.0, 1.0);
+        let Some(time) = time else {
+            self.ring.StopAnimation(h!("TrimEnd"))?;
+            return self.ring.SetTrimEnd(to);
+        };
+        let a = c.CreateScalarKeyFrameAnimation()?;
+        a.InsertKeyFrameWithEasingFunction(1.0, to, &c.CreateLinearEasingFunction()?)?;
+        a.SetDuration(span(time))?;
+        self.ring.StartAnimation(h!("TrimEnd"), &a)
+    }
+    /// Nothing of it yet.
+    pub fn empty(&self) -> Result<()> {
+        self.ring.SetTrimStart(0.0)?;
+        self.ring.SetTrimEnd(0.0)
     }
 }
 

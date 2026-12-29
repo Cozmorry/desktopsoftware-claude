@@ -1,4 +1,4 @@
-//! Utility: the games of Steam on this computer: which are installed, their pictures, when they were played, and whether
+//! Utility: the games of Steam on this computer: which are installed or were played, their pictures, when they were played, and whether
 //! somebody is signed in. All of it from what Steam keeps on the disk and in the registry; nothing is asked on the network.
 use crate::util::{process_path, reg_text, reg_u32};
 use crate::Post;
@@ -38,7 +38,10 @@ fn user() -> Option<u32> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Game {
     pub id: u32,
+    /// Empty if Steam does not say it anywhere that can be read. The picture shows it then.
     pub name: String,
+    /// Its files are here.
+    pub installed: bool,
     /// Seconds since 1970; 0 for never.
     pub played: i64,
     /// The high picture of the library, and the wide one.
@@ -46,14 +49,21 @@ pub struct Game {
     pub wide: Option<PathBuf>,
 }
 impl Game {
+    fn look(&mut self, root: &Path) {
+        let dir = root.join(format!("appcache/librarycache/{}", self.id));
+        self.tall = picture(&dir, &["library_600x900.jpg", "library_capsule.jpg"]);
+        self.wide = picture(&dir, &["library_header.jpg", "header.jpg"]);
+    }
     fn read(text: &str) -> Option<Game> {
         let one = |k: &str| vdf(text, k).first().copied();
         let name = one("name").filter(|n| !n.starts_with("Steamworks"))?;
-        Some(Game { id: one("appid")?.parse().ok()?, name: name.into(), played: one("LastPlayed").and_then(|t| t.parse().ok()).unwrap_or(0), tall: None, wide: None })
+        Some(Game { id: one("appid")?.parse().ok()?, name: name.into(), installed: true, played: one("LastPlayed").and_then(|t| t.parse().ok()).unwrap_or(0), tall: None, wide: None })
     }
 }
 
-/// All that are installed, by name. Takes a moment: it reads a small file for each.
+/// All that are installed, by name, then those the user has played without having them here now, the last one first. Takes a
+/// moment: it reads a small file for each. Games that were bought and never started are not among them: Steam does not say
+/// in a way that can be read which of those it knows are the user's.
 pub fn games() -> Vec<Game> {
     let Some(root) = reg_text(HKEY_CURRENT_USER, KEY, "SteamPath").map(PathBuf::from) else { return vec![] };
     let mut all: Vec<Game> = vec![];
@@ -67,9 +77,7 @@ pub fn games() -> Vec<Game> {
             if all.iter().any(|a| a.id == g.id) {
                 continue;
             }
-            let dir = root.join(format!("appcache/librarycache/{}", g.id));
-            g.tall = picture(&dir, &["library_600x900.jpg", "library_capsule.jpg"]);
-            g.wide = picture(&dir, &["library_header.jpg", "header.jpg"]);
+            g.look(&root);
             all.push(g);
         }
     }
@@ -78,7 +86,17 @@ pub fn games() -> Vec<Game> {
         g.played = g.played.max(times.get(&g.id).copied().unwrap_or(0));
     }
     all.sort_by_cached_key(|g| g.name.to_lowercase());
+    let mut others: Vec<Game> = times.iter().filter(|t| *t.1 > 0 && !all.iter().any(|a| a.id == *t.0)).map(|(id, played)| Game { id: *id, name: name_of(*id), installed: false, played: *played, tall: None, wide: None }).collect();
+    others.iter_mut().for_each(|g| g.look(&root));
+    // Without a cover it is one of the parts of Steam itself, or something nobody could tell apart.
+    others.retain(|g| g.tall.is_some());
+    others.sort_by_key(|g| std::cmp::Reverse(g.played));
+    all.extend(others);
     all
+}
+/// Steam notes the names of some games it has set up here.
+fn name_of(id: u32) -> String {
+    reg_text(HKEY_CURRENT_USER, &format!(r"{KEY}\Apps\{id}"), "Name").unwrap_or_default()
 }
 /// The file of whoever is signed in, or was last.
 fn settings(root: &Path) -> Option<PathBuf> {
@@ -175,6 +193,6 @@ mod tests {
     fn the_library_of_this_computer() {
         let t = std::time::Instant::now();
         let all = games();
-        eprintln!("installed: {}, online: {:?}, {} games in {:?}, {} with a high picture, {} with a wide one, {} played", now().is_some(), now().map(|s| s.online), all.len(), t.elapsed(), all.iter().filter(|g| g.tall.is_some()).count(), all.iter().filter(|g| g.wide.is_some()).count(), all.iter().filter(|g| g.played > 0).count());
+        eprintln!("installed: {}, online: {:?}, {} games ({} here) in {:?}, {} with a high picture, {} with a wide one, {} played", now().is_some(), now().map(|s| s.online), all.len(), all.iter().filter(|g| g.installed).count(), t.elapsed(), all.iter().filter(|g| g.tall.is_some()).count(), all.iter().filter(|g| g.wide.is_some()).count(), all.iter().filter(|g| g.played > 0).count());
     }
 }

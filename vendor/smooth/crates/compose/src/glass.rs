@@ -360,6 +360,9 @@ impl Glass {
         }
         self.rim.SetIsVisible(!on)
     }
+    pub fn is_bare(&self) -> bool {
+        self.bared.get()
+    }
     /// Utility: small curves of `colour` where it leaves the edge it hangs from, `r` pixels large. Not for glass that lets
     /// something through: they would be another piece of it.
     pub fn flare(&self, r: f32, colour: Color) -> Result<()> {

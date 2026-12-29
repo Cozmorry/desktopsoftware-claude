@@ -26,6 +26,13 @@ pub struct Session {
     pub muted: bool,
     pub playing: bool,
 }
+impl Session {
+    /// Is it the sound of `app`, by the name that has in the media controls?
+    pub fn is_of(&self, app: &str) -> bool {
+        let stem = std::path::Path::new(&self.exe).file_stem().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+        stem.len() > 2 && app.to_lowercase().contains(&stem)
+    }
+}
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Sound {
     pub volume: f32,
@@ -385,12 +392,7 @@ fn peak(d: &IMMDevice) -> f32 {
 }
 /// The player itself, then the usual output with any sound at all, then the loudest.
 fn rank(app: &str, playing: &[Session], peak: f32, usual: bool) -> (bool, bool, f32) {
-    let app = app.to_lowercase();
-    let its = |s: &Session| {
-        let stem = std::path::Path::new(&s.exe).file_stem().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-        s.playing && stem.len() > 2 && app.contains(&stem)
-    };
-    (playing.iter().any(its), usual && peak > 0.0, peak)
+    (playing.iter().any(|s| s.playing && s.is_of(app)), usual && peak > 0.0, peak)
 }
 
 const N: usize = 1024;
@@ -584,5 +586,13 @@ mod tests {
         assert!(rank(app, &[s("Spotify.exe", false)], 0.0, false) < rank(app, &game, 0.9, true));
         assert!(rank("308046B0AF4A39CB", &spotify, 0.9, false) < rank("308046B0AF4A39CB", &game, 0.1, true));
         assert!(rank("308046B0AF4A39CB", &spotify, 0.9, false) > rank("308046B0AF4A39CB", &[], 0.0, true));
+    }
+
+    #[test]
+    fn a_player_is_found_by_its_name() {
+        let s = |exe: &str| Session { exe: exe.into(), volume: 1.0, muted: false, playing: true };
+        assert!(s(r"C:\Program Files\Edge\msedge.exe").is_of("MSEdge"));
+        assert!(s(r"C:\Apps\Spotify.exe").is_of("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"));
+        assert!(!s(r"C:\Apps\Spotify.exe").is_of("MSEdge") && !s("").is_of("MSEdge") && !s(r"C:\a.exe").is_of("banana"));
     }
 }

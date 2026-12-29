@@ -10,6 +10,8 @@
 use crate::win;
 use smooth_platform::util::{hwnd, id};
 use std::cell::Cell;
+use std::sync::atomic::{AtomicU32, AtomicU8, Ordering::Relaxed};
+use std::time::Instant;
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
@@ -73,7 +75,8 @@ pub fn create(name: &str) -> Result<isize> {
 
 /// Put a picture (premultiplied BGRA) into the window, and the window where it belongs. Where the picture has nothing, the
 /// window is not there for the mouse either.
-pub fn show(h: isize, (x, y): (i32, i32), (w, high): (u32, u32), bgra: &[u8]) -> Result<()> {
+/// Utility: `alpha`: how much of it is there, as `here` has it for the cards.
+pub fn show(h: isize, (x, y): (i32, i32), (w, high): (u32, u32), bgra: &[u8], alpha: u8) -> Result<()> {
     unsafe {
         let screen = GetDC(None);
         let dc = CreateCompatibleDC(Some(screen));
@@ -86,7 +89,7 @@ pub fn show(h: isize, (x, y): (i32, i32), (w, high): (u32, u32), bgra: &[u8]) ->
         let done = made.and_then(|b| {
             std::ptr::copy_nonoverlapping(bgra.as_ptr(), bits as *mut u8, bgra.len().min((w * high * 4) as usize));
             let old = SelectObject(dc, b.into());
-            let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+            let blend = blend(alpha);
             let size = SIZE { cx: w as i32, cy: high as i32 };
             let r = UpdateLayeredWindow(hwnd(h), None, Some(&POINT { x, y }), Some(&size), Some(dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA);
             SelectObject(dc, old);
@@ -96,6 +99,62 @@ pub fn show(h: isize, (x, y): (i32, i32), (w, high): (u32, u32), bgra: &[u8]) ->
         let _ = DeleteDC(dc);
         ReleaseDC(None, screen);
         done
+    }
+}
+
+fn blend(alpha: u8) -> BLENDFUNCTION {
+    BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: alpha, AlphaFormat: AC_SRC_ALPHA as u8 }
+}
+
+/// Utility: how much of all cards is there, 0 to 255: they can come when nobody uses the computer, and go again.
+static HERE: AtomicU8 = AtomicU8::new(255);
+/// The newest wish; an older one gives up.
+static TURN: AtomicU32 = AtomicU32::new(0);
+pub fn here() -> u8 {
+    HERE.load(Relaxed)
+}
+/// So it is from now on, without a way there.
+pub fn be(cards: &[(isize, i32, i32)], here: bool) {
+    TURN.fetch_add(1, Relaxed);
+    HERE.store(if here { 255 } else { 0 }, Relaxed);
+    cards.iter().for_each(|c| drop(part(*c, if here { 1.0 } else { 0.0 })));
+}
+/// So much of a card is there, and it still has a little way to go.
+fn part((h, x, y): (isize, i32, i32), here: f32) -> Result<()> {
+    let e = here * here * (3.0 - 2.0 * here);
+    let at = POINT { x, y: y + ((1.0 - e) * 16.0).round() as i32 };
+    unsafe { UpdateLayeredWindow(hwnd(h), None, Some(&at), None, None, None, COLORREF(0), Some(&blend((e * 255.0).round() as u8)), ULW_ALPHA) }
+}
+/// They come softly, or go quickly: whoever moves the mouse wants to see the desktop. `done` when they are there, or gone,
+/// unless something else is wanted by then.
+pub fn fade(cards: Vec<(isize, i32, i32)>, here: bool, done: impl FnOnce() + Send + 'static) {
+    let me = TURN.fetch_add(1, Relaxed) + 1;
+    smooth_platform::util::thread("cards", move || {
+        let time = if here { 0.75 } else { 0.24 };
+        // Backwards through the curve, so that it goes on from where the last one was.
+        let e = HERE.load(Relaxed) as f32 / 255.0;
+        let mut at = 0.5 - ((1.0 - 2.0 * e).clamp(-1.0, 1.0).asin() / 3.0).sin();
+        let mut last = Instant::now();
+        loop {
+            let _ = unsafe { DwmFlush() };
+            if TURN.load(Relaxed) != me {
+                return;
+            }
+            let now = Instant::now();
+            let step = (now - last).as_secs_f32().min(0.05) / time;
+            last = now;
+            at = (at + if here { step } else { -step }).clamp(0.0, 1.0);
+            HERE.store((at * at * (3.0 - 2.0 * at) * 255.0).round() as u8, Relaxed);
+            cards.iter().for_each(|c| drop(part(*c, at)));
+            if at == if here { 1.0 } else { 0.0 } {
+                return done();
+            }
+        }
+    });
+}
+pub fn hide(cards: &[isize]) {
+    for h in cards {
+        let _ = unsafe { ShowWindow(hwnd(*h), SW_HIDE) };
     }
 }
 
@@ -144,7 +203,8 @@ fn above(h: HWND) -> Option<HWND> {
     let mut at = h;
     unsafe {
         while let Ok(up) = GetWindow(at, GW_HWNDPREV) {
-            if IsWindowVisible(up).as_bool() {
+            // Utility: the picture while the icons of Windows come or go is there for a moment only.
+            if IsWindowVisible(up).as_bool() && !smooth_platform::deskicons::veil(id(up)) {
                 return Some(up);
             }
             at = up;
@@ -230,7 +290,7 @@ mod tests {
         win::register().unwrap();
         let cards: Vec<isize> = (0..3).map(|n| create(&format!("test {n}")).unwrap()).collect();
         for (n, h) in cards.iter().enumerate() {
-            show(*h, (200 + 80 * n as i32, 200), (60, 60), &[40, 40, 40, 200].repeat(3600)).unwrap();
+            show(*h, (200 + 80 * n as i32, 200), (60, 60), &[40, 40, 40, 200].repeat(3600), 255).unwrap();
         }
         assert!(settle(&cards));
         assert!(!settle(&cards), "they are there already");
@@ -238,5 +298,50 @@ mod tests {
         unsafe { SetWindowPos(hwnd(cards[0]), Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE).unwrap() };
         assert!(!settle(&cards), "and nobody lifts them");
         cards.into_iter().for_each(win::destroy);
+    }
+
+    /// Utility: they come softly, turn round when somebody moves the mouse, and are not in the way once they are gone.
+    #[test]
+    #[ignore = "makes windows on a desktop that is never shown"]
+    fn cards_come_and_go() {
+        crate::hidden::there(w!("SmoothCardsTest"), || {
+            use std::sync::atomic::AtomicBool;
+            use std::sync::Arc;
+            use std::time::Duration;
+            let h = create("test").unwrap();
+            be(&[], false);
+            show(h, (200, 150), (120, 80), &[90, 60, 30, 255].repeat(120 * 80), here()).unwrap();
+            set(h, Some(HWND_TOP), None, SWP_SHOWWINDOW);
+            let top = || {
+                let mut r = RECT::default();
+                unsafe { GetWindowRect(hwnd(h), &mut r).unwrap() };
+                r.top
+            };
+            let place = vec![(h, 200, 150)];
+            let go = |on: bool, ms: u64| {
+                let done = Arc::new(AtomicBool::new(false));
+                let told = done.clone();
+                fade(place.clone(), on, move || told.store(true, Relaxed));
+                crate::hidden::rest(Duration::from_millis(ms), |_| None);
+                (here(), done.load(Relaxed))
+            };
+            let (half, done) = go(true, 380);
+            assert!((20..235).contains(&half) && !done && top() > 150, "on its way: {half}, {}", top());
+            // Somebody moves the mouse in the middle of it: it goes on from there.
+            assert_eq!(go(false, 600), (0, true));
+            assert_eq!(go(true, 1300), (255, true));
+            assert_eq!(top(), 150, "exactly in its place");
+            // The newest wish wins, however fast they follow each other.
+            for on in [false, true, false, true, false] {
+                fade(place.clone(), on, || {});
+            }
+            crate::hidden::rest(Duration::from_millis(700), |_| None);
+            assert_eq!(here(), 0);
+            hide(&[h]);
+            assert!(!unsafe { IsWindowVisible(hwnd(h)) }.as_bool());
+            be(&place, true);
+            assert_eq!((here(), top()), (255, 150));
+            win::destroy(h);
+        });
     }
 }

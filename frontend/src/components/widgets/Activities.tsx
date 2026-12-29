@@ -8,14 +8,14 @@ import { Button } from '../ui/Button';
 import { Switch } from '../ui/Switch';
 import { ACTIVITIES } from './catalog';
 
-/** A switch for everything the dynamic island can show. */
+/** A switch for everything the motion island can show. */
 export function Activities({ options }: { options: WidgetOptions }) {
   const apply = useWidgetsStore((s) => s.apply);
   const shown = options.notchShow;
   // Always in the order of the list, which is also the one in the island.
   const toggle = (id: string) => apply({ notchShow: ACTIVITIES.map((item) => item.id).filter((other) => (other === id ? !shown.includes(id) : shown.includes(other))) });
   return (
-    <ul className="grid gap-x-8 sm:grid-cols-2" aria-label="What the dynamic island shows">
+    <ul className="grid gap-x-8 sm:grid-cols-2" aria-label="What the motion island shows">
       {ACTIVITIES.map(({ id, label, hint, icon: Icon }) => (
         <li key={id} className="flex items-center gap-3 border-t border-border py-2">
           <Icon size={16} className={shown.includes(id) ? 'shrink-0 text-accent' : 'shrink-0 text-faint'} aria-hidden />
@@ -23,7 +23,7 @@ export function Activities({ options }: { options: WidgetOptions }) {
             <p className="text-[13px] font-medium text-text">{label}</p>
             <p className="text-[11.5px] leading-snug text-muted">{hint}</p>
           </div>
-          <Switch label={`Show in the dynamic island: ${label}`} checked={shown.includes(id)} onChange={() => toggle(id)} />
+          <Switch label={`Show in the motion island: ${label}`} checked={shown.includes(id)} onChange={() => toggle(id)} />
         </li>
       ))}
     </ul>

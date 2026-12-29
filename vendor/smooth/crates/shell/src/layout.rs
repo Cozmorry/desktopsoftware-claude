@@ -14,6 +14,10 @@ pub const MARGIN: f32 = 8.0;
 /// Utility: between two sections of one island, and around them in the foot of their panel.
 pub const SEAM: f32 = 2.0;
 pub const FOOT: f32 = 6.0;
+/// How much longer one side may be with the apps in the middle, before the row looks as if it hung there.
+const UNEVEN: f32 = 300.0;
+/// How much wider than its panel a group may be to be the foot of it.
+const WIDER: f32 = 1.25;
 /// The strip kept free for the bar.
 pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 
@@ -38,11 +42,26 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     items.retain(|i| !matches!(i.kind, Island::Tray | Island::Voice) || i.w > 0.0);
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
+    let one = |i: Island| i == Island::Apps || st.cfg.bar.together(i, Island::Apps);
+    // Utility: what the others take, with the apps, and what is in one island with them, in the middle of the screen: both
+    // sides get as much room as the longer one needs.
+    let beside = |items: &[Item<Island>]| {
+        let w = |all: &[Item<Island>]| all.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum::<f32>();
+        let (a, b) = (items.iter().position(|i| one(i.kind)).unwrap_or(0), items.iter().rposition(|i| one(i.kind)).map_or(0, |n| n + 1));
+        (w(&items[..a]), w(&items[a..b]), w(&items[b..]))
+    };
+    let needs = |(before, inside, after): (f32, f32, f32)| inside + 2.0 * before.max(after);
+    // A long island of several sections cannot be shared out between the sides. Before any app has to go for it, or all of
+    // the row hangs on one side, it is in the middle as a whole.
+    let kinds: Vec<_> = items.iter().map(|i| i.kind).collect();
+    let grouped = smooth_core::layout::has_groups(&kinds, &|a, b| st.cfg.bar.together(a, b));
+    ctx.apps = n;
+    let sides = beside(&items);
+    let whole = needs(sides) + bar::size(st, sh, *ctx, Island::Apps).0 > ctx.w - MARGIN * 2.0 || (sides.0 - sides.2).abs() > UNEVEN;
+    let centred = centred && !(grouped && whole);
     loop {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
-        // Utility: in the middle, they have as much room on either side as the longer one leaves.
-        let before: f32 = items.iter().take_while(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
-        let others = if centred { before.max(others - before) * 2.0 } else { others };
+        let others = if centred { needs(beside(&items)) } else { others };
         let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
         ctx.apps = fit_apps(n, bar::SLOT, least, room);
         if ctx.apps >= n.min(4) && room >= least {
@@ -75,7 +94,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     });
     if centred {
         let end = corner.map_or(ctx.w - MARGIN, |c| c.x - GAP);
-        hold_middle(&mut placed, Island::Apps, ctx.w, MARGIN, end);
+        hold_middle(&mut placed, &one, ctx.w, MARGIN, end);
     }
     if let Some((i, s)) = grown {
         // Nothing that opens moves what stands in the middle, if there is room for it.
@@ -120,7 +139,12 @@ pub fn joined(st: &State, places: &[(Island, Rect)]) -> Vec<(usize, Rect)> {
 }
 /// Utility: what a panel of size `s` takes that opens around the group at `from`: all of its glass, and the part of it above
 /// (or below, with the bar at the top) the sections, where the panel itself is.
-pub fn around(st: &State, ctx: Ctx, from: Rect, s: (f32, f32)) -> (Rect, Rect) {
+/// A group that is much wider than its panel is not taken in: then the panel has its own size and stands above `section`.
+pub fn around(st: &State, ctx: Ctx, from: Rect, section: Rect, s: (f32, f32)) -> (Rect, Rect) {
+    if from.w > s.0 * WIDER {
+        let r = above(st, ctx, section, s, 10.0);
+        return (r, r);
+    }
     let foot = from.h + 2.0 * FOOT;
     let w = s.0.max(from.w + 2.0 * FOOT).min(ctx.w - 2.0 * FOOT);
     let h = s.1.min(ctx.h - foot - MARGIN);
@@ -285,8 +309,8 @@ mod tests {
             assert_eq!(of(&apart, Island::Memory).w, memory.w, "none of them is cut");
             let [(0, glass)] = joined(&st, &row)[..] else { panic!("one group") };
             assert_eq!((glass.x, glass.right()), (disk.x, cpu.right()));
-            for size in [(360.0, 500.0), (900.0, 400.0), (300.0, 5000.0)] {
-                let (all, page) = around(&st, ctx, glass, size);
+            for size in [(360.0, 500.0), (900.0, 400.0), (320.0, 5000.0)] {
+                let (all, page) = around(&st, ctx, glass, memory, size);
                 assert!(all.y >= 0.0 && all.bottom() <= ctx.h && all.x >= 0.0 && page.w >= size.0.min(ctx.w), "{all:?}");
                 assert!(all.contains(glass.x, glass.y) && all.contains(glass.right() - 1.0, glass.bottom() - 1.0), "they are its foot");
                 assert!(page.bottom() <= glass.y || page.y >= glass.bottom(), "and nothing covers them");
@@ -296,6 +320,31 @@ mod tests {
                     assert!(st.cfg.bar.group_of(*i).is_some() || beside && r.x >= 0.0 && r.right() <= ctx.w, "{i:?} {r:?}");
                 }
             }
+        }
+    }
+    #[test]
+    fn a_long_group_leaves_everything_its_size_and_place() {
+        use Island::*;
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.steam = Some(smooth_platform::steam::Steam { exe: String::new(), online: true });
+        st.cfg.bar.order = vec![Cpu, TaskManager, Find, Pill, Status, Ai, Steam, ShowDesktop, Apps];
+        st.cfg.bar.combine = true;
+        let middle = |v: &[(Island, Rect)]| (v[0].1.x + v[v.len() - 1].1.right()) / 2.0;
+        // All in one; without the apps; with one more taken out.
+        for out in [&[][..], &[Apps], &[Apps, Cpu]] {
+            st.cfg.bar.groups = vec![st.cfg.bar.order.iter().copied().filter(|i| !out.contains(i)).collect()];
+            st.cfg.bar.gather();
+            let v = islands(&st, &sh, &mut ctx, None);
+            assert_eq!((v.len(), ctx.apps), (9, st.tasks_on(0).len()), "nothing and no app is left out");
+            let mid = middle(&v);
+            assert!((mid - 960.0).abs() < 2.0, "without {out:?} its middle is at {mid}");
+            // Its panel has its own size and stands above its section.
+            let of = |i: Island| v.iter().find(|p| p.0 == i).unwrap().1;
+            let glass = joined(&st, &v)[0].1;
+            let (all, page) = around(&st, ctx, glass, of(Steam), (380.0, 400.0));
+            assert_eq!((all, all.w, all.h), (page, 380.0, 400.0));
+            assert!((all.cx() - of(Steam).cx()).abs() < 1.0 && all.bottom() < glass.y);
         }
     }
     #[test]

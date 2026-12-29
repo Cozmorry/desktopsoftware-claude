@@ -31,7 +31,7 @@ fn replaces_the_taskbar_and_gives_it_back() {
     let change = |patch: Value| desktop.configure(patch.as_object().unwrap());
 
     let drawn = desktop
-        .render(&folder.join("preview"), true, "#8c7bff")
+        .render(&folder.join("preview"), true, "#8c7bff", "auto")
         .unwrap();
     for view in [
         "home",

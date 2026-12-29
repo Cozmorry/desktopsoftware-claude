@@ -61,12 +61,13 @@ saving. On a desktop PC all of that is left out, including the Power tile.
 | What shines through (Window glass) | The blurred wallpaper (`look.glass_behind`, default), painted once per screen, or live blur of what is behind the window. Either way a window has glass only while it rests: when it moves, is resized, minimised or maximised it is made solid and the glass is hidden at once, so nothing has to follow it, and comes back 0.3 seconds after the last movement. A window that others cover has none |
 | Search | Besides apps, files and the web: every entry of the settings app and the control panel (`tasks.rs`). The names come from the lists of Windows (`ImmersiveControlPanel\\Settings`, All Tasks), so they are in the language of Windows. Read once a week and kept in `settings-list.txt`; nothing leaves the PC |
 | Device batteries (Bar) | An island like the others (`batteries.rs`). Windows is asked about Bluetooth devices; those with a receiver of their own are asked in the language of their maker: CompX (the list in `battery_ids.rs`), Logitech HID++, Razer, SteelSeries, HyperX, Xbox and PlayStation. Only questions are sent, only to devices on the lists, every 90 seconds and only while the island or its panel is shown. The name is the one the device gives; a mouse of ATK, VXE or VGN gives two numbers instead, and `mouse_names.rs` says which model that is. A device that sleeps keeps its last value |
-| Dynamic island (its own page) | `[notch]` in the settings file: a pill at the top of the screen for what goes on right now. What it shows leaves the bar and the pill, and the notification island as well. See `dynamic-island.md` |
+| Motion island (its own page) | `[notch]` in the settings file: a pill at the top of the screen for what goes on right now. What it shows leaves the bar and the pill, and the notification island as well. See `motion-island.md` |
 | Combined widgets (Bar) | `bar.combine`, `bar.groups`: islands that share one glass. They stand side by side in `bar.order` (`Bar::gather`), keep their own surface, clicks and panel, and only their glass is hidden. The panel is glass below them that takes in their row as its foot (`layout::around`); neighbours give way as far as they have to |
 | Notification island (Notifications) | `alerts.island`: a notification comes down from the top of the screen instead of into the pill, except over full-screen programs. It drops as a small round icon, opens, and leaves the same way (`notes.rs`). Others wait their turn: up to five, 3 seconds each until the last |
 | Shadow (Look) | `look.shadow` and `look.shadow_strength`, 0 to 1.5 |
 | Text on the glass (Window glass) | How much a window with glass lets through: `look.glass_text`. The window in use lets through a little less. The glass behind a dark window is not lightened (except with More glass) and is chosen by looking at the window itself, not at the theme of the widgets |
 | Style of the window switcher (Desktop & lock screen) | `switcher.style`: `grid` (as in the original), `flip` or `cover`; `switcher.reflections` for the floor of the last one. The two 3D styles have a window of their own over the screen in use, only while they are open (`hall.rs`). Where each window belongs is plain arithmetic (`views/switch3d.rs`), how cards move and pass each other as well (`compose/src/space.rs`), and `compose/src/stage.rs` hands both to DirectComposition: live pictures of the windows, each with an animated 4 x 4 matrix, so the program itself sleeps while they move. The background is the blurred wallpaper kept for the glass, one eighth of the size of the screen. The stack shows 12 windows, the row 5 on each side; the others come in as one goes on. Pointing chooses nothing here, since every choice moves the windows under the pointer; a click does. If Windows doesn't hand out live pictures this way, the grid opens instead. `--render switcher-flip` and `switcher-cover` paint them with sample windows, also in the middle of a movement: `do=open at=120` |
+| Time format (Weather & accounts, Minimal control, the clock card) | `general.clock`: `auto` is as in Windows, `h24` 16:29, `h12` 4:29 PM. For the bar, the island, Home, the cards and the lock screen; the previews get it as `clock=` |
 | Widgets on the desktop, On the lock screen, too (Desktop & lock screen) | `desktop.on`, `desktop.lock` and the cards in `desktop.items`: clock, calendar, to-dos, notes and more on the wallpaper. See `desktop-cards.md` |
 | Start opens (Panels & search) | Above the apps, out of the clock pill (as in the original), or at the left, middle or right |
 | Screens (Bar) | `bar.all_screens` and `bar.screens_off`: which screens have no bar, by model and connector, so the choice stays when Windows numbers them anew. They keep the Windows taskbar, as the user has set it up. The last connected screen can't be switched off. Windows shows a taskbar on other screens only if that is on in its settings; the app says so |
@@ -286,7 +287,9 @@ long. It stays on the PC.
 
 ## Steam
 
-The Steam widget shows the installed games. All of it comes from files and registry values
+The Steam widget shows the installed games, then every other one the user has played, paler
+and with a small arrow. Games that were bought and never started can't be told from those
+somebody has only looked at in the shop, so they are not shown. All of it comes from files and registry values
 of Steam on this PC (`platform/src/steam.rs`): `appmanifest_*.acf` for the games,
 `appcache/librarycache` for the covers, `localconfig.vdf` of the signed-in user for when a
 game was played last, and `ActiveProcess` for whether somebody is signed in. Nothing is
@@ -295,7 +298,8 @@ not shown or kept.
 
 The list is read when the panel opens. While the widget is on the bar, one thread sleeps
 until Windows says that somebody has signed in or out; without the widget there is none. A
-click on a cover opens `steam://rungameid/…`, and the buttons `steam://open/downloads`,
+click on a cover opens `steam://rungameid/…`, or for one that is not installed its page in
+the library, `steam://nav/games/details/…`, and the buttons `steam://open/downloads`,
 `bigpicture` and `main`, so Steam does the rest.
 
 ## Downloads

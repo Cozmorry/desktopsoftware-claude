@@ -293,7 +293,7 @@ const MARGIN: f32 = 12.0;
 /// Of the bubbles hanging from the edge, and of the pill.
 pub const ROUND: f32 = 15.0;
 /// No form of it is larger.
-pub const MOST: (f32, f32) = (560.0, 250.0);
+pub const MOST: (f32, f32) = (586.0, 250.0);
 
 /// Everything in its place, for a screen `w` wide.
 #[derive(Clone, Debug, PartialEq)]

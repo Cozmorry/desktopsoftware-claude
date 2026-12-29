@@ -30,7 +30,7 @@ enum Kind {
     GlassApps,
     /// Who is watched for downloads; all of them by default.
     DownloadSources,
-    /// What the dynamic island shows; all of it by default.
+    /// What the motion island shows; all of it by default.
     Activities,
     /// Free text of at most so many characters; empty by default.
     Text(usize),
@@ -396,7 +396,8 @@ const FIELDS: &[Field] = &[
         Kind::DownloadSources,
     ),
     field("downloadsTell", "downloads", "tell", Kind::Switch(true)),
-    // Ours: the dynamic island at the top of the screen.
+    field("downloadsRing", "downloads", "ring", Kind::Switch(false)),
+    // Ours: the motion island at the top of the screen.
     field("notchOn", "notch", "on", Kind::Switch(false)),
     field("notchShow", "notch", "show", Kind::Activities),
     field(
@@ -431,6 +432,25 @@ const FIELDS: &[Field] = &[
     // Ours: cards on the wallpaper and on the picture of the lock screen.
     field("desktopOn", "desktop", "on", Kind::Switch(false)),
     field("lockOn", "desktop", "lock", Kind::Switch(false)),
+    // Ours: the shortcuts of Windows on the desktop.
+    field(
+        "desktopIcons",
+        "desktop",
+        "icons",
+        Kind::Choice(&["show", "idle", "hide"]),
+    ),
+    field(
+        "desktopShown",
+        "desktop",
+        "shown",
+        Kind::Choice(&["always", "idle"]),
+    ),
+    field(
+        "desktopIconsAfter",
+        "desktop",
+        "icons_after",
+        Kind::Whole(30, 3, 3600),
+    ),
     field("desktopItems", "desktop", "items", Kind::Cards),
 ];
 
@@ -461,7 +481,7 @@ const ISLANDS: &[&str] = &[
     "downloads",
     "steam",
 ];
-/// What the dynamic island can show.
+/// What the motion island can show.
 const ACTIVITIES: &[&str] = &[
     "calls",
     "voice",
@@ -1097,7 +1117,7 @@ mod tests {
                 field.key
             );
         }
-        // All that the dynamic island can show, in the same order.
+        // All that the motion island can show, in the same order.
         let known = std::fs::read_to_string(format!("{folder}/notch.rs")).unwrap();
         let list = known.split("pub const ALL").nth(1).unwrap();
         let list = list.split("];").next().unwrap().to_lowercase();

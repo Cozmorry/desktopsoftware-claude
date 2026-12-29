@@ -152,6 +152,10 @@ pub enum Drawn {
     Dot(Color),
     /// The mark of Start.
     Mark,
+    /// Utility: so much of a download is there; `None`: nobody knows how much it will be.
+    Ring(Option<f32>, Color),
+    /// Utility: all of it, over the whole icon.
+    Full(Color, Color),
 }
 impl PartialEq for Drawn {
     fn eq(&self, o: &Self) -> bool {
@@ -160,6 +164,8 @@ impl PartialEq for Drawn {
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
             (Drawn::Mark, Drawn::Mark) => true,
+            (Drawn::Ring(a, x), Drawn::Ring(b, y)) => a == b && x == y,
+            (Drawn::Full(a, x), Drawn::Full(b, y)) => a == b && x == y,
             _ => false,
         }
     }
@@ -471,11 +477,22 @@ pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
     p.text(&l, r, Ui::style(r.h * 0.5, 600, c.dim, Align::Center));
 }
 
+/// How thick the ring around a browser is.
+pub const RING: f32 = 3.0;
 pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
     match d {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
+        // What is there of it goes round above this, in the compositor.
+        Drawn::Ring(_, col) => p.arc(r.cx(), r.cy(), (r.w - RING) / 2.0, RING, 0.0, 1.0, col.alpha(0.26)),
+        Drawn::Full(col, ink) => {
+            p.circle(r.cx(), r.cy(), r.w / 2.0, *col);
+            let size = r.w * 0.31;
+            let all = "100%";
+            let w = p.measure(all, size, 700);
+            p.text(all, rect(r.cx() - w / 2.0, r.cy() - size, w + 6.0, size * 2.0), Ui::style(size, 700, *ink, smooth_compose::Align::Left));
+        }
         Drawn::Mark => {
             // Never freed: that would be at the very end of the program, when the graphics card is no longer there to take
             // its part of the picture back, and Windows calls that a crash.

@@ -32,6 +32,7 @@ pub fn detach(pid: u32, trial: bool) {
 pub fn watch(pid: u32, trial: bool) {
     let code = unsafe {
         let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            smooth_platform::deskicons::restore();
             return taskbar::restore();
         };
         // Holds almost nothing in memory while it waits.
@@ -47,6 +48,7 @@ pub fn watch(pid: u32, trial: bool) {
     if !running() {
         taskbar::restore();
         smooth_platform::glassed::restore();
+        smooth_platform::deskicons::restore();
     }
     if trial {
         // There is no taskbar to look after, and it does not come back by itself.

@@ -84,6 +84,10 @@ pub enum Msg {
     ChosenIcon(String, String),
     /// Utility: another picture for a card on the desktop.
     DeskPicture(usize, String),
+    /// Utility: nobody has used the computer for a while, or somebody does again.
+    Idle(bool),
+    /// Utility: the cards on the desktop have faded.
+    DeskGone,
     /// Utility: what the cards of the lock screen lie on, and whether the picture with them is there.
     LockBase(Result<Arc<crate::lock::Base>, crate::lock::Stop>),
     LockSet(Result<u64, crate::lock::Stop>),

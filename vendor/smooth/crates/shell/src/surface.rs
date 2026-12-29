@@ -246,6 +246,8 @@ struct Live {
     sprite: Sprite,
     pic: Option<(ContainerVisual, Layer)>,
     dot: Option<Frame>,
+    /// What goes round on a ring.
+    arc: Option<Arc>,
 }
 
 /// What can happen to a picture.
@@ -500,7 +502,7 @@ impl Page {
             let r = px(s.r, k);
             let was = old.remove(&s.key);
             let fresh = was.is_none();
-            let mut live = was.unwrap_or(Live { sprite: s.clone(), pic: None, dot: None });
+            let mut live = was.unwrap_or(Live { sprite: s.clone(), pic: None, dot: None, arc: None });
             let q = r.h / 2.0;
             match &s.draw {
                 Drawn::Dot(col) => {
@@ -524,7 +526,25 @@ impl Page {
                         live.pic = Some((holder, l));
                     }
                     let (holder, l) = live.pic.as_ref().unwrap();
-                    if fresh || changed || l.stale() {
+                    // Utility: only the arc is new, and that glides. One that went round begins anew at the top.
+                    let same = matches!((&live.sprite.draw, &s.draw), (Drawn::Ring(x, a), Drawn::Ring(y, b)) if a == b && x.is_some() == y.is_some()) && live.sprite.r.w == s.r.w;
+                    if let Drawn::Ring(share, col) = &s.draw {
+                        if fresh || !same {
+                            if let Some(old) = live.arc.take() {
+                                let _ = holder.Children()?.Remove(&old.visual);
+                            }
+                            let arc = Arc::new(cx.gfx, Rect { x: 0.0, y: 0.0, ..r }, crate::ui::RING * k, *col)?;
+                            arc.empty()?;
+                            holder.Children()?.InsertAtTop(&arc.visual)?;
+                            live.arc = Some(arc);
+                        }
+                        if fresh || changed {
+                            // The next number comes in two seconds; until then it is on its way there.
+                            let time = Duration::from_millis(if fresh { 700 } else { 2000 });
+                            live.arc.as_ref().unwrap().fill(*share, (!cx.motion.reduced).then_some(time))?;
+                        }
+                    }
+                    if fresh || changed && !same || l.stale() {
                         // Twice the pixels where the picture may grow.
                         let more = if s.magnify { 2.0 } else { 1.0 };
                         l.paint(s.r.w, s.r.h, k * more, |p| {
@@ -537,11 +557,13 @@ impl Page {
                     }
                     if fresh {
                         // It stands on the edge of the screen; the mark turns around its middle.
-                        let ground = if s.draw == Drawn::Mark { r.h / 2.0 } else { self.ground(cx, r.h) };
+                        let ground = if matches!(s.draw, Drawn::Mark | Drawn::Ring(..) | Drawn::Full(..)) { r.h / 2.0 } else { self.ground(cx, r.h) };
                         l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
                     }
                     if fresh && s.magnify {
-                        holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: self.ground(cx, r.h), Z: 0.0 })?;
+                        // Utility: what lies around an icon grows with it, from the edge the icon stands on.
+                        let icon = if matches!(s.draw, Drawn::Ring(..) | Drawn::Full(..)) { (cx.st.cfg.bar.icon_size * k).min(r.h) } else { r.h };
+                        holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: (r.h - icon) / 2.0 + self.ground(cx, icon), Z: 0.0 })?;
                         if cx.st.cfg.bar.magnify && !cx.motion.reduced {
                             cx.lens.attach(&holder.cast()?, 92.0 * k, GROWTH)?;
                         }
@@ -608,7 +630,7 @@ impl Page {
     /// The pictures come out one after another, starting at the pointer. `x` is where that is on the page.
     pub fn emerge(&self, cx: &Cx, x: f32, after: Duration) -> Result<()> {
         let down = if cx.st.cfg.bar.edge == Edge::Bottom { 30.0 } else { -30.0 } * cx.scale;
-        for l in self.sprites.values().filter(|l| l.sprite.magnify) {
+        for l in self.sprites.values().filter(|l| l.sprite.magnify && l.arc.is_none()) {
             let Some((_, p)) = &l.pic else { continue };
             let far = (l.sprite.r.cx() - x).abs();
             let after = after + cx.motion.wave(far * 2.2);

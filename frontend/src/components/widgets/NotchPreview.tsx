@@ -28,7 +28,7 @@ const frosted = (radius: number) => ({
   clipPath: `inset(0 ${u(6)} 0 ${u(6)} round 0 0 ${u(radius)} ${u(radius)})`,
 });
 
-/** The dynamic island at the top of a piece of your desktop, painted by the widgets program. */
+/** The motion island at the top of a piece of your desktop, painted by the widgets program. */
 export function NotchPreview({ options }: { options: WidgetOptions }) {
   const wallpaper = useWallpaper();
   const { rendering, failed } = useRendering(options);
@@ -41,7 +41,7 @@ export function NotchPreview({ options }: { options: WidgetOptions }) {
   return (
     <div className="flex flex-col gap-2.5">
       <div
-        role="img" aria-label={`Preview of the dynamic island: ${chosen.label}`} aria-busy={!rendering && !failed}
+        role="img" aria-label={`Preview of the motion island: ${chosen.label}`} aria-busy={!rendering && !failed}
         className="relative aspect-[16/8] w-full select-none overflow-hidden rounded-[16px] border border-[var(--glass-border)]"
         style={{ containerType: 'inline-size', background: 'var(--mesh)' }}
       >
