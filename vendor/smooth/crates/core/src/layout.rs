@@ -66,8 +66,9 @@ fn centred_needs(order: &[Island], tray: usize) -> f32 {
     usual(Island::Apps, tray) + 2.0 * (side(&order[..at], tray).max(side(&order[at + 1..], tray)) + 8.0)
 }
 /// Utility: the order in which the islands are shown on a screen `w` units wide, with the apps in the middle. What has
-/// no room on its side goes over to the end of the other one, the outermost first.
-pub fn balanced(order: &[Island], tray: usize, w: f32) -> Vec<Island> {
+/// no room on its side goes over to the end of the other one, the outermost first. `together`: these two are sections of one
+/// island, which goes as a whole or not at all.
+pub fn balanced(order: &[Island], tray: usize, w: f32, together: &dyn Fn(Island, Island) -> bool) -> Vec<Island> {
     let mut order = order.to_vec();
     while centred_needs(&order, tray) > w {
         let Some(at) = order.iter().position(|i| *i == Island::Apps) else { break };
@@ -78,8 +79,14 @@ pub fn balanced(order: &[Island], tray: usize, w: f32) -> Vec<Island> {
         let from: Vec<usize> = if left { (0..at).collect() } else { (at + 1..end).rev().collect() };
         let better = from.into_iter().find_map(|k| {
             let mut next = order.clone();
-            let i = next.remove(k);
-            next.insert(if left { end - 1 } else { 0 }, i);
+            let of = |i: &Island| *i == order[k] || together(*i, order[k]);
+            let (from, n) = (order.iter().position(of)?, order.iter().filter(|i| of(i)).count());
+            if (from..from + n).contains(&at) || from + n > end {
+                return None;
+            }
+            let block: Vec<Island> = next.drain(from..from + n).collect();
+            let to = if left { end - n } else { 0 };
+            next.splice(to..to, block);
             (centred_needs(&next, tray) < centred_needs(&order, tray)).then_some(next)
         });
         let Some(next) = better else { break };
@@ -88,10 +95,10 @@ pub fn balanced(order: &[Island], tray: usize, w: f32) -> Vec<Island> {
     order
 }
 /// Utility: the size at which all of a bar fits on a screen `w` units wide; 1 if it does anyway.
-pub fn bar_fit(order: &[Island], tray: usize, centred: bool, w: f32) -> f32 {
+pub fn bar_fit(order: &[Island], tray: usize, centred: bool, w: f32, together: &dyn Fn(Island, Island) -> bool) -> f32 {
     // Downloads are only there now and then, and the bar does not change its size for them.
     let order = &order.iter().copied().filter(|i| *i != Island::Downloads).collect::<Vec<_>>();
-    let needs = if centred { centred_needs(&balanced(order, tray, w), tray) } else { side(order, tray) + 8.0 };
+    let needs = if centred { centred_needs(&balanced(order, tray, w, together), tray) } else { side(order, tray) + 8.0 };
     if needs <= w {
         return 1.0;
     }
@@ -197,16 +204,17 @@ pub fn input_bounds(boxes: &[(i32, i32, i32, i32, i32)], w: i32, h: i32) -> (i32
 #[cfg(test)]
 mod tests {
     use super::*;
+    const ALONE: fn(Island, Island) -> bool = |_, _| false;
     #[test]
     fn a_full_bar_gets_smaller_until_it_fits() {
         let first = crate::config::Bar::default().order;
         let all: Vec<Island> = Island::ALL.to_vec();
         for centred in [true, false] {
-            assert_eq!(bar_fit(&first, 0, centred, 1920.0), 1.0, "what everybody starts with has room");
-            let fit = bar_fit(&all, 6, centred, 1920.0);
+            assert_eq!(bar_fit(&first, 0, centred, 1920.0, &ALONE), 1.0, "what everybody starts with has room");
+            let fit = bar_fit(&all, 6, centred, 1920.0, &ALONE);
             assert!((0.75..0.95).contains(&fit), "{fit}");
-            assert_eq!(bar_fit(&all, 6, centred, 2560.0), 1.0);
-            assert_eq!(bar_fit(&all, 6, centred, 1000.0), LEAST_FIT);
+            assert_eq!(bar_fit(&all, 6, centred, 2560.0, &ALONE), 1.0);
+            assert_eq!(bar_fit(&all, 6, centred, 1000.0, &ALONE), LEAST_FIT);
         }
         assert_eq!(side(&[Island::Tray], 0), 0.0, "nothing pinned, nothing there");
     }
@@ -215,16 +223,22 @@ mod tests {
         use Island::*;
         // As it was on a real desktop: seven on the left, three on the right.
         let order = [Memory, Cpu, Disk, Network, Github, ScreenTime, Wallpaper, Pill, Apps, Tray, Status, Ai];
-        let shown = balanced(&order, 6, 1920.0 / 0.87);
+        let shown = balanced(&order, 6, 1920.0 / 0.87, &ALONE);
         // The two at the end go first; then a small one evens it out.
         assert_eq!(shown[..], [Disk, Network, Github, ScreenTime, Pill, Apps, Tray, Status, Ai, Memory, Cpu, Wallpaper]);
-        assert_eq!(balanced(&order, 6, 4000.0), order, "with enough room everything stays where it was put");
+        assert_eq!(balanced(&order, 6, 4000.0, &ALONE), order, "with enough room everything stays where it was put");
         // The corner stays the corner, and it works both ways.
         let order = [Apps, Memory, Cpu, Disk, Network, Github, ShowDesktop];
-        let shown = balanced(&order, 0, 1200.0);
+        let shown = balanced(&order, 0, 1200.0, &ALONE);
         assert_eq!(shown.last(), Some(&ShowDesktop));
         assert!(shown.iter().position(|i| *i == Apps).unwrap() >= 2, "{shown:?}");
         assert_eq!(shown.len(), order.len());
+        // Sections of one island go together.
+        let order = [Apps, Pill, Status, Memory, Cpu, Disk];
+        let shown = balanced(&order, 0, 1200.0, &|a, b| [Memory, Cpu, Disk].contains(&a) && [Memory, Cpu, Disk].contains(&b));
+        assert_eq!(shown[..], [Memory, Cpu, Disk, Apps, Pill, Status]);
+        let shown = balanced(&order, 0, 900.0, &|_, _| true);
+        assert_eq!(shown[..], order, "nothing leaves the apps it is one with");
     }
     #[test]
     fn a_dropped_window_stays_on_its_screen() {

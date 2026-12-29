@@ -304,6 +304,10 @@ pub struct Bar {
     pub order: Vec<Island>,
     /// Utility: islands that came later were put on the bar once: this many times so far. Whoever takes them off again keeps them off.
     pub offered: u32,
+    /// Utility: several islands share one glass, as sections of it.
+    pub combine: bool,
+    /// Utility: which ones. They stand next to each other in `order`; `repair` sees to that.
+    pub groups: Vec<Vec<Island>>,
     pub all_screens: bool,
     /// Utility: of all screens, those that have no bar and keep the taskbar of Windows. By `ScreenName::key`.
     pub screens_off: Vec<String>,
@@ -424,6 +428,32 @@ fn same_tray_icon(a: &str, b: &str) -> bool {
 }
 
 impl Bar {
+    /// Utility: the group this island is a section of.
+    pub fn group_of(&self, i: Island) -> Option<usize> {
+        self.groups.iter().position(|g| self.combine && g.contains(&i))
+    }
+    /// Utility: are they sections of the same one?
+    pub fn together(&self, a: Island, b: Island) -> bool {
+        self.group_of(a).is_some_and(|g| self.group_of(b) == Some(g))
+    }
+    /// Utility: every island once, and those of a group side by side, where its first one is.
+    pub fn gather(&mut self) {
+        let mut seen = std::collections::HashSet::new();
+        for g in &mut self.groups {
+            g.retain(|i| seen.insert(*i));
+        }
+        self.groups.retain(|g| !g.is_empty());
+        if !self.combine {
+            return;
+        }
+        for g in &self.groups {
+            let Some(at) = self.order.iter().position(|i| g.contains(i)) else { continue };
+            let (mine, mut rest): (Vec<_>, Vec<_>) = self.order.iter().partition(|i| g.contains(i));
+            // Nothing before the first one is of the group.
+            rest.splice(at..at, mine);
+            self.order = rest;
+        }
+    }
     /// Utility: how many tray icons there can be at once. The bar shows no more, whatever is pinned.
     pub fn tray_room(&self) -> usize {
         self.tray_pins.len().min(10)
@@ -617,6 +647,8 @@ impl Default for Bar {
             edge: Edge::Bottom,
             order: vec![Disk, Memory, Find, Pill, Apps, Cpu, Downloads, Voice, Tray, Status, Ai, ShowDesktop],
             offered: 1,
+            combine: false,
+            groups: vec![vec![Disk, Memory, Cpu]],
             all_screens: true,
             screens_off: vec![],
             apps_on: AppsOn::Everywhere,
@@ -746,6 +778,7 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
+        self.bar.gather();
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.bar.shelf_colour.as_str(), "" | "app") && Color::parse(&self.bar.shelf_colour).is_none() {
@@ -888,6 +921,18 @@ mod tests {
         assert_eq!(bar.order[pill - 1], Island::Find);
     }
 
+    #[test]
+    fn sections_stand_side_by_side() {
+        use Island::*;
+        let read = |t: &str| Config::parse(t).bar;
+        let text = "[bar]\norder = [\"disk\", \"pill\", \"cpu\", \"apps\", \"memory\", \"status\", \"network\"]\n";
+        let apart = read(text);
+        assert_eq!((apart.order[..].to_vec(), apart.group_of(Cpu)), (vec![Disk, Pill, Cpu, Apps, Memory, Status, Network], None), "switched off, nothing moves");
+        let b = read(&format!("{text}combine = true\ngroups = [[\"cpu\", \"disk\", \"memory\"], [\"network\", \"status\", \"cpu\"], [\"cpu\"]]\n"));
+        assert_eq!(b.order, [Disk, Cpu, Memory, Pill, Apps, Status, Network], "in the order they are in on the bar, where the first one is");
+        assert_eq!(b.groups, [vec![Cpu, Disk, Memory], vec![Network, Status]], "none is in two of them");
+        assert!(b.together(Cpu, Memory) && !b.together(Cpu, Network) && !b.together(Pill, Pill));
+    }
     #[test]
     fn new_islands_are_put_on_an_older_bar_once() {
         let old = "[bar]\norder = [\"disk\", \"pill\", \"apps\", \"status\", \"show-desktop\"]";

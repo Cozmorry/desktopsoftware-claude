@@ -59,7 +59,17 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
 
 /// Does it open beside the bar, with nothing on the bar moving?
 pub fn floats(st: &State, w: &What) -> bool {
-    panel_owner(w).is_some() && (st.cfg.bar.floating_panels || *w == What::Start && st.cfg.bar.start_at != StartAt::Pill)
+    panel_owner(w).is_some() && (section_of(st, w).is_some() || st.cfg.bar.floating_panels || *w == What::Start && st.cfg.bar.start_at != StartAt::Pill)
+}
+
+/// Utility: the section of a group this panel belongs to. It opens around the whole group then.
+pub fn section_of(st: &State, w: &What) -> Option<Island> {
+    let i = match w {
+        What::Widget(i) => *i,
+        What::Start if st.cfg.bar.start_at != StartAt::Pill => return None,
+        w => panel_owner(w)?,
+    };
+    st.cfg.bar.group_of(i).map(|_| i)
 }
 
 /// The island that normally expands, even when the panel is set to float.
@@ -81,6 +91,13 @@ fn shelf_rect((w, h): (f32, f32), height: f32, edge: Edge) -> Rect {
 /// Utility: a card that comes by itself while the pointer passes. It has less time.
 fn small(w: &What) -> bool {
     matches!(w, What::Windows(_) | What::Shot)
+}
+/// Utility: a panel goes back into the group it has opened around.
+fn go_home(s: &Surface, groups: &[(usize, Rect)], st: &State, k: f32, motion: Motion) -> Result<()> {
+    let group = section_of(st, &s.what).and_then(|i| st.cfg.bar.group_of(i));
+    let to = groups.iter().find(|g| Some(g.0) == group).map_or(s.from, |g| g.1);
+    s.glass.move_to(Shape { rect: px(to, k), radius: to.h / 2.0 * k }, motion.retreat())?;
+    s.glass.dim(0.0, motion.closing().mul_f32(0.8))
 }
 /// Utility: beyond the edge the bar is at.
 fn over_the_edge(bottom: bool, scale: f32) -> Away {
@@ -201,6 +218,11 @@ pub struct Overlay {
     cargo: Option<Surface>,
     target: Option<[Frame; 2]>,
     pub leaving: Vec<(Surface, Option<Carrier>)>,
+    /// Utility: below the islands: the glass that groups of them share, and the panel that opens around one.
+    floor: ContainerVisual,
+    joined: Vec<Joined>,
+    /// Utility: `pop` is such a panel.
+    low: bool,
     /// Drag previews fading out after a drop, and when to remove them.
     fading_drags: Vec<(ContainerVisual, Instant)>,
     /// Only one screenshot can own the pill. Fading clipboard drags are independent.
@@ -255,7 +277,16 @@ pub fn scale_of(st: &State, m: &Monitor) -> f32 {
     let scale = m.scale * st.cfg.general.size.factor();
     let bar = &st.cfg.bar;
     // Utility: a full bar takes everything down with it, or the panels would not match what they grow out of.
-    scale * if bar.shrink { smooth_core::layout::bar_fit(&bar.order, bar.tray_room(), bar.apps_in_middle, m.w as f32 / scale) } else { 1.0 }
+    scale * if bar.shrink { smooth_core::layout::bar_fit(&bar.order, bar.tray_room(), bar.apps_in_middle, m.w as f32 / scale, &|a, b| bar.together(a, b)) } else { 1.0 }
+}
+
+/// Utility: the glass behind the sections of one group, and the outline around the open one.
+struct Joined {
+    group: usize,
+    glass: Glass,
+    carrier: Carrier,
+    mark: Frame,
+    leaving: bool,
 }
 
 impl Overlay {
@@ -277,12 +308,17 @@ impl Overlay {
         let glow = st.pal.accent;
         let touch = Touch::new(gfx, (620.0 * scale, 150.0 * scale), glow.alpha(0.55))?;
         root.Children()?.InsertAtTop(&touch.visual)?;
+        let floor = c.CreateContainerVisual()?;
+        root.Children()?.InsertAtTop(&floor)?;
         root.Children()?.InsertAtTop(&bars)?;
         root.Children()?.InsertAtTop(&panels)?;
         let under = c.CreateContainerVisual()?;
         root.Children()?.InsertAtBottom(&under)?;
         let o = Overlay {
             under,
+            floor,
+            joined: vec![],
+            low: false,
             shelf: None,
             shelf_on: 0.0,
             beside: Beside::default(),
@@ -368,6 +404,10 @@ impl Overlay {
             s.redo(&cx, &self.style)?;
         }
         self.target = None;
+        for j in &self.joined {
+            j.glass.style(&self.style, &st.pal)?;
+            j.mark.color(&self.gfx, st.pal.accent)?;
+        }
         if let Some(g) = &self.shelf {
             g.style(&self.style, &st.pal)?;
         }
@@ -409,7 +449,11 @@ impl Overlay {
             let (c, own) = strip.map_or(none, |c| (c.alpha(bar.shelf_tint), 1.0 - bar.shelf_tint));
             g.wash(c, own, time)?;
         }
-        for (_, s) in &self.bar {
+        let paint = islands.map_or(none, |c| (c.alpha(bar.shelf_tint.max(0.35)), 1.0));
+        for j in &self.joined {
+            j.glass.wash(paint.0, paint.1, time)?;
+        }
+        for (_, s) in self.bar.iter().filter(|b| bar.group_of(b.0).is_none()) {
             // A panel that has grown out of its island is not on the strip any more.
             let (c, own) = islands.filter(|_| matches!(s.what, What::Island(_))).map_or(none, |c| (c.alpha(bar.shelf_tint.max(0.35)), 1.0));
             s.glass.wash(c, own, time)?;
@@ -500,6 +544,18 @@ impl Overlay {
                 p.1.x = x - p.1.w / 2.0;
             }
         }
+        // Utility: a panel that opens around a group. Its neighbours make room.
+        let mut groups = layout::joined(st, &places);
+        let around = panel.as_ref().and_then(|p| {
+            let g = st.cfg.bar.group_of(section_of(st, &p.what)?)?;
+            let from = groups.iter().find(|j| j.0 == g)?.1;
+            let (whole, page) = layout::around(st, self.ctx, from, views::size(st, &sh, self.ctx, &p.what));
+            Some((p.what.clone(), g, whole, page))
+        });
+        if let Some((_, g, whole, _)) = &around {
+            layout::make_room(st, self.ctx, &mut places, *g, *whole);
+            groups = layout::joined(st, &places);
+        }
         let bottom = st.cfg.bar.edge == Edge::Bottom;
         let edge = if bottom { (0.5, 1.0) } else { (0.5, 0.0) };
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
@@ -522,6 +578,7 @@ impl Overlay {
                         _ => motion.panel(),
                     };
                     s.update(&cx, &what, *r, dirty, spring)?;
+                    s.glass.bare(st.cfg.bar.group_of(*i).is_some() && matches!(what, What::Island(_)))?;
                     if opens || held {
                         s.glass.lift(0.0, motion.feedback())?;
                         // Panels lie above the other islands.
@@ -537,6 +594,7 @@ impl Overlay {
                 }
                 None => {
                     let s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
+                    s.glass.bare(st.cfg.bar.group_of(*i).is_some() && matches!(what, What::Island(_)))?;
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
                     if first || !self.side.shows(*i) {
@@ -564,12 +622,62 @@ impl Overlay {
             }
             self.leaving.push((s, c));
         }
+        // Utility: the glass that groups share.
+        for j in &mut self.joined {
+            if !j.leaving && !groups.iter().any(|g| g.0 == j.group) {
+                j.leaving = true;
+                j.mark.hide(motion.popover())?;
+                j.glass.pop_out(motion.popover())?;
+            }
+        }
+        let marked = around.as_ref().and_then(|a| section_of(st, &a.0)).and_then(|i| places.iter().find(|p| p.0 == i));
+        for (g, r) in &groups {
+            let shape = Shape { rect: px(*r, self.scale), radius: views::radius(&What::Island(Island::Pill), r.h) * self.scale };
+            let at = match self.joined.iter().position(|j| j.group == *g && !j.leaving) {
+                Some(at) => {
+                    let j = &self.joined[at];
+                    let less = shape.rect.w < j.glass.target().rect.w;
+                    j.glass.move_to(shape, if unseen || shown.held.is_some() { None } else if less { motion.retreat() } else { motion.panel() })?;
+                    at
+                }
+                None => {
+                    let glass = Glass::new(&self.gfx, size)?;
+                    glass.style(&self.style, &st.pal)?;
+                    glass.set_anchor(edge.0, edge.1)?;
+                    glass.move_to(shape, None)?;
+                    let carrier = Carrier::new(&self.gfx, &glass)?;
+                    self.floor.Children()?.InsertAtTop(&carrier.visual)?;
+                    if first || self.side != Side::Here {
+                        carrier.stow()?;
+                        glass.show()?;
+                    } else {
+                        glass.pop_in(shape.rect.center_point(), motion.popover())?;
+                    }
+                    let mark = Frame::new(&self.gfx, size, (2.0 * self.scale).round(), st.pal.accent)?;
+                    carrier.visual.Children()?.InsertAtTop(&mark.visual)?;
+                    self.joined.push(Joined { group: *g, glass, carrier, mark, leaving: false });
+                    self.joined.len() - 1
+                }
+            };
+            let j = &self.joined[at];
+            match marked.filter(|m| st.cfg.bar.group_of(m.0) == Some(*g)) {
+                Some((_, r)) => {
+                    let r = px(r.inset(3.0, 4.0), self.scale);
+                    j.mark.go(r, r.h / 2.0, motion.follow(), motion.popover())?;
+                }
+                None => j.mark.hide(motion.popover())?,
+            }
+        }
         self.colour_shelf(st, motion)?;
         // Utility: islands stand closer together than their shadows reach.
         let reach = self.style.shadow_reach;
         for (i, s) in &self.bar {
             let sides = if matches!(s.what, What::Island(_)) { room(&places, *i, self.scale, reach) } else { (None, None) };
             s.glass.shade(sides, reach)?;
+        }
+        for j in self.joined.iter().filter(|j| !j.leaving) {
+            let (Some(a), Some(b)) = (places.iter().find(|p| st.cfg.bar.group_of(p.0) == Some(j.group)), places.iter().rfind(|p| st.cfg.bar.group_of(p.0) == Some(j.group))) else { continue };
+            j.glass.shade((room(&places, a.0, self.scale, reach).0, room(&places, b.0, self.scale, reach).1), reach)?;
         }
 
         if first {
@@ -590,7 +698,39 @@ impl Overlay {
             }
         };
         // What floats: at most one popover, one sheet, one menu, one tooltip.
-        let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && in_the_middle(&p.what) == sheet && !(staged && p.what == What::Switcher));
+        // Utility: the one around a group lies below its sections. It comes out of them and goes back into them.
+        let other = self.low && self.pop.as_ref().is_some_and(|s| section_of(st, &s.what).and_then(|i| st.cfg.bar.group_of(i)) != around.as_ref().map(|a| a.1));
+        if self.pop.is_some() && (self.low != around.is_some() || other) {
+            let s = self.pop.take().unwrap();
+            if self.low {
+                go_home(&s, &groups, st, self.scale, motion)?;
+            } else {
+                s.glass.stow(Home::new(px(s.rect, self.scale), px(s.from, self.scale)), motion.closing())?;
+            }
+            self.leaving.push((s, None));
+        }
+        if let Some((what, g, whole, page)) = &around {
+            let from = groups.iter().find(|j| j.0 == *g).map_or(*whole, |j| j.1);
+            match self.pop.as_mut() {
+                Some(s) => {
+                    s.stand(*whole, *page, self.scale)?;
+                    let less = whole.w <= s.glass.target().rect.w / self.scale && whole.h <= s.glass.target().rect.h / self.scale;
+                    s.update(&cx, what, *page, dirty, if less { motion.retreat() } else { motion.panel() })?;
+                }
+                None => {
+                    let mut s = Surface::new(&cx, &self.style, size, what, *page, edge)?;
+                    s.stand(*whole, *page, self.scale)?;
+                    s.glass.move_to(Shape { rect: px(from, self.scale), radius: from.h / 2.0 * self.scale }, None)?;
+                    self.floor.Children()?.InsertAtBottom(&s.glass.root)?;
+                    s.glass.show()?;
+                    s.update(&cx, what, *page, 0, motion.panel())?;
+                    self.pop = Some(s);
+                }
+            }
+            self.pop.iter_mut().for_each(|s| s.from = from);
+        }
+        self.low = around.is_some();
+        let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && (sheet || around.is_none()) && in_the_middle(&p.what) == sheet && !(staged && p.what == What::Switcher));
         let apps = places.iter().find(|i| i.0 == Island::Apps && st.cfg.bar.magnify).map(|i| i.1);
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
@@ -603,7 +743,9 @@ impl Overlay {
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
         };
-        let slots = [(&mut self.pop, floating(&panel, false), edge), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip, edge)];
+        // Utility: the one around a group has been seen to.
+        let pop = if around.is_some() { &mut None } else { &mut self.pop };
+        let slots = [(pop, floating(&panel, false), edge), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip, edge)];
         for (slot, want, anchor) in slots {
             match (slot.as_mut(), want) {
                 (Some(s), Some(p)) => {
@@ -837,6 +979,10 @@ impl Overlay {
             let r = px(r, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
         }
+        // Utility: also the foot of a panel around a group.
+        if let Some(r) = self.pop.as_ref().and_then(|s| s.whole).map(|r| px(r, k)) {
+            v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (24.0 * k) as i32));
+        }
         for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu, &self.note].into_iter().flatten()) {
             let r = px(s.rect, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(&s.what, s.rect.h) * k) as i32));
@@ -970,26 +1116,45 @@ impl Overlay {
         let dy = if st.cfg.bar.edge == Edge::Bottom { 76.0 } else { -76.0 } * self.scale;
         // The pill alone comes out from below itself.
         let far = |r: Rect| if self.alone { 0.0 } else { (r.x - x).max(x - r.right()).max(0.0) };
+        // Utility: sections go together, as one piece.
+        let of = |g: Option<usize>, own: Rect| self.joined.iter().find(|j| !j.leaving && Some(j.group) == g).map_or(own, |j| {
+            let r = j.glass.target().rect;
+            rect(r.x / self.scale, r.y / self.scale, r.w / self.scale, r.h / self.scale)
+        });
         let list: Vec<_> = self.bar.iter().filter_map(|(i, s)| Some((*i, s, &self.carriers.iter().find(|c| c.0 == *i)?.1, which(*i)?))).collect();
+        let mut groups: Vec<(usize, bool)> = vec![];
         let (first, last) = list.iter().map(|l| far(l.1.rect)).fold((f32::MAX, 0.0f32), |a, f| (a.0.min(f), a.1.max(f)));
         let mut longest = Duration::ZERO;
-        for (i, s, c, on) in list {
-            let f = far(s.rect);
+        let mut all: Vec<_> = list.into_iter().map(|(i, s, c, on)| (Some((i, s)), c, on, st.cfg.bar.group_of(i), s.rect)).collect();
+        for (_, _, on, g, _) in &all {
+            if let Some(g) = g.filter(|g| !groups.iter().any(|k| k.0 == *g)) {
+                groups.push((g, *on));
+            }
+        }
+        for j in self.joined.iter().filter(|j| !j.leaving) {
+            if let Some((g, on)) = groups.iter().find(|g| g.0 == j.group) {
+                all.push((None, &j.carrier, *on, Some(*g), Rect::default()));
+            }
+        }
+        for (own, c, on, g, r) in all {
+            let r = of(g, r);
+            let f = far(r);
+            let small = |v: f32| if g.is_some() { 1.0 } else { v };
             // Gathered under the pointer, from where they spread out.
-            let pull = if self.alone { 0.0 } else { ((x - s.rect.cx()) * 0.24).clamp(-150.0, 150.0) * self.scale };
+            let pull = if self.alone || g.is_some() { 0.0 } else { ((x - r.cx()) * 0.24).clamp(-150.0, 150.0) * self.scale };
             let _ = if on {
                 let after = motion.wave(f - first);
-                if i == Island::Apps {
+                if let Some((_, s)) = own.filter(|o| o.0 == Island::Apps) {
                     let _ = s.page.emerge(&cx, x - s.rect.x, after);
                 }
                 // What grows from less swings further, so the place of the pointer stands out.
                 let near = (1.0 - f / 600.0).max(0.0);
-                c.enter(Away { x: pull, y: dy, scale: 0.66 - 0.36 * near }, motion.emerge(near), after, motion.content_out())
+                c.enter(Away { x: pull, y: dy, scale: small(0.66 - 0.36 * near) }, motion.emerge(near), after, motion.content_out())
             } else {
                 // The furthest go first, the last one is where the pointer was.
                 let after = motion.wave((last - f) * 0.4);
                 longest = longest.max(after);
-                c.leave(Away { x: pull * 0.6, y: dy, scale: 0.72 }, motion.sink(), after, motion.popover())
+                c.leave(Away { x: pull * 0.6, y: dy, scale: small(0.72) }, motion.sink(), after, motion.popover())
             };
         }
         longest + motion.popover()
@@ -1044,7 +1209,7 @@ impl Overlay {
     }
     /// An island rises to meet the pointer.
     pub fn lift(&self, st: &State, i: Island, up: bool, motion: Motion) {
-        let Some(s) = self.surface(Slot::Bar(i)).filter(|s| i != Island::Apps && (!up || matches!(s.what, What::Island(_)))) else { return };
+        let Some(s) = self.surface(Slot::Bar(i)).filter(|s| i != Island::Apps && st.cfg.bar.group_of(i).is_none() && (!up || matches!(s.what, What::Island(_)))) else { return };
         let dy = if st.cfg.bar.edge == Edge::Bottom { -3.0 } else { 3.0 } * self.scale;
         let _ = s.glass.lift(if up && !motion.reduced { dy.round() } else { 0.0 }, motion.follow());
     }
@@ -1145,12 +1310,21 @@ impl Overlay {
             if !keep {
                 let _ = match c {
                     Some(c) => self.bars.Children().and_then(|k| k.Remove(&c.visual)),
+                    None if s.whole.is_some() => self.floor.Children().and_then(|k| k.Remove(&s.glass.root)),
                     None => self.panels.Children().and_then(|k| k.Remove(&s.glass.root)),
                 };
             }
             keep
         });
         soon(self.shelf.as_ref().and_then(|g| g.tick(now).ok().flatten()));
+        self.joined.retain(|j| {
+            soon(j.glass.tick(now).ok().flatten());
+            let keep = !j.leaving || j.glass.leaving();
+            if !keep {
+                let _ = self.floor.Children().and_then(|k| k.Remove(&j.carrier.visual));
+            }
+            keep
+        });
         if self.thumbs_at.is_some_and(|t| now >= t) {
             self.thumbs_at = None;
             self.thumbs_for.clear();
@@ -1317,5 +1491,64 @@ mod tests {
         }
         let pal = Palette::new(true, rgb(0x7aa2f7), 0.62);
         assert_eq!(beside(rgb(0x181818), &pal), rgb(0x181818), "a dark app and a dark theme go together");
+    }
+
+    /// Does Windows accept every movement of a group, and is all of it given back?
+    #[test]
+    #[ignore = "makes windows on a desktop that is never shown"]
+    fn a_group_opens_slides_and_closes() {
+        crate::hidden::there(w!("SmoothGroupTest"), || {
+            use crate::{hidden, render};
+            let gfx = Gfx::new().unwrap();
+            let (m, motion) = (hidden::screen(), Motion::default());
+            let mut st = render::demo(true, None, None);
+            use Island::*;
+            st.cfg.bar.order = vec![Disk, Memory, Cpu, Pill, Apps, Status, Ai];
+            st.cfg.bar.combine = true;
+            st.cfg.bar.groups = vec![vec![Disk, Memory, Cpu], vec![Status, Ai]];
+            let mut o = Overlay::new(&gfx, &st, &m).unwrap();
+            let mut shots = 0;
+            let mut film = |o: &mut Overlay, times: &[u64]| {
+                for ms in times {
+                    hidden::rest(Duration::from_millis(*ms), |now| o.tick(now));
+                    hidden::picture(o.show, (100, m.h - 560, 1100, 560), &format!("group-{shots:02}"));
+                    shots += 1;
+                }
+            };
+            let open = |i: Island| Shown { panel: Some(Panel { what: What::Widget(i), monitor: m.id, from: rect(0.0, 0.0, 1.0, 1.0) }), ..Default::default() };
+            let none = Shown::default();
+            o.refresh(&st, motion, &none, crate::views::topic::ALL).unwrap();
+            film(&mut o, &[500]);
+            assert_eq!(o.joined.len(), 2);
+            let before = o.island(Pill).unwrap();
+            o.refresh(&st, motion, &open(Memory), 0).unwrap();
+            film(&mut o, &[50, 60, 80, 400]);
+            let s = o.pop.as_ref().unwrap();
+            let (whole, page) = (s.whole.unwrap(), s.rect);
+            assert!(whole.bottom() > o.island(Memory).unwrap().bottom() && page.bottom() < o.island(Memory).unwrap().y);
+            assert!(o.island(Pill).unwrap().x >= whole.right() + 7.9, "the neighbour has made room");
+            assert!(matches!(o.hit(&st, page.cx(), page.cy()), Some((Slot::Pop, _))));
+            let cpu = o.island(Cpu).unwrap();
+            assert!(matches!(o.hit(&st, cpu.cx(), cpu.cy()), Some((Slot::Bar(Cpu), Some(_)))), "its foot answers as before");
+            o.refresh(&st, motion, &open(Cpu), 0).unwrap();
+            film(&mut o, &[50, 50, 60, 400]);
+            o.refresh(&st, motion, &open(Disk), 0).unwrap();
+            film(&mut o, &[50, 50, 60, 400]);
+            // From one group to the other, and to a panel of no group.
+            o.refresh(&st, motion, &Shown { panel: Some(Panel { what: What::Quick(Quick::Main), monitor: m.id, from: rect(0.0, 0.0, 1.0, 1.0) }), ..Default::default() }, 0).unwrap();
+            film(&mut o, &[60, 400]);
+            assert_eq!(o.leaving.len(), 0, "the first one went home");
+            o.refresh(&st, motion, &none, 0).unwrap();
+            film(&mut o, &[60, 80, 600]);
+            assert_eq!(o.island(Pill).unwrap(), before, "all of it is back in its place");
+            assert!(o.pop.is_none() && o.leaving.is_empty());
+            // Switched off while one is open.
+            o.refresh(&st, motion, &open(Memory), 0).unwrap();
+            hidden::rest(Duration::from_millis(80), |now| o.tick(now));
+            st.cfg.bar.combine = false;
+            o.refresh(&st, motion, &open(Memory), 0).unwrap();
+            hidden::rest(Duration::from_millis(900), |now| o.tick(now));
+            assert!(o.joined.is_empty() && o.leaving.is_empty() && o.pop.as_ref().unwrap().whole.is_none());
+        });
     }
 }

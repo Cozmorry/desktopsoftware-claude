@@ -821,6 +821,12 @@ impl Page {
         self.body.as_mut().map_or(Ok(()), |b| b.hold(cx, on))
     }
 
+    /// Utility: the ring that glided over to the next page is not left behind.
+    fn unfocus(&self) {
+        if let Some(f) = &self.ring {
+            let _ = f.hide(Duration::ZERO);
+        }
+    }
     fn leave(&self, time: Duration) -> Result<()> {
         fade(&self.root, None, 0.0, time, Duration::ZERO)?;
         fade(&self.above, None, 0.0, time, Duration::ZERO)
@@ -841,6 +847,18 @@ impl Page {
     }
 }
 
+/// Utility: move by whole widths of itself, `to` the left, from `from` or where it is.
+fn pass(v: &ContainerVisual, from: Option<f32>, to: f32, time: Duration) -> Result<()> {
+    let c = v.Compositor()?;
+    let a = c.CreateScalarKeyFrameAnimation()?;
+    if let Some(f) = from {
+        a.InsertKeyFrame(0.0, f)?;
+    }
+    a.InsertKeyFrameWithEasingFunction(1.0, to, &c.CreateCubicBezierEasingFunction(Vector2 { X: 0.3, Y: 0.0 }, Vector2 { X: 0.1, Y: 1.0 })?)?;
+    a.SetDuration(smooth_compose::glass::span(time))?;
+    v.StartAnimation(h!("AnchorPoint.X"), &a)
+}
+
 pub struct Surface {
     pub what: What,
     key: views::Key,
@@ -853,6 +871,8 @@ pub struct Surface {
     pub rect: Rect,
     /// Utility: what it came out of, and flies back into.
     pub from: Rect,
+    /// Utility: all of the glass, where that is more than what is painted on: the rest is the foot, with the sections.
+    pub whole: Option<Rect>,
 }
 
 impl Surface {
@@ -864,12 +884,19 @@ impl Surface {
         }
         glass.style(style, &cx.st.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;
-        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r, from: r };
+        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r, from: r, whole: None };
         s.glass.move_to(s.shape(cx, r), None)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
         Ok(s)
     }
+    /// Utility: the glass is that large, and what is on it at `r` within.
+    pub fn stand(&mut self, whole: Rect, r: Rect, k: f32) -> Result<()> {
+        self.whole = Some(whole);
+        // It is tied to the edge of the bar.
+        self.glass.sink(if whole.y < r.y { (px(r, k).y - px(whole, k).y).round() } else { px(r, k).bottom() - px(whole, k).bottom() })
+    }
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
+        let r = self.whole.unwrap_or(r);
         Shape { rect: px(r, cx.scale), radius: views::radius(&self.what, r.h) * cx.scale }
     }
     /// Show `what` at `r`. Paints only when `dirty` touches what is shown.
@@ -877,6 +904,7 @@ impl Surface {
         let key = views::key(cx.st, what);
         let mut change = views::change(&self.key, &key);
         let other = self.what != *what;
+        let way = if cx.motion.reduced { 0.0 } else { views::slide(cx.st, &self.what, what) };
         if change == views::Change::InPlace && other && !views::flows(&self.what, what) {
             change = views::Change::Page;
         }
@@ -902,8 +930,14 @@ impl Surface {
                 next.ring = Some(f);
             }
             next.paint(cx, &self.glass, what, r, false)?;
-            let (out, into) = (cx.motion.content_out(), cx.motion.content_in());
-            if !into.is_zero() {
+            let (mut out, into) = (cx.motion.content_out(), cx.motion.content_in());
+            if way != 0.0 {
+                // Utility: the next section comes in from its side, and pushes the last one out.
+                out = cx.motion.content_in() * 2;
+                for v in [&next.root, &next.above] {
+                    pass(v, Some(-way), 0.0, out)?;
+                }
+            } else if !into.is_zero() {
                 let (ax, ay) = self.glass.anchor();
                 for v in [&next.root, &next.above] {
                     // Utility: at the top of the screen the shape has a head start, and the new comes into it.
@@ -915,7 +949,14 @@ impl Surface {
                 }
             }
             let was = std::mem::replace(&mut self.page, next);
-            was.leave(out)?;
+            if way != 0.0 {
+                was.unfocus();
+                for v in [&was.root, &was.above] {
+                    pass(v, None, way, out)?;
+                }
+            } else {
+                was.leave(out)?;
+            }
             self.old.push((was, Instant::now() + out));
         } else if sized || other || dirty & views::topics(what) != 0 {
             self.page.paint(cx, &self.glass, what, r, false)?;

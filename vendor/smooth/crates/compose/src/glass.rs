@@ -116,6 +116,7 @@ pub struct Glass {
     pressed: Cell<bool>,
     lifted: Cell<f32>,
     shaded: Cell<(Sides, f32)>,
+    bared: Cell<bool>,
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
@@ -131,6 +132,8 @@ const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
 /// Utility: how far the glass goes on above its shape, which is then above the edge of the screen, so that only its lower
 /// corners are round. After "A dynamic island at the top of the screen" by dayumcodes (github.com/fursonek/smooth/pull/45).
 const LIFT: &HSTRING = h!("lift");
+/// Utility: how far below its usual place the content is.
+const SINK: &HSTRING = h!("sink");
 /// Where the glass begins, and how large and round it is, with that.
 const CORNER3: &str = "Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay - g.lift, 0)";
 const WHOLE: &str = "Vector2(g.w, g.h + g.lift)";
@@ -140,7 +143,7 @@ impl Glass {
     pub fn new(gfx: &Rc<Gfx>, overlay: (f32, f32)) -> Result<Glass> {
         let c = &gfx.compositor;
         let props = c.CreatePropertySet()?;
-        for n in NAMES.iter().chain(&[h!("ax"), h!("ay"), LIFT]) {
+        for n in NAMES.iter().chain(&[h!("ax"), h!("ay"), LIFT, SINK]) {
             props.InsertScalar(n, 0.0)?;
         }
         let expr = |e: &HSTRING| -> Result<ExpressionAnimation> {
@@ -206,6 +209,7 @@ impl Glass {
             pressed: Cell::new(false),
             lifted: Cell::new(0.0),
             shaded: Cell::new(((None, None), 0.0)),
+            bared: Cell::new(false),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
             washed: RefCell::new(None),
@@ -327,7 +331,7 @@ impl Glass {
     /// edge the content stays on that edge and is only uncovered.
     pub fn pin(&self, v: &ContainerVisual, w: f32, h: f32) -> Result<()> {
         v.SetSize(Vector2 { X: w, Y: h })?;
-        let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3(g.px - {w} * g.ax, g.py - {h} * g.ay, 0)")))?;
+        let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3(g.px - {w} * g.ax, g.py - {h} * g.ay + g.sink, 0)")))?;
         x.SetReferenceParameter(h!("g"), &self.props)?;
         v.StartAnimation(h!("Offset"), &x)
     }
@@ -340,6 +344,21 @@ impl Glass {
     /// Utility: hang from the edge above: the glass goes on `lift` pixels above its shape. With 0 it floats, as all other glass.
     pub fn hang(&self, lift: f32) -> Result<()> {
         self.props.InsertScalar(LIFT, lift)
+    }
+    /// Utility: the content is `by` pixels further down than it would be, or up if that is negative: the rest of the glass is
+    /// for something else.
+    pub fn sink(&self, by: f32) -> Result<()> {
+        self.props.InsertScalar(SINK, by)
+    }
+    /// Utility: nothing of the glass itself is to be seen, only what is on it: it lies on another piece.
+    pub fn bare(&self, on: bool) -> Result<()> {
+        if self.bared.replace(on) == on {
+            return Ok(());
+        }
+        for v in [&self.backdrop, &self.tint, &self.shadow] {
+            v.SetIsVisible(!on)?;
+        }
+        self.rim.SetIsVisible(!on)
     }
     /// Utility: small curves of `colour` where it leaves the edge it hangs from, `r` pixels large. Not for glass that lets
     /// something through: they would be another piece of it.

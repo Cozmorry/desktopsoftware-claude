@@ -645,8 +645,11 @@ impl App {
         order.retain(|o| *o != i);
         let at = next.and_then(|k| order.iter().position(|o| *o == k)).unwrap_or(order.len());
         order.insert(at, i);
-        if order != self.st.cfg.bar.order {
-            self.set(|c| c.bar.order = order);
+        let mut bar = self.st.cfg.bar.clone();
+        bar.order = order;
+        bar.gather();
+        if bar.order != self.st.cfg.bar.order {
+            self.set(|c| c.bar.order = bar.order);
         }
     }
 

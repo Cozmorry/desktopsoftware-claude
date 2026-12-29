@@ -211,6 +211,17 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
 pub fn flows(a: &What, b: &What) -> bool {
     matches!((a, b), (What::Tip(a), What::Tip(b)) if swatch(a).is_some() && swatch(b).is_some())
 }
+/// Utility: which way to go from one panel of a group to another: 1 if its section is further right, 0 if it is not such a change.
+pub fn slide(st: &State, a: &What, b: &What) -> f32 {
+    let at = |w: &What| {
+        let i = crate::overlay::section_of(st, w)?;
+        Some((st.cfg.bar.group_of(i)?, st.cfg.bar.order.iter().position(|o| *o == i)?))
+    };
+    match (at(a), at(b)) {
+        (Some(a), Some(b)) if a.0 == b.0 && a.1 != b.1 => if b.1 > a.1 { 1.0 } else { -1.0 },
+        _ => 0.0,
+    }
+}
 /// A tip that names a colour shows it too.
 fn swatch(t: &str) -> Option<smooth_core::color::Color> {
     t.starts_with('#').then(|| smooth_core::color::Color::parse(t)).flatten()
