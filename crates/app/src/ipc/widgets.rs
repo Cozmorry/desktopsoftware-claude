@@ -247,6 +247,17 @@ pub async fn widgets_arrange() -> Result<(), String> {
     jobs::blocking(|| desktop()?.arrange().map_err(|error| error.to_string())).await
 }
 
+/// Shows a sample call, song, download or message in the dynamic island.
+#[tauri::command]
+pub async fn widgets_try_island(what: String) -> Result<(), String> {
+    jobs::blocking(move || {
+        desktop()?
+            .try_island(&what)
+            .map_err(|error| error.to_string())
+    })
+    .await
+}
+
 /// Turns the widgets on: `trial` beside the Windows taskbar, otherwise in its
 /// place.
 #[tauri::command]

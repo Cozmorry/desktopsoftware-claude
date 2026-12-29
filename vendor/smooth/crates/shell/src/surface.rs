@@ -425,6 +425,9 @@ impl Page {
                             self.drop_part(&w.2.visual);
                         }
                         let w = Wave::new(cx.gfx, r, c)?;
+                        if self.out.dance {
+                            w.dance()?;
+                        }
                         kids.InsertAtTop(&w.visual)?;
                         self.wave = Some((r, c, w));
                     }
@@ -889,7 +892,9 @@ impl Surface {
             if !into.is_zero() {
                 let (ax, ay) = self.glass.anchor();
                 for v in [&next.root, &next.above] {
-                    fade(v, Some(0.0), 1.0, into, out.mul_f32(0.5))?;
+                    // Utility: at the top of the screen the shape has a head start, and the new comes into it.
+                    let after = if matches!(what, What::Notch(_)) { out.mul_f32(1.25) } else { out.mul_f32(0.5) };
+                    fade(v, Some(0.0), 1.0, into, after)?;
                     // It opens up together with the glass.
                     v.SetCenterPoint(Vector3 { X: next.size.w * ax, Y: next.size.h * ay, Z: 0.0 })?;
                     zoom(v, Some(0.95), 1.0, into * 3)?;

@@ -81,6 +81,10 @@ fn shelf_rect((w, h): (f32, f32), height: f32, edge: Edge) -> Rect {
 fn small(w: &What) -> bool {
     matches!(w, What::Windows(_) | What::Shot)
 }
+/// Utility: beyond the edge the bar is at.
+fn over_the_edge(bottom: bool, scale: f32) -> Away {
+    Away { x: 0.0, y: if bottom { 76.0 } else { -76.0 } * scale, scale: 1.0 }
+}
 pub fn in_the_middle(w: &What) -> bool {
     matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher)
 }
@@ -537,6 +541,11 @@ impl Overlay {
                     if first || !self.side.shows(*i) {
                         c.stow()?;
                         s.glass.show()?;
+                    } else if st.notch.moving() {
+                        // Utility: back from the top of the screen, once that has let go of it.
+                        c.stow()?;
+                        s.glass.show()?;
+                        c.enter(over_the_edge(bottom, self.scale), motion.emerge(0.0), motion.popover(), motion.content_in())?;
                     } else {
                         s.glass.pop_in(px(*r, self.scale).center_point(), motion.popover())?;
                     }
@@ -548,6 +557,10 @@ impl Overlay {
         for (i, s) in old {
             s.glass.pop_out(motion.popover())?;
             let c = self.carriers.iter().position(|c| c.0 == i).map(|k| self.carriers.remove(k).1);
+            // Utility: on its way to the top of the screen it drops out of the bar.
+            if let Some(c) = c.as_ref().filter(|_| st.notch.moving()) {
+                c.leave(over_the_edge(bottom, self.scale), motion.sink(), Duration::ZERO, motion.popover())?;
+            }
             self.leaving.push((s, c));
         }
         self.colour_shelf(st, motion)?;

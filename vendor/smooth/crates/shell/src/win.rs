@@ -56,6 +56,8 @@ pub enum Ev {
     Visible(bool),
     /// Utility: the session was locked or unlocked.
     Locked(bool),
+    /// Utility: the app began or stopped showing the microphone of a call.
+    VoiceView,
     Power,
     Explorer,
     /// Explorer reported that appbar positions changed (`ABN_POSCHANGED`).
@@ -67,18 +69,38 @@ pub enum Ev {
     /// Files or text dragged over a window; `None` when it leaves.
     Drag(isize, Option<(i32, i32)>),
     Drop(isize, Vec<String>, Option<String>),
+    /// Utility: Escape was pressed while this window asked for it, whoever has the keyboard.
+    Escape(isize),
+    /// Utility: devices came or went.
+    Devices,
     /// A screen reader or another tool wants something from the place with this number.
     Ask(isize, usize, crate::uia::Ask),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Call {
-    Show = 1,
-    Quit = 2,
+    Show,
+    Quit,
     /// Utility: read the settings file again.
-    Reload = 3,
+    Reload,
     /// Utility: arrange the cards on the desktop.
-    Arrange = 4,
+    Arrange,
+    /// Utility: open or close the island at the top of the screen, and show a sample in it.
+    Notch,
+    Try(crate::notch::Try),
+}
+impl Call {
+    const ALL: [Call; 9] = {
+        use crate::notch::Try;
+        [Call::Show, Call::Quit, Call::Reload, Call::Arrange, Call::Notch, Call::Try(Try::Call), Call::Try(Try::Music), Call::Try(Try::Download), Call::Try(Try::Message)]
+    };
+    /// Another version may be running: the numbers never change.
+    fn number(self) -> usize {
+        Call::ALL.iter().position(|c| *c == self).unwrap_or(0) + 1
+    }
+    fn of(n: usize) -> Call {
+        n.checked_sub(1).and_then(|n| Call::ALL.get(n)).copied().unwrap_or(Call::Show)
+    }
 }
 
 thread_local! {
@@ -87,7 +109,7 @@ thread_local! {
     static HIGH: Cell<u16> = const { Cell::new(0) };
     static CALLED: Cell<bool> = const { Cell::new(false) };
     static WATCHED: Cell<isize> = const { Cell::new(0) };
-    static IDS: Cell<[u32; 3]> = const { Cell::new([0; 3]) };
+    static IDS: Cell<[u32; 4]> = const { Cell::new([0; 4]) };
 }
 
 pub const WAKE: u32 = WM_APP + 1;
@@ -151,7 +173,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
             let _ = ClientToScreen(h, &mut p);
             (p.x, p.y)
         };
-        let [shell, explorer, call] = IDS.get();
+        let [shell, explorer, call, view] = IDS.get();
         match m {
             WM_MOUSEMOVE => {
                 if WATCHED.replace(me) != me {
@@ -269,6 +291,11 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
                 }
                 _ => push(Ev::Power),
             },
+            WM_DEVICECHANGE => {
+                push(Ev::Devices);
+                return DefWindowProcW(h, m, w, l);
+            }
+            WM_HOTKEY => push(Ev::Escape(me)),
             WM_WTSSESSION_CHANGE => session(w.0 as u32).into_iter().flatten().for_each(push),
             WM_QUERYENDSESSION => {
                 push(Ev::Ending);
@@ -291,12 +318,8 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
             STRIP => push(Ev::Shell(4, 0)),
             _ if m == shell && shell != 0 => push(Ev::Shell(w.0 as u32, l.0)),
             _ if m == explorer && explorer != 0 => push(Ev::Explorer),
-            _ if m == call && call != 0 => push(Ev::Call(match w.0 {
-                2 => Call::Quit,
-                3 => Call::Reload,
-                4 => Call::Arrange,
-                _ => Call::Show,
-            })),
+            _ if m == view && view != 0 => push(Ev::VoiceView),
+            _ if m == call && call != 0 => push(Ev::Call(Call::of(w.0))),
             _ => return DefWindowProcW(h, m, w, l),
         }
         LRESULT(0)
@@ -309,7 +332,7 @@ const HOST: PCWSTR = w!("SmoothShellHost");
 pub fn register() -> Result<()> {
     unsafe {
         let hi = GetModuleHandleW(None)?;
-        IDS.set([RegisterWindowMessageW(w!("SHELLHOOK")), RegisterWindowMessageW(w!("TaskbarCreated")), call_message()]);
+        IDS.set([RegisterWindowMessageW(w!("SHELLHOOK")), RegisterWindowMessageW(w!("TaskbarCreated")), call_message(), smooth_platform::voiceview::ask()]);
         for name in [CLASS, HOST] {
             let wc = WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(proc), hInstance: hi.into(), lpszClassName: name, hCursor: LoadCursorW(None, IDC_ARROW)?, ..Default::default() };
             if RegisterClassW(&wc) == 0 {
@@ -454,6 +477,12 @@ pub fn nudge(h: isize) {
         let _ = PostMessageW(Some(hwnd(h)), WM_NULL, WPARAM(0), LPARAM(0));
     }
 }
+/// Utility: hear of Escape in this window although another one has the keyboard. That one does not get it then.
+pub fn escape(h: isize, on: bool) {
+    unsafe {
+        let _ = if on { RegisterHotKey(Some(hwnd(h)), 1, MOD_NOREPEAT, VK_ESCAPE.0 as u32) } else { UnregisterHotKey(Some(hwnd(h)), 1) };
+    }
+}
 /// Does one of our windows hold the mouse?
 pub fn captured() -> bool {
     unsafe { !GetCapture().is_invalid() }
@@ -564,7 +593,7 @@ pub fn call(c: Call) -> Option<u32> {
         let _ = AllowSetForegroundWindow(ASFW_ANY);
         let mut pid = 0;
         GetWindowThreadProcessId(h, Some(&mut pid));
-        PostMessageW(Some(h), call_message(), WPARAM(c as usize), LPARAM(0)).ok().map(|_| pid)
+        PostMessageW(Some(h), call_message(), WPARAM(c.number()), LPARAM(0)).ok().map(|_| pid)
     }
 }
 
@@ -576,6 +605,14 @@ mod tests {
         assert_eq!(session(WTS_SESSION_LOCK), Some([Ev::Visible(false), Ev::Locked(true)]));
         assert_eq!(session(WTS_SESSION_UNLOCK), Some([Ev::Locked(false), Ev::Visible(true)]));
         assert_eq!(session(WTS_REMOTE_CONNECT), None);
+    }
+    #[test]
+    fn requests_keep_their_numbers() {
+        assert_eq!([Call::Show, Call::Quit, Call::Reload, Call::Arrange].map(Call::number), [1, 2, 3, 4], "as in the versions before");
+        for c in Call::ALL {
+            assert_eq!(Call::of(c.number()), c);
+        }
+        assert_eq!([0, 99].map(Call::of), [Call::Show; 2]);
     }
     #[test]
     fn utf16_cursor_handles_cjk_and_surrogates() {

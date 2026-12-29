@@ -8,6 +8,8 @@ pub mod apps;
 pub mod audio;
 pub mod batteries;
 pub mod browsers;
+/// Utility: somebody is calling.
+pub mod calls;
 mod battery_ids;
 mod mouse_names;
 pub mod clipboard;
@@ -35,6 +37,7 @@ pub mod tasks;
 pub mod tray;
 pub mod util;
 pub mod voice;
+pub mod voiceview;
 pub mod wallpaper;
 pub mod web;
 pub mod wins;

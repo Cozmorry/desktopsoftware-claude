@@ -592,10 +592,14 @@ impl App {
                 let _ = self.to.voice.send(smooth_platform::voice::Cmd::Volume(v));
                 self.dirty |= topic::VOICE;
             }
+            Slide::Notch => {
+                let (least, most) = smooth_core::notch::Notch::SIZE;
+                self.set(|c| c.notch.size = ((least + (most - least) * v) * 20.0).round() / 20.0)
+            }
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }
     }
-    fn slide_end(&mut self, s: &Slide) {
+    pub fn slide_end(&mut self, s: &Slide) {
         // A song is moved once, when the finger lifts.
         if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
             let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(t.position));

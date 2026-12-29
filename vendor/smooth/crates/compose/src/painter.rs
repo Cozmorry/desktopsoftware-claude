@@ -430,6 +430,15 @@ impl<'a> Painter<'a> {
             self.dc.DrawText(glyph.encode_utf16(&mut buf), &f, &r(grow), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         }
     }
+    /// Utility: the same, turned clockwise around its middle.
+    pub fn icon_turned(&self, glyph: char, a: Rect, size: f32, col: Color, degrees: f32) {
+        let (b, k, (x, y)) = (self.base, self.scale, a.center_point());
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let turned = Matrix3x2 { M11: cos * k, M12: sin * k, M21: -sin * k, M22: cos * k, M31: b.M31 + k * (x - x * cos + y * sin), M32: b.M32 + k * (y - x * sin - y * cos) };
+        unsafe { self.dc.SetTransform(&turned) };
+        self.icon(glyph, a, size, col);
+        unsafe { self.dc.SetTransform(&b) };
+    }
     pub(crate) fn upload(&self, b: &Bitmap) -> Option<ID2D1Bitmap1> {
         let gen = self.gfx.generation();
         if let Some((g, x)) = b.gpu.borrow().as_ref() {
@@ -480,6 +489,26 @@ impl<'a> Painter<'a> {
             if let Ok(br) = self.dc.CreateBitmapBrush(&img, Some(&props), Some(&D2D1_BRUSH_PROPERTIES { opacity, transform: m })) {
                 self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: radius, radiusY: radius }, &br);
             }
+        }
+    }
+    /// Utility: all of the area but a quarter of a circle: what is left between an edge and something round that hangs from it.
+    pub fn flare(&self, left: bool, col: Color) {
+        let a = self.area();
+        let (corner, side, below) = if left { (a.right(), a.x, a.right()) } else { (a.x, a.right(), a.x) };
+        let g = self.path(|s| unsafe {
+            s.BeginFigure(v2(corner, a.y), D2D1_FIGURE_BEGIN_FILLED);
+            s.AddLine(v2(side, a.y));
+            s.AddArc(&D2D1_ARC_SEGMENT {
+                point: v2(below, a.bottom()),
+                size: D2D_SIZE_F { width: a.w, height: a.h },
+                rotationAngle: 0.0,
+                sweepDirection: if left { D2D1_SWEEP_DIRECTION_CLOCKWISE } else { D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE },
+                arcSize: D2D1_ARC_SIZE_SMALL,
+            });
+            s.EndFigure(D2D1_FIGURE_END_CLOSED);
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
         }
     }
     /// Utility: a filled shape with straight sides.

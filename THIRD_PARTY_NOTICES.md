@@ -98,6 +98,16 @@ SOFTWARE.
 - Usage in this project: only in the widgets program. The proportions of the stack and the
   row in `vendor/smooth/crates/shell/src/views/switch3d.rs` follow it; no code was copied.
 
+## A dynamic island at the top of the screen (proposal for Smooth)
+
+- Source: https://github.com/fursonek/smooth/pull/45
+- By dayumcodes (https://github.com/dayumcodes). Thank you for the idea of letting the
+  glass hang from the edge.
+- License: GPL-3.0, as Smooth
+- Usage in this project: only in the widgets program (`vendor/smooth`, GPL-3.0). In
+  `vendor/smooth/crates/compose/src/glass.rs` the glass goes on above the edge of the
+  screen, so that only its lower corners are round. The rest of the island is our own.
+
 ## NvAPIWrapper
 
 - Source: https://github.com/falahati/NvAPIWrapper

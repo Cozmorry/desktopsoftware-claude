@@ -86,6 +86,9 @@ Replaces the Windows taskbar and Start with a floating glass bar and panels.
   and on your desktop.
 - **Undo last change** takes a choice back. The round arrow beside an option sets it
   back to how it came, and **Reset to default** does that for the page or for everything.
+- **Dynamic island** is a page of its own under *What you see*, and a switch in Minimal
+  control: a small pill at the top of the screen for music, calls, downloads, messages
+  and more. Choose what it shows, and press *Show a call* and its neighbours to see one.
 - **What's inside** lists everything the widgets can do, such as the colour picker, and
   all their shortcuts.
 - With several monitors, **Screens with the bar** chooses which of them get the bar.

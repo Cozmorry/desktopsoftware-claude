@@ -13,6 +13,8 @@ mod install;
 mod jobs;
 mod layout;
 mod lock;
+mod notch;
+mod notch_picture;
 mod overlay;
 mod pick;
 mod render;
@@ -40,6 +42,8 @@ const HELP: &str = "smooth [option]
   --restore     bring the Windows taskbar back
   --reload      let the running copy read its settings again
   --arrange     let the running copy arrange the cards on the desktop
+  --notch       open or close the dynamic island, with the keyboard
+  --notch-test  show a sample in it: call, music, download or message
   --forget      no longer start with Windows, and disconnect from Claude Code
   --version";
 
@@ -94,6 +98,12 @@ fn main() {
         }
         "--arrange" => {
             if win::call(win::Call::Arrange).is_none() {
+                std::process::exit(1);
+            }
+        }
+        "--notch" | "--notch-test" => {
+            let call = if first == "--notch" { Some(win::Call::Notch) } else { notch::Try::named(arg(1)).map(win::Call::Try) };
+            if call.and_then(win::call).is_none() {
                 std::process::exit(1);
             }
         }

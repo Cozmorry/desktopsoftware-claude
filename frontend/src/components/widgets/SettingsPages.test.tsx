@@ -18,7 +18,7 @@ const base: WidgetStatus = {
 };
 const PAGES = {
   widgetBar: pages.WidgetBarPage, widgetLook: pages.WidgetLookPage, widgetWindows: pages.WidgetWindowsPage, widgetPanels: pages.WidgetPanelsPage,
-  widgetDesktop: pages.WidgetDesktopPage, widgetAlerts: pages.WidgetAlertsPage, widgetKeys: pages.WidgetKeysPage, widgetAccounts: pages.WidgetAccountsPage,
+  widgetDesktop: pages.WidgetDesktopPage, widgetNotch: pages.WidgetNotchPage, widgetAlerts: pages.WidgetAlertsPage, widgetKeys: pages.WidgetKeysPage, widgetAccounts: pages.WidgetAccountsPage,
 };
 
 function open(view: keyof typeof PAGES, options: Partial<WidgetOptions> = {}, change: Partial<WidgetStatus> = {}) {
@@ -81,6 +81,21 @@ describe('the pages of Advanced control', () => {
     open('widgetDesktop', { altTab: false });
     fireEvent.click(screen.getByRole('button', { name: 'Use this one' }));
     expect(pending()).toEqual({ altTab: true });
+  });
+
+  it('choose what the dynamic island shows, and try it only while the widgets run', () => {
+    open('widgetNotch');
+    const music = () => screen.getByRole('switch', { name: 'Show in the dynamic island: Music', hidden: true });
+    // All of it is shown once the island is on.
+    expect(music()).toBeChecked();
+    expect(music().closest('[inert]')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Show a call' })).toBeDisabled();
+    cleanup();
+    open('widgetNotch', { notchOn: true, notchShow: ['volume', 'calls'] }, { running: true });
+    fireEvent.click(music());
+    expect(pending()).toEqual({ notchShow: ['calls', 'music', 'volume'] });
+    fireEvent.click(screen.getByRole('button', { name: 'Show a call' }));
+    expect(call).toHaveBeenCalledWith('widgets_try_island', { what: 'call' });
   });
 
   it('take one option or the page back to default', async () => {

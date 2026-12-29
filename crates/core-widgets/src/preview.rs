@@ -37,6 +37,23 @@ const VIEWS: &[&str] = &[
     "widget-downloads",
     "widget-downloads-many",
     "note",
+    // The dynamic island, each as one picture, in black and as glass.
+    "notch-two",
+    "notch-two:glass",
+    "notch-four",
+    "notch-four:glass",
+    "notch-open-music",
+    "notch-open-music:glass",
+    "notch-open-day",
+    "notch-open-day:glass",
+    "notch-call",
+    "notch-call:glass",
+    "notch-grown",
+    "notch-grown:glass",
+    "notch-download",
+    "notch-download:glass",
+    "notch-battery",
+    "notch-battery:glass",
 ];
 /// Sharp on high-DPI screens, and still under a megabyte in all.
 const SCALE: &str = "scale=1.5";
