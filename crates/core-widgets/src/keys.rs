@@ -8,8 +8,8 @@
 //! Windows shows them no keys, and Alt+Tab would open its own switcher. The
 //! app can help while it runs as administrator itself: a small process of its
 //! own hears from Windows which window comes to the front, and only while such
-//! a window is there, not in full screen, it looks at the keys and hands the
-//! shortcuts over. Everywhere else it has no keyboard hook, and it never polls.
+//! a window is there it looks at the keys and hands the shortcuts over, in full
+//! screen only Alt+Tab. Everywhere else it has no keyboard hook and sleeps.
 //!
 //! It is a process and not a thread of the app because the app reads raw input
 //! for the keyboard overlay. Windows calls no keyboard hook at all while a

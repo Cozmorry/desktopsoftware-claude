@@ -23,8 +23,8 @@ use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
-    SendInput, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    GetAsyncKeyState, GetLastInputInfo, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
+    KEYEVENTF_KEYUP, LASTINPUTINFO, SendInput, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -41,6 +41,10 @@ const REQUEST_TIME: Duration = Duration::from_millis(1500);
 /// more: some programs show their window first and install a hook of their own
 /// only then.
 const SETTLED: Duration = Duration::from_millis(1500);
+/// And again every few seconds while such a window stays in front: a program
+/// can silence the hook at any time, and nobody says so. Only while somebody
+/// is at the computer; it takes some microseconds.
+const GUARD: Duration = Duration::from_secs(3);
 /// The mark on keys that are only there to keep a menu closed. The widgets use
 /// it, too.
 const MARK: usize = 0x534d_4f4f;
@@ -71,6 +75,8 @@ struct Helper {
     hook: HHOOK,
     /// When to install the hook once more.
     again: Option<Instant>,
+    /// The last input there was at that time.
+    input: u32,
     filter: Filter,
     unanswered: u8,
     /// Number of the last key that was handed over, and when that was.
@@ -113,6 +119,7 @@ pub fn run(program: &Path, data: &Path) -> Option<()> {
         front: None,
         hook: null_mut(),
         again: None,
+        input: 0,
         filter: Filter::default(),
         unanswered: 0,
         last: 0,
@@ -253,8 +260,9 @@ impl Helper {
             self.look();
         }
         if self.again.is_some_and(|time| Instant::now() >= time) {
-            self.again = None;
-            if !self.hook.is_null() {
+            self.again = (!self.hook.is_null()).then(|| Instant::now() + GUARD);
+            let input = last_input();
+            if self.again.is_some() && std::mem::replace(&mut self.input, input) != input {
                 self.arm();
             }
         }
@@ -274,7 +282,11 @@ impl Helper {
         let window = unsafe { GetForegroundWindow() };
         let needed = self.unanswered < GIVE_UP && self.is_above_widgets(window);
         self.watch(needed.then_some(window));
-        let on = self.front.as_ref().is_some_and(|front| !front.full_screen);
+        let wants = win::wants(self.widgets);
+        let on = self
+            .front
+            .as_ref()
+            .is_some_and(|front| !front.full_screen || wants.in_full_screen().any());
         let came = std::mem::take(&mut self.came);
         if !on {
             self.again = None;
@@ -284,6 +296,7 @@ impl Helper {
                 self.filter = Filter::default();
             }
             self.arm();
+            self.input = 0;
             self.again = Some(Instant::now() + SETTLED);
         }
     }
@@ -374,9 +387,12 @@ impl Helper {
             shift: is_down(VK_SHIFT),
             ctrl: is_down(VK_CONTROL),
         };
-        let wants = win::wants(self.widgets);
+        let mut wants = win::wants(self.widgets);
         if !wants.any() {
             self.look = true;
+        }
+        if front.full_screen {
+            wants = wants.in_full_screen();
         }
         let found = self.filter.look(key, down, held, wants, event.time)?;
         self.last = self.last.wrapping_add(1);
@@ -519,6 +535,16 @@ fn full_screen(window: HWND) -> bool {
 
 fn is_down(key: u16) -> bool {
     unsafe { GetAsyncKeyState(key.into()) < 0 }
+}
+
+/// When a key was pressed or the mouse moved last. Not what or where.
+fn last_input() -> u32 {
+    let mut info = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    unsafe { GetLastInputInfo(&mut info) };
+    info.dwTime
 }
 
 fn press_nothing() {

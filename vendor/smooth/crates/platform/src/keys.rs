@@ -419,6 +419,8 @@ thread_local! {
     /// Utility: the timer for installing the hook once more, and the window that was in front last.
     static AGAIN: Cell<usize> = const { Cell::new(0) };
     static FRONT: Cell<isize> = const { Cell::new(0) };
+    /// Utility: the last input there was when the hook was looked after.
+    static INPUT: Cell<u32> = const { Cell::new(0) };
 }
 struct Waiting {
     number: u32,
@@ -526,19 +528,34 @@ fn disarm() {
         }
     }
 }
+/// Utility: look after the hook again in that many milliseconds.
+fn arm_in(time: u32) {
+    unsafe {
+        let old = AGAIN.replace(SetTimer(None, 0, time, None));
+        if old != 0 {
+            let _ = KillTimer(None, old);
+        }
+    }
+}
+/// Utility: a program can silence the hook at any time while it is in front, not only when it comes there, and nobody says
+/// so. So there is a new one every few seconds, as long as somebody is at the computer: that takes some microseconds.
+const GUARD: u32 = 3000;
+fn guard() {
+    let input = crate::util::last_input();
+    if INPUT.replace(input) != input {
+        arm();
+    }
+    arm_in(GUARD);
+}
 /// Another window has come to the front.
 unsafe extern "system" fn in_front(_: HWINEVENTHOOK, _: u32, h: HWND, object: i32, _: i32, _: u32, _: u32) {
     if object != OBJID_WINDOW.0 {
         return;
     }
     arm();
-    unsafe {
-        // Some show their window first and install their hook only then.
-        let old = AGAIN.replace(SetTimer(None, 0, 1500, None));
-        if old != 0 {
-            let _ = KillTimer(None, old);
-        }
-    }
+    // Some show their window first and install their hook only then.
+    INPUT.set(0);
+    arm_in(1500);
     let h = crate::util::id(h);
     if !crate::wins::shell_overlay(h) {
         FRONT.set(h);
@@ -622,6 +639,7 @@ pub fn start(post: Post<Key>) {
         PATIENCE.store(patience(desk("LowLevelHooksTimeout")), Relaxed);
         FRONT.set(crate::wins::foreground());
         arm();
+        arm_in(GUARD);
         let watch = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(in_front), 0, 0, WINEVENT_OUTOFCONTEXT);
         above::listen();
         publish();
@@ -630,15 +648,17 @@ pub fn start(post: Post<Key>) {
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             if m.message == WM_TIMER && m.hwnd.is_invalid() {
-                let _ = KillTimer(None, m.wParam.0);
-                AGAIN.set(0);
-                arm();
+                // One that was replaced may still have sent its message.
+                if m.wParam.0 == AGAIN.get() {
+                    guard();
+                }
                 continue;
             }
             DispatchMessageW(&m);
         }
         above::leave();
         let _ = UnhookWinEvent(watch);
+        let _ = KillTimer(None, AGAIN.take());
         disarm();
         THREAD.store(0, Relaxed);
     });

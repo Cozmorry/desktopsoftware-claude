@@ -85,8 +85,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
   the app hands Alt + Tab, the Windows key and the other shortcuts over to them there, as
   long as it runs as administrator itself. What you type in such a program stays with it.
   It uses a small second process for that, which Task Manager shows. Other programs that
-  keep the keys to themselves no longer get in the way for long either, and on a busy PC
-  one press never opens both switchers.
+  keep the keys to themselves no longer get in the way for more than some seconds, also
+  while you stay in them, and on a busy PC one press never opens both switchers.
 - **Flip 3D and Cover flow no longer turn into the grid** because of a single window that
   is closing or has no picture. If they can't be shown once, they are tried again at once
   and the next time, instead of staying off.

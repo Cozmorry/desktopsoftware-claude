@@ -52,6 +52,16 @@ impl Wants {
     pub fn any(self) -> bool {
         self.win || self.alt_tab || self.volume || self.clips
     }
+
+    /// Over a game in full screen only the switcher; the rest is the game's.
+    #[must_use]
+    pub fn in_full_screen(self) -> Self {
+        Self {
+            alt_tab: self.alt_tab,
+            switching: self.switching && self.alt_tab,
+            ..Self::default()
+        }
+    }
 }
 
 /// The modifiers as they were before a key changed.
@@ -454,6 +464,29 @@ mod tests {
             assert_eq!(keyboard.tap(key, ALL), [true; 2]);
             assert_eq!(keyboard.tap(key, off), [false; 2]);
         }
+    }
+
+    #[test]
+    fn a_game_in_full_screen_keeps_all_but_the_switcher() {
+        let wants = ALL.in_full_screen();
+        assert!(wants.any());
+        let keys = [
+            (LEFT_WIN, true),
+            (LEFT_WIN, false),
+            (VOLUME_UP, true),
+            (VOLUME_UP, false),
+        ];
+        assert_eq!(Keyboard::default().play(wants, &keys), [false; 4]);
+        let mut board = Keyboard::default();
+        assert_eq!(
+            board.play(wants, &[(ALT, true), (TAB, true)]),
+            [false, true]
+        );
+        let none = Wants {
+            alt_tab: false,
+            ..OPEN
+        };
+        assert!(!none.in_full_screen().any());
     }
 
     #[test]

@@ -224,10 +224,11 @@ browsers follow their parent and have not each been tried.
   from Windows which window comes to the front, and only while one of such a program is
   there does it look at the keys. It hands
   over Tab with Alt held, the keys of the open switcher until Alt is let go, the Windows
-  key and what is pressed with it, and the volume keys, each only if its option is on.
+  key and what is pressed with it, and the volume keys, each only if its option is on;
+  over a game in full screen only Alt+Tab.
   Whether Shift and Ctrl are held goes along with these. Everything else, so everything
   that is typed, stays with the program (`filter.rs`), and nothing about keys is logged
-  or stored. There is no hook at any other time, none over full-screen games, and none
+  or stored. There is no hook at any other time and none
   on the lock screen or when Windows asks for permission. If the app is closed or runs
   without those rights, Windows' own switcher and Start open there, as before.
 - **Why a process of its own.** The app reads raw input for the keyboard overlay, and
@@ -261,7 +262,8 @@ are kept.
 
 Other programs can keep the keys from the widgets, and Windows stops asking a program that
 was slow, without telling it. So the widgets and the helper start watching the keys anew
-whenever another window comes to the front, and once more 1.5 seconds later. If the
+whenever another window comes to the front, once more 1.5 seconds later, and then every 3
+seconds while somebody uses the PC, as a program can also do that while you are in it. If the
 switcher of Windows opens nevertheless while Alt + Tab is switched on for the widgets,
 they do so at once, so that the next Alt + Tab is theirs, and write a line to
 `switcher.txt`: the time, whether the program in front ran as administrator and whether the
