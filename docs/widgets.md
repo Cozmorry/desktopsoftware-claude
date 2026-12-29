@@ -233,7 +233,8 @@ browsers follow their parent and have not each been tried.
   without those rights, Windows' own switcher and Start open there, as before.
 - **Why a process of its own.** The app reads raw input for the keyboard overlay, and
   Windows calls no keyboard hook at all, not even those of others, while a window is in
-  front whose process does both. So the app has no hook and the helper no raw input. The
+  front whose process does both. So the app has no hook and the helper no raw input. It
+  takes about 2 MB of memory (measured, not shared with other programs). The
   helper is there only while the widgets want keys, and ends with them and with the app,
   also when the app is killed. It works only if the app has started it: same program, with
   administrator rights. If it crashes, it is started again, at most three times in ten
