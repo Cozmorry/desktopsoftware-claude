@@ -29,9 +29,10 @@ const PROGRAMS: [&str; 10] = [
     "utility-uninstaller.old.exe",
     SETUP_UNINSTALLER,
 ];
-const PAPERS: [&str; 7] = [
+const PAPERS: [&str; 8] = [
     PORTABLE_FLAG,
     "LICENSE.txt",
+    "THIRD-PARTY-NOTICES.txt",
     "README.txt",
     "WIDGETS-LICENSE.txt",
     "WIDGETS-README.txt",

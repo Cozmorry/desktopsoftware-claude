@@ -50,59 +50,29 @@ SOFTWARE.
   this repository (`source2.msix`) and compares it with the installed programs. The
   index is not part of the app.
 
-## mouse-protocol
-
-- Source: https://github.com/OpenMouse-Project/mouse-protocol
-- By OpenMouse-Project. Thank you for collecting the USB numbers of so many makers.
-- Usage in this project: the USB vendor numbers of some makers of mice in
-  `crates/core-drivers/src/gear.rs` were looked up there. No code is used.
-
 ## BatteryHub
 
 - Source: https://github.com/ferloom/Wireless-Device-Battery-Monitor
-- By ferloom and contributors. Thank you for writing down how so many devices tell
-  their battery, and to everyone who tested theirs.
+- By ferloom and contributors
 - License: GPL-3.0
 - Usage in this project: only in the widgets program (`vendor/smooth`, GPL-3.0). The
   list of receivers in `crates/platform/src/battery_ids.rs` is taken from it, and
   `batteries.rs` asks the devices the way it documents.
 
-## Rainmeter
-
-- Source: https://github.com/rainmeter/rainmeter
-- By the Rainmeter Team. Thank you for keeping it open for so many years.
-- License: GPL-2.0
-- Usage in this project: only as an idea, in the widgets program. How the cards on the
-  desktop stay there when Windows shows the desktop (`vendor/smooth/crates/shell/src/cards.rs`)
-  was learned from `Library/System.cpp`. No code is used.
-
 ## ATK Control
 
 - Source: https://github.com/NasirA1991/atk-control
-- Copyright (c) 2026 Nasir A. and ATK Control contributors. Thank you for listing
-  what every one of these mice is called.
+- Copyright (c) 2026 Nasir A. and ATK Control contributors
 - License: MIT. Permission is granted, free of charge, to any person obtaining a copy
   to use, copy, modify, merge, publish, distribute, sublicense and/or sell it, subject
   to this notice being included. It is provided "as is", without warranty of any kind.
 - Usage in this project: only in the widgets program. The names in
   `vendor/smooth/crates/platform/src/mouse_names.rs` are from its `docs/audit/catalog.md`.
 
-## Alt+Tab Flip 3D
-
-- Source: https://github.com/ramensoftware/windhawk-mods/blob/main/mods/alt-tab-flip-3d.wh.cpp
-- By caliberda (https://github.com/cesarkali), a mod for Windhawk. Thank you for bringing
-  Flip 3D and Cover Flow back, and for making them look this good.
-- License: MIT. Permission is granted, free of charge, to any person obtaining a copy
-  to use, copy, modify, merge, publish, distribute, sublicense and/or sell it, subject
-  to this notice being included. It is provided "as is", without warranty of any kind.
-- Usage in this project: only in the widgets program. The proportions of the stack and the
-  row in `vendor/smooth/crates/shell/src/views/switch3d.rs` follow it; no code was copied.
-
 ## A dynamic island at the top of the screen (proposal for Smooth)
 
 - Source: https://github.com/fursonek/smooth/pull/45
-- By dayumcodes (https://github.com/dayumcodes). Thank you for the idea of letting the
-  glass hang from the edge.
+- By dayumcodes (https://github.com/dayumcodes)
 - License: GPL-3.0, as Smooth
 - Usage in this project: only in the widgets program (`vendor/smooth`, GPL-3.0). In
   `vendor/smooth/crates/compose/src/glass.rs` the glass goes on above the edge of the
@@ -128,12 +98,6 @@ SOFTWARE.
 - Usage in this project: the structures, function signatures and constants in
   `crates/core-color/src/amd.rs` follow its headers. The library itself
   (`atiadlxx.dll`) comes with AMD's driver and is not shipped.
-
-## Ideas for the widgets
-
-- Proposed for Smooth at https://github.com/fursonek/smooth/pulls: device batteries
-  by piotr-krupa (808), shadow controls (840) and the notification island (865) by
-  ChamathSadaru. Thank you both. They were built anew here; no code is used.
 
 ## Smooth
 

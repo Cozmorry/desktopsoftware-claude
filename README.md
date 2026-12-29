@@ -262,13 +262,6 @@ motion are that work.
 | Widgets: [Smooth](https://github.com/fursonek/smooth) | [fursonek](https://github.com/fursonek) | GPL-3.0 |
 | Debloat list: [Win11Debloat](https://github.com/Raphire/Win11Debloat) | [Raphire](https://github.com/Raphire) | MIT |
 | List of program versions: [winget-pkgs](https://github.com/microsoft/winget-pkgs) | [Microsoft](https://github.com/microsoft) and contributors | MIT |
-| USB numbers of mouse makers: [mouse-protocol](https://github.com/OpenMouse-Project/mouse-protocol) | [OpenMouse-Project](https://github.com/OpenMouse-Project) | |
-| How wireless devices tell their battery: [BatteryHub](https://github.com/ferloom/Wireless-Device-Battery-Monitor) | [ferloom](https://github.com/ferloom) and contributors | GPL-3.0 |
-| How desktop widgets stay on the desktop (the idea, no code): [Rainmeter](https://github.com/rainmeter/rainmeter) | [Rainmeter Team](https://github.com/rainmeter) | GPL-2.0 |
-| Names of ATK, VXE and VGN mice: [ATK Control](https://github.com/NasirA1991/atk-control) | [NasirA1991](https://github.com/NasirA1991) | MIT |
-| Proportions of the 3D window switchers: [Alt+Tab Flip 3D](https://github.com/ramensoftware/windhawk-mods/blob/main/mods/alt-tab-flip-3d.wh.cpp), a mod for Windhawk | [caliberda](https://github.com/cesarkali) | MIT |
-| Ideas for [Smooth](https://github.com/fursonek/smooth/pulls): device batteries, shadow controls, notification island | [piotr-krupa](https://github.com/piotr-krupa), [ChamathSadaru](https://github.com/ChamathSadaru) | |
-| Dynamic island at the top of the screen, how it hangs from the edge: [a proposal for Smooth](https://github.com/fursonek/smooth/pull/45) | [dayumcodes](https://github.com/dayumcodes) | GPL-3.0 |
 | Names and layouts of NVIDIA's colour functions: [NvAPIWrapper](https://github.com/falahati/NvAPIWrapper) (facts only, no code) | [falahati](https://github.com/falahati) | LGPL-3.0 |
 | AMD's colour functions: [Display Library SDK](https://github.com/GPUOpen-LibrariesAndSDKs/display-library) | [AMD (GPUOpen)](https://github.com/GPUOpen-LibrariesAndSDKs) | MIT |
 | Original idea | [phenomenal911](https://github.com/phenomenal911) | |

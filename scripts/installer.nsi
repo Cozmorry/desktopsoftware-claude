@@ -168,6 +168,7 @@ Section "Install"
   File "/oname=WIDGETS-README.txt" "${ROOT}\vendor\smooth\README.txt"
   File "/oname=app.ico" "${ROOT}\crates\app\icons\icon.ico"
   File "/oname=LICENSE.txt" "${ROOT}\LICENSE"
+  File "/oname=THIRD-PARTY-NOTICES.txt" "${ROOT}\THIRD_PARTY_NOTICES.md"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   CreateShortcut "$SMPROGRAMS\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
@@ -336,6 +337,7 @@ Section "Uninstall"
   Delete "$INSTDIR\utility-uninstaller.exe"
   Delete "$INSTDIR\app.ico"
   Delete "$INSTDIR\LICENSE.txt"
+  Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
 
