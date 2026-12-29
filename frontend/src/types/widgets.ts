@@ -37,6 +37,8 @@ export interface WidgetOptions {
   notchBarToo: boolean;
   /** Calls also show over a game or video in full screen. */
   notchGames: boolean;
+  /** The pill has only pictures and signs, and names for a moment when something is new; or names all the time. */
+  notchSmall: 'icons' | 'text';
   notchLook: 'black' | 'glass';
   /** 0.8 to 1.4. */
   notchSize: number;

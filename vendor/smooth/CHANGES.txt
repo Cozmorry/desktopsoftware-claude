@@ -177,6 +177,7 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
   views/notch.rs, notch_picture.rs). It has windows of its own, off from the start: config.rs
   ([notch]), app.rs, state.rs, acts.rs, input.rs, layout.rs, jobs.rs, uia.rs, surface.rs, ui.rs,
   render.rs, views/mod.rs, views/settings.rs, lang. What it shows leaves the bar and the pill.
+  Its pill has icons only and says with text what is new, or text all the time ([notch] small).
 - Glass can hang from the edge of the screen with only its lower corners round (glass.rs, painter.rs).
   From "A dynamic island at the top of the screen" by dayumcodes (github.com/fursonek/smooth/pull/45,
   GPL-3.0), written anew for this version.

@@ -12,7 +12,8 @@ In the code it is called the *notch*, because an *island* is already a widget on
 | Form | When |
 |---|---|
 | Away | Nothing goes on, or it has hidden (see `when` below). No window is shown and nothing is timed |
-| Pill | Up to two things share it, with a thin line between them. Two more hang beside it as bubbles. Others wait |
+| Pill, icons only | Each thing is its picture and its sign: cover and bars, a ring, the dot of the microphone, the time of a timer. Up to two share it, with a thin line between them. Two more hang beside it as bubbles. Others wait behind a small arrow |
+| Pill with text | The same with a name and a line below it. For a moment when something in the pill is new, or always with `small = "text"` |
 | Something said | A message, a device that connects, a download that is ready: ten seconds, or as long as is set. The volume: while it changes. A message grows when you point at it |
 | Open | A click, or resting the pointer on it for about half a second. Small tabs lead to the other things that go on, and to the day |
 | Call | Until it is answered, declined or over |
@@ -62,6 +63,7 @@ Calls still ring.
 | `hover` | `true` | resting the pointer at the middle of the upper edge brings it down |
 | `bar_too` | `false` | see above |
 | `games` | `false` | calls also over full screen |
+| `small` | `icons`, `text` | what the pill shows. With `icons` it has text for `seconds` when something is new, for a song at most five |
 | `look` | `black`, `glass` | |
 | `size` | 0.8 to 1.4 | |
 
@@ -73,6 +75,10 @@ News is something that was not there before: another song or music that goes on 
 timer, call, message, agent or appointment. That something is over is none, and neither is progress.
 After its time the island slides up behind the edge, and the pointer at the middle of the edge brings
 back what still goes on.
+
+With icons only, the pill does not grow while the pointer is on it: the icons would move away
+under the pointer. Resting on one opens it, as always. Screen readers get the same names with
+both forms.
 
 ## How it is made
 
@@ -111,7 +117,7 @@ keyboard. Screen readers find it as a window with buttons, like the bar.
 ## Pictures
 
 `--render notch-<form> out.png [light] [glass] [wall=picture.jpg] [scale=1.5]`, with the forms of
-`scene` in `notch_picture.rs`: `music`, `two`, `four`, `message`, `grown`, `call`, `open-music`,
+`form` in `notch_picture.rs`, and `small-` before the name of a pill for icons only: `music`, `two`, `four`, `message`, `grown`, `call`, `open-music`,
 `open-day` and more. The page of the app uses the same ones without their ground.
 
 ## To try on a real desktop
@@ -125,6 +131,7 @@ These need a real desktop and have only been checked off the screen or on an inv
 4. A game and a video in full screen: nothing of it, except the volume over the video.
 5. Connect Bluetooth headphones: they are shown within a few seconds.
 6. Two screens with different scales, *Screen in use*: it follows the window.
-7. *Only for news* with music: it hides after ten seconds, comes for the next song, and for the
+7. The next song: the pill grows, says its name for five seconds and shrinks again.
+8. *Only for news* with music: it hides after ten seconds, comes for the next song, and for the
    pointer at the middle of the upper edge.
-8. The samples of the page, a real call for each program in `calls.md`.
+9. The samples of the page, a real call for each program in `calls.md`.

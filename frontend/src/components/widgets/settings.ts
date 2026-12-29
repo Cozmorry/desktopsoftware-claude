@@ -280,7 +280,7 @@ export const SETTING_PAGES: SettingPage[] = [
             },
             words: 'dynamic island hide auto stay permanent clock time notification', needs: NOTCH,
           }),
-          slide('notchSeconds', 'How long it stays', [3, 60, 1], 'seconds', { hint: 'For news, and when it says something, such as a message.', words: 'dynamic island seconds duration timeout hide after', needs: NOTCH }),
+          slide('notchSeconds', 'How long it stays', [3, 60, 1], 'seconds', { hint: 'For news, and when it says something, such as a message. Another song is said for five seconds at most.', words: 'dynamic island seconds duration timeout hide after', needs: NOTCH }),
           choose('notchScreens', 'Screens with the island', [['main', 'Main screen'], ['active', 'Screen in use'], ['every', 'Every screen']], { words: 'dynamic island monitor display', needs: NOTCH }),
           toggle('notchHover', 'Come down for the pointer', { hint: 'Rest the pointer at the middle of the upper edge for a moment. It shows what goes on, your music, or the day.', words: 'dynamic island hover mouse edge', needs: NOTCH }),
           toggle('notchGames', 'Calls over full screen', { hint: 'Games and videos have the screen to themselves. With this on, incoming calls still show.', words: 'dynamic island fullscreen game video', needs: NOTCH }),
@@ -289,6 +289,13 @@ export const SETTING_PAGES: SettingPage[] = [
       {
         title: 'How it looks',
         settings: [
+          choose('notchSmall', 'What the pill shows', [['icons', 'Icons only'], ['text', 'Icons and text']], {
+            hints: {
+              icons: 'As small as can be: the cover, a ring, a dot. When something is new it grows for a moment and says what.',
+              text: 'The name and a line below it, all the time.',
+            },
+            words: 'dynamic island small compact tiny shrink minimal title names text', needs: NOTCH,
+          }),
           choose('notchLook', 'Background of the island', [['black', 'Black'], ['glass', 'Glass']], { hints: { black: 'Black, like the edge of the screen.', glass: 'The same glass as the bar and its panels.' }, words: 'dynamic island colour transparent', needs: NOTCH }),
           slide('notchSize', 'Size of the dynamic island', [0.8, 1.4, 0.05], 'percent', { words: 'bigger smaller scale', needs: NOTCH }),
         ],

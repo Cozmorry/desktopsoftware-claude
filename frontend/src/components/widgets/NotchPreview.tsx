@@ -8,15 +8,15 @@ import type { WidgetOptions } from '../../types/widgets';
 import { u, useRendering } from './rendering';
 import { useWallpaper } from './useWallpaper';
 
-/** The pictures of it, and what has to be switched on for each. */
-const FORMS: { view: string; label: string; shows: string[] }[] = [
-  { view: 'notch-two', label: 'Two at once', shows: ['music', 'agents'] },
-  { view: 'notch-four', label: 'Four at once', shows: ['music', 'agents', 'timer', 'downloads'] },
+/** The pictures of it, the one with icons only where there is one, and what has to be switched on for each. */
+const FORMS: { view: string; small?: string; label: string; shows: string[] }[] = [
+  { view: 'notch-two', small: 'notch-small-two', label: 'Two at once', shows: ['music', 'agents'] },
+  { view: 'notch-four', small: 'notch-small-four', label: 'Four at once', shows: ['music', 'agents', 'timer', 'downloads'] },
   { view: 'notch-open-music', label: 'Music', shows: ['music'] },
   { view: 'notch-open-day', label: 'The day', shows: [] },
   { view: 'notch-call', label: 'A call', shows: ['calls'] },
   { view: 'notch-grown', label: 'A message', shows: ['messages'] },
-  { view: 'notch-download', label: 'A download', shows: ['downloads'] },
+  { view: 'notch-download', small: 'notch-small-download', label: 'A download', shows: ['downloads'] },
   { view: 'notch-battery', label: 'Headphones', shows: ['devices'] },
 ];
 /** How much of a screen can be seen, in its pixels. */
@@ -33,7 +33,9 @@ export function NotchPreview({ options }: { options: WidgetOptions }) {
   const wallpaper = useWallpaper();
   const { rendering, failed } = useRendering(options);
   const [chosen, setChosen] = useState(FORMS[0]!);
-  const name = options.notchLook === 'glass' ? `${chosen.view}:glass` : chosen.view;
+  const [grown, setGrown] = useState(false);
+  const view = (options.notchSmall === 'icons' && !grown && chosen.small) || chosen.view;
+  const name = options.notchLook === 'glass' ? `${view}:glass` : view;
   const layer = rendering?.layers[name];
   const missing = chosen.shows.some((id) => !options.notchShow.includes(id));
   return (
@@ -74,6 +76,11 @@ export function NotchPreview({ options }: { options: WidgetOptions }) {
           </button>
         ))}
       </div>
+      {options.notchSmall === 'icons' && chosen.small && (
+        <button type="button" aria-pressed={grown} onClick={() => setGrown(!grown)} className="self-start px-2 text-[12px] font-medium text-accent hover:underline">
+          {grown ? 'Back to icons only' : 'What it says when something is new'}
+        </button>
+      )}
       {(!options.notchOn || missing) && <p className="px-2 text-[11.5px] text-muted">{options.notchOn ? 'Something of this is switched off now.' : 'The island is off now.'}</p>}
     </div>
   );
