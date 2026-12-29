@@ -28,7 +28,7 @@ use smooth_core::layout::input_bounds;
 use smooth_core::notch::{self as core, arrange, Activity, Look, Places, Scene, Screens, View};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
-use smooth_platform::batteries::Device;
+use smooth_platform::batteries::{Device, Kind};
 use smooth_platform::calls::{self, Ringing};
 use smooth_platform::notify::Note;
 use smooth_platform::power::Battery;
@@ -565,7 +565,11 @@ pub struct Notch {
     /// A call that was hidden here, though it still rings.
     ignored: Option<u64>,
     played: bool,
-    devices: Option<Vec<Device>>,
+    /// What is known of the devices, and since when somebody has looked without a break.
+    devices: core::Known,
+    looked: Option<Instant>,
+    /// The clock for that.
+    began: Option<Instant>,
     battery: Option<Option<Battery>>,
     /// The windows are on the right screens.
     sure: bool,
@@ -868,21 +872,24 @@ impl App {
             self.dirty |= topic::VIEW;
         }
     }
-    /// The devices have been asked again. Of those that are new since the last time, the last is told.
+    /// The devices have been asked again. What is worth a word is up to `Known`.
     pub fn notch_devices(&mut self, all: &[Device]) {
         if !self.notch_needs(Activity::Devices) {
-            self.notch.devices = None;
+            self.notch.looked = None;
             return;
         }
-        let Some(was) = self.notch.devices.replace(all.to_vec()) else { return };
         let now = Instant::now();
-        for d in all.iter().filter(|d| !d.away) {
-            let old = was.iter().find(|o| o.key == d.key);
-            if core::turned_low(old.and_then(|o| o.percent), d.percent, d.charging) {
-                self.st.notch.low = Some(now);
-                self.notch_say(Say::Device(d.key.clone()), now);
-            } else if old.is_none_or(|o| o.away) && !self.quiet() {
-                self.notch_say(Say::Device(d.key.clone()), now);
+        let first = self.notch.looked.replace(now).is_none();
+        let clock = now.duration_since(*self.notch.began.get_or_insert(now)).as_secs();
+        for d in all {
+            let heard = core::Heard { percent: d.percent, charging: d.charging, there: !d.away, sleeps: matches!(d.kind, Kind::Mouse | Kind::Keyboard) };
+            match self.notch.devices.hear(&d.key, heard, first, clock) {
+                Some(core::News::Low) => {
+                    self.st.notch.low = Some(now);
+                    self.notch_say(Say::Device(d.key.clone()), now);
+                }
+                Some(core::News::Here) if !self.quiet() => self.notch_say(Say::Device(d.key.clone()), now),
+                _ => {}
             }
         }
     }

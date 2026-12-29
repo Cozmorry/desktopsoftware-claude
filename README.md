@@ -58,15 +58,15 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
   and Reset puts the original colours back. [How it works](docs/display-colours.md).
 - **Performance**: per-core CPU, memory, GPU, disk activity and network, with
   history kept on your PC.
-- **Overlay**: live FPS, GPU and CPU names, usage, temperatures, clocks,
+- **Overlay**: on the monitors you choose, or the one your mouse is on: live FPS, GPU and CPU names, usage, temperatures, clocks,
   power, fan, VRAM, RAM, disk and network on top of games and apps,
   click-through. FPS needs administrator rights and never touches the game;
   CPU temperature comes from MSI Afterburner where Windows doesn't have it.
   Stacked, linear or double layout anywhere on screen. Press **Alt+W** (or
   any shortcut you record) to open its controls from the left edge.
 - **Keyboard**: the keys you choose and the mouse, side buttons included, on
-  top of games and apps, lighting up as you press them. Off until you switch it
-  on; no hooks, nothing is logged. [How it works](docs/keyboard-overlay.md).
+  top of games and apps, lighting up as you press them, with a dot for your
+  microphone in a call. Off until you switch it on; no hooks, nothing is logged. [How it works](docs/keyboard-overlay.md).
 - **Disk health**: SMART read straight from each drive, with a health
   percentage for SSDs, temperature, power-on hours and bad sectors.
 
@@ -92,14 +92,22 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
   home panel with music, timer, to-do list, notifications and calendar.
 - Start and search, quick settings, a clipboard list, and a window switcher as a grid,
   as Flip 3D or as Cover flow.
+- Several widgets in one pill, if you like: disks, memory and processor, for example. Click
+  one and its panel grows out of the pill.
+- Badges on the icons for unread messages, a line for how far a copy is, and a ring around
+  your browser that fills with a download.
 - Downloads of Steam, Epic, the Microsoft Store, browsers and more on the bar, with
   speed and time left; a voice chat button while you are on Discord or in another call;
   and a search button that opens your browser in a small window.
-- A dynamic island at the top of the screen, if you switch it on: music, calls,
-  downloads, messages, timer, headphones and more, up to four at once, and only while
-  they go on.
+- **Motion island** at the top of the screen, if you switch it on: music with its volume,
+  calls, downloads, messages, timer, headphones and more, up to four at once, and only
+  while they go on.
 - Cards on your desktop and lock screen: clock, calendar, to-dos, notes, weather, photos
   and more, arranged in an editor that shows your screen.
+- **A calm screen while you are away**: your icons step aside, the cards come in and the rest
+  is blurred. One touch brings everything back exactly where it was. Each part has its own
+  switch.
+- Your Steam games with their covers, also those you have played and removed.
 - Behind a maximised app the bar takes that app's colour, or one you pick.
 - The same blurred glass behind File Explorer, Settings, classic right-click
   menus and any other app you choose, with a switch for each app you have used.
@@ -116,10 +124,10 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
 - They come back after a restart if they were on.
 - **Minimal control** has a few big choices on one page, **Advanced control** every
   option, with a search, Undo and a way back to default. All of it shows on the
-  desktop right away. In 16 languages. Try them beside your taskbar first; it comes back when
+  desktop right away. In 38 languages. Try them beside your taskbar first; it comes back when
   you turn them off.
 - They are made from the open-source program
-  [Smooth](https://github.com/fursonek/smooth) (GPL-3.0), whose source is in
+  [Smooth](https://github.com/fursonek/smooth) (GPL-3.0) with our own additions, whose source is in
   [`vendor/smooth`](vendor/smooth). Made for Windows 11, limited on Windows 10.
   See [docs/widgets.md](docs/widgets.md).
 
@@ -128,6 +136,18 @@ and a driver updater. It has three sections, switched at the top of the sidebar:
 </p>
 
 <table>
+  <tr>
+    <td width="50%"><img src="assets/screenshots/idle.webp" alt="Nobody touches the mouse: icons, keys and statistics fade out, the background is blurred and the widgets come in. One move brings everything back"></td>
+    <td width="50%"><img src="assets/screenshots/motion-island.webp" alt="Motion island: it grows when something is new and opens when you point at it"></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/widget-cards-dark.webp" alt="The editor for the cards on the desktop, with a preview of the screen"></td>
+    <td><img src="assets/screenshots/widget-idle-light.webp" alt="One card for everything that happens while you are away"></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/keyboard-light.webp" alt="The keyboard overlay: which keys, how they look and where they are"></td>
+    <td><img src="assets/screenshots/display-colours-dark.webp" alt="Display colours with a before and after preview"></td>
+  </tr>
   <tr>
     <td width="50%"><img src="assets/screenshots/driver-scan-light.webp" alt="Driver Booster scan results with the This PC hardware overview"></td>
     <td width="50%"><img src="assets/screenshots/cleaner-light.webp" alt="Cleaner with sizes per category"></td>
@@ -171,7 +191,7 @@ or [GitHub Releases](https://github.com/rafatahmed210907/desktopsoftware-claude/
 | Remove it | Settings > Apps > Installed apps, or `utility-uninstaller.exe` | Run `utility-uninstaller.exe` in its folder |
 
 Requirements: Windows 10 or 11 (64-bit) with the WebView2 runtime, which is
-part of Windows 11 and current Windows 10. The installer is about 6 MB.
+part of Windows 11 and current Windows 10. The installer is about 9 MB.
 
 To check a download, compare its hash with `SHA256SUMS` on the release page:
 

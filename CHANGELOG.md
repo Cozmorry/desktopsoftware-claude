@@ -6,24 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-29
+
 ### Added
 
-- **The widgets take over much of [Smooth 0.7.0](https://github.com/fursonek/smooth/releases/tag/v0.7.0).**
-  Badges on the icons of apps for unread messages, and a line for how far a copy or a
-  download is. 38 languages instead of 16. The search forgives a slip of the fingers, knows
-  accents and more ways to write a sum, a date or a timer. Weather hour by hour, towns with
-  their region. A click on a notification goes to the right conversation. Access keys you
-  copy are not remembered. Repeating appointments, login codes, Bluetooth, Wi-Fi, tray
-  icons and sleep with Modern Standby work in more cases, and notifications no longer
-  keep Windows writing to the disk.
-- **Voice dot among the keys.** With the keys on screen, a small round sign between
-  the Tab row and the mouse shows whether your microphone is open, you are talking,
-  muted or deafened in a voice chat call. It needs the widgets, is only there during
-  a call, and can be switched off on the Keyboard page or in the Alt+W panel.
-- **Overlay on the monitor you want.** Choose one, several or all monitors for the
-  statistics, in the Alt+W panel or on the Overlay page, or switch on *Follow the
-  mouse* to have them go where the pointer is (the keys on screen have the same
-  switch). The Alt+W panel now opens on the monitor the mouse is on.
 - **Motion island.** A tiny black pill at the top of the screen for what goes on right
   now, with icons only: the cover and its bars, a ring, a dot. When something is new it
   grows for a moment and says what, then shrinks again; or you let it show names all the
@@ -38,18 +24,48 @@ project adheres to [Semantic Versioning](https://semver.org/).
   shows moves up from the bar and comes back when you switch the island off. It is off
   until you switch it on, in Minimal control or under Widgets > Motion island, where each kind of news has its own switch and samples show
   you what it looks like. Games and videos in full screen are left alone.
-- **Keyboard on the screen.** A new page under Monitor draws your keys and mouse,
-  side buttons included, over games and apps and lights them up as you press them.
-  Choose any keys, which stand side by side without holes for the ones left out, their
-  look, a size from 50 to 250 percent (one for both, or one each) and a place with
-  sliders, together or separately, on one monitor or several, clear of the taskbar. Keys say Ctrl and Alt as on your keyboard, and Caps, Num and
-  Scroll lock stay lit while they are on. It is off until you switch it on, nothing
-  you press is saved, and you can also switch it from the overlay controls.
+- **A calm screen while you are away.** After some seconds without a key or the mouse your
+  desktop icons fade away, your widgets come in, and everything behind them is blurred, open
+  windows too. The keys on the screen and the performance overlay can leave as well. The first
+  touch brings it all back. Each has its own switch and one time counts for all, in the card
+  *When you are away* in the Widgets section. Icons are only hidden, never moved, so each
+  comes back exactly where you put it; you can also keep them hidden all the time. The blur
+  stays away while a video plays, in games and in full screen.
+- **Widgets on the desktop.** Cards on your wallpaper, behind all windows: the day in very
+  large letters, a clock with seconds, a calendar, your to-dos to tick off, notes you
+  type right on the card, weather, music, system values, batteries, power buttons and photos. Three
+  sizes, four backgrounds, on any screen. You find them under Widgets > Desktop & lock screen;
+  Minimal control has a switch for them.
+- **An editor for them** that shows your screen with your wallpaper: drag the cards, or move them
+  with the arrow keys, and your desktop follows. You can also arrange them on the desktop
+  itself, with a right-click on a card. An X in the corner removes one.
+- **The same on the lock screen**, as part of its picture. Yours is kept and comes back when
+  you switch it off. It needs a picture of your own there: with Windows Spotlight nothing is changed.
+- **The widgets take over much of [Smooth 0.7.0](https://github.com/fursonek/smooth/releases/tag/v0.7.0).**
+  Badges on the icons of apps for unread messages, and a line for how far a copy or a
+  download is. 38 languages instead of 16. The search forgives a slip of the fingers, knows
+  accents and more ways to write a sum, a date or a timer. Weather hour by hour, towns with
+  their region. A click on a notification goes to the right conversation. Access keys you
+  copy are not remembered. Repeating appointments, login codes, Bluetooth, Wi-Fi, tray
+  icons and sleep with Modern Standby work in more cases, and notifications no longer
+  keep Windows writing to the disk.
+- **Combined widgets.** Put several widgets of the bar into one pill, each its own section:
+  disks, memory and processor, for example, or any others, in up to four pills. Click a
+  section and its panel grows out of the pill; click the next one and it slides in from its
+  side. Under Widgets > Bar.
+- **Steam on the bar.** A widget with the covers of your games: the installed ones, a
+  click starts one, and every other one you have played, which opens in Steam to install it.
+  Those you played last are below, a running download is shown at the top, and three buttons
+  open Steam's downloads, Big Picture and Steam itself. It reads what Steam keeps on your PC
+  and asks nothing on the network. Without Steam it isn't there.
 - **Downloads on the bar.** A new widget shows a running game download with its
   progress, and a panel with the cover, speed, time left and a graph. It works best
   with Steam and the Microsoft Store; other launchers and browsers show what can be
   known of them. It takes no room while nothing downloads, and tells you when one is
   ready.
+- **Download ring around your browser.** Its icon on the bar gets a ring that fills with
+  the download, then says 100%. For Edge, Chrome, Brave, Opera and Firefox and files in your
+  Downloads folder. Under Widgets > Bar and in Minimal control.
 - **Voice chat on the bar.** A small round button that is only there while you are in a
   call on Discord, TeamSpeak, Teams, Zoom, Skype or Slack. It is pale green while the
   microphone is on, bright green while you talk and crossed out while you are muted. On
@@ -61,15 +77,32 @@ project adheres to [Semantic Versioning](https://semver.org/).
   browser the first time the web is needed. The browser keeps the window size you last
   used: the small window is not passed on to the next one. Right-click the button for the
   other browsers and a private window.
-- **Steam on the bar.** A widget with the covers of your games: the installed ones, a
-  click starts one, and every other one you have played, which opens in Steam to install it.
-  Those you played last are below, a running download is shown at the top, and three buttons
-  open Steam's downloads, Big Picture and Steam itself. It reads what Steam keeps on your PC
-  and asks nothing on the network. Without Steam it isn't there.
-- **Combined widgets.** Put several widgets of the bar into one pill, each its own section:
-  disks, memory and processor, for example, or any others, in up to four pills. Click a
-  section and its panel grows out of the pill; click the next one and it slides in from its
-  side. Under Widgets > Bar.
+- **Two new styles for Alt + Tab**, chosen under Desktop & lock screen by their picture. *Flip 3D*
+  is a stack of your live windows in space, *Cover flow* a row with the chosen window in
+  the middle, the others turned to the sides and, if you like, reflections on the floor.
+  Every window swings from where it really is into its place and back. Typing, Del,
+  1 to 9 and the arrow keys work as before; the mouse wheel goes through them, too. The
+  grid stays the default.
+- **Keyboard on the screen.** A new page under Monitor draws your keys and mouse,
+  side buttons included, over games and apps and lights them up as you press them.
+  Choose any keys, which stand side by side without holes for the ones left out, their
+  look, a size from 50 to 250 percent (one for both, or one each) and a place with
+  sliders, together or separately, on one monitor or several, clear of the taskbar. Keys say Ctrl and Alt as on your keyboard, and Caps, Num and
+  Scroll lock stay lit while they are on. It is off until you switch it on, nothing
+  you press is saved, and you can also switch it from the overlay controls.
+- **Voice dot among the keys.** With the keys on screen, a small round sign between
+  the Tab row and the mouse shows whether your microphone is open, you are talking,
+  muted or deafened in a voice chat call. It needs the widgets, is only there during
+  a call, and can be switched off on the Keyboard page or in the Alt+W panel.
+- **Overlay on the monitor you want.** Choose one, several or all monitors for the
+  statistics, in the Alt+W panel or on the Overlay page, or switch on *Follow the
+  mouse* to have them go where the pointer is (the keys on screen have the same
+  switch). The Alt+W panel now opens on the monitor the mouse is on.
+- **Display colours**: a new page under Monitor that grades each monitor on its
+  own: brightness, contrast, gamma (also per channel), temperature, tint,
+  shadows, midtones, highlights and black level, plus digital vibrance and hue on
+  NVIDIA and AMD graphics. With a before and after preview, presets of your own,
+  "Keep these colours?" after a strong change, and Reset back to the original.
 - **Notifications come one after another.** On the island for notifications each one drops
   down as a small round icon, opens and says it, while a ring around the icon runs down.
   Then it shrinks to the icon and flies back up, and it is the turn of the next one. A small
@@ -77,49 +110,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **Colour of the bar**: behind a maximised app the whole bar takes the colour the app
   has right beside it, so both look like one. Or keep the wallpaper, or pick your own
   colour, and choose how much colour there is. Under Widgets > Bar.
-- **Two new styles for Alt + Tab**, chosen under Desktop & lock screen by their picture. *Flip 3D*
-  is a stack of your live windows in space, *Cover flow* a row with the chosen window in
-  the middle, the others turned to the sides and, if you like, reflections on the floor.
-  Every window swings from where it really is into its place and back. Typing, Del,
-  1 to 9 and the arrow keys work as before; the mouse wheel goes through them, too. The
-  grid stays the default.
-- **Widgets on the desktop.** Cards on your wallpaper, behind all windows: the day in very
-  large letters, a clock with seconds, a calendar, your to-dos to tick off, notes you
-  type right on the card, weather, music, system values, batteries, power buttons and photos. Three
-  sizes, four backgrounds, on any screen. You find them under Widgets > Desktop & lock screen;
-  Minimal control has a switch for them.
-- **An editor for them** that shows your screen with your wallpaper: drag the cards, or move them
-  with the arrow keys, and your desktop follows. You can also arrange them on the desktop
-  itself, with a right-click on a card. An X in the corner removes one.
-- **The same on the lock screen**, as part of its picture. Yours is kept and comes back when
-  you switch it off. It needs a picture of your own there: with Windows Spotlight nothing is changed.
-- **Display colours**: a new page under Monitor that grades each monitor on its
-  own: brightness, contrast, gamma (also per channel), temperature, tint,
-  shadows, midtones, highlights and black level, plus digital vibrance and hue on
-  NVIDIA and AMD graphics. With a before and after preview, presets of your own,
-  "Keep these colours?" after a strong change, and Reset back to the original.
 - **New private window** in the right-click menu of a browser on the bar and in Start.
 - **Utility Uninstaller** (`utility-uninstaller.exe`), next to the installed and the
   portable app and under Settings > About. It brings the Windows taskbar, your lock screen
   picture and your monitor colours back, then deletes the files of the app and nothing
   else. Your settings stay unless you tick a box; then they go to the Recycle Bin. A
   second copy of the app on the same PC is left alone.
-- **Desktop icons that step aside.** Your shortcuts can fade away after some seconds
-  without a key or the mouse, and are back at the first touch; or stay hidden all the time.
-  They are only hidden, never moved or reloaded, so each comes back exactly where you put
-  it. Under Widgets > Desktop & lock screen and in Minimal control.
-- **Widgets that come when you are away.** The cards on the desktop can wait until nobody has
-  touched the mouse or a key for a while, come in softly, and vanish at the first movement.
-  Together with the icons above, your shortcuts make room for them. While they are away
-  nothing of them is measured or painted.
-- **A calm screen while you are away.** The background can be blurred, open windows too, so
-  that your widgets and the bar stand out; not while a video plays, in a game or in full
-  screen. The keys on the screen and the performance overlay can fade out as well, and are
-  back at the first touch. One time for all of it, and all of it in one place: *When you
-  are away* in the Widgets section.
-- **Download ring around your browser.** Its icon on the bar gets a ring that fills with
-  the download, then says 100%. For Edge, Chrome, Brave, Opera and Firefox and files in your
-  Downloads folder. Under Widgets > Bar and in Minimal control.
 - **12-hour or 24-hour time** for every clock of the widgets, now easier to find: beside the
   clock card of the desktop, in Minimal control and under Weather & accounts. The previews
   in the app show it, too.
