@@ -14,6 +14,7 @@ import { Language, ListControl, SearchBrowser, TextControl, TownControl } from '
 import { DownloadSources } from './DownloadSources';
 import { DeskEditor } from './DeskEditor';
 import { GlassNamed, GlassOfWindowsApps, GlassPrograms } from './GlassWindows';
+import { Combined } from './Combined';
 import { Islands } from './Islands';
 import { ScreenPicker } from './ScreenPicker';
 import { shownValue, toDefaults } from './settings';
@@ -47,6 +48,7 @@ function Own({ id, options, disabled }: { id: OwnControl; options: WidgetOptions
     case 'muted': return <ListControl options={options} name="muted" label="Muted programs" />;
     case 'screens': return <ScreenPicker options={options} />;
     case 'islands': return <Islands options={options} />;
+    case 'groups': return <Combined options={options} />;
     case 'downloadSources': return <DownloadSources options={options} />;
     case 'desk': return <DeskEditor options={options} />;
     case 'glassNamed': return <GlassNamed options={options} disabled={disabled} />;

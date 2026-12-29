@@ -25,6 +25,8 @@ enum Kind {
     BarColour,
     IconSize,
     Islands,
+    /// Lists of islands, each in one of them at most.
+    Groups,
     GlassApps,
     /// Who is watched for downloads; all of them by default.
     DownloadSources,
@@ -183,6 +185,9 @@ const FIELDS: &[Field] = &[
     ),
     field("magnify", "bar", "magnify", Kind::Switch(true)),
     field("islands", "bar", "order", Kind::Islands),
+    // Ours: several islands in one.
+    field("combine", "bar", "combine", Kind::Switch(false)),
+    field("groups", "bar", "groups", Kind::Groups),
     field("music", "home", "media", Kind::Switch(true)),
     field("timer", "home", "timer", Kind::Switch(true)),
     field("stash", "home", "stash", Kind::Switch(true)),
@@ -506,6 +511,9 @@ const DEFAULT_ISLANDS: &[&str] = &[
     "ai",
     "show-desktop",
 ];
+/// The first pill that is combined.
+const DEFAULT_GROUP: &[&str] = &["disk", "memory", "cpu"];
+const GROUPS_MAX: usize = 4;
 /// Smooth puts these back by itself when they are missing.
 const FIXED_ISLANDS: &[&str] = &["status", "pill", "apps"];
 
@@ -532,6 +540,7 @@ impl Kind {
             Kind::BarColour => json!("app"),
             Kind::IconSize => json!(DEFAULT_ICON_SIZE),
             Kind::Islands => json!(DEFAULT_ISLANDS),
+            Kind::Groups => json!([DEFAULT_GROUP]),
             Kind::GlassApps => json!(GLASS_APPS),
             Kind::DownloadSources => json!(DOWNLOAD_SOURCES),
             Kind::Activities => json!(ACTIVITIES),
@@ -587,6 +596,16 @@ impl Kind {
                 }))
             }
             Kind::Cards => crate::cards::read(item),
+            Kind::Groups => item
+                .as_array()?
+                .iter()
+                .map(|group| {
+                    let names = group.as_array()?.iter();
+                    let names: Option<Vec<_>> = names.map(|name| name.as_str()).collect();
+                    names.map(Json::from)
+                })
+                .collect::<Option<Vec<_>>>()
+                .map(Json::from),
             // What a newer version added is passed on as it is.
             Kind::Islands
             | Kind::GlassApps
@@ -675,6 +694,24 @@ impl Kind {
                 town.insert("lat", value(within("lat", 90.0)?));
                 town.insert("lon", value(within("lon", 180.0)?));
                 Item::Table(town)
+            }
+            Kind::Groups => {
+                let groups = new.as_array().filter(|groups| groups.len() <= GROUPS_MAX)?;
+                let mut seen: Vec<&str> = Vec::new();
+                let mut all = Array::new();
+                for group in groups {
+                    let mut list = Array::new();
+                    for name in group.as_array()? {
+                        let name = name.as_str().filter(|name| ISLANDS.contains(name))?;
+                        // Each can be in one of them only.
+                        if !seen.contains(&name) {
+                            seen.push(name);
+                            list.push(name);
+                        }
+                    }
+                    all.push(list);
+                }
+                value(all)
             }
             Kind::GlassApps => names(new, GLASS_APPS)?,
             Kind::DownloadSources => names(new, DOWNLOAD_SOURCES)?,
@@ -971,6 +1008,25 @@ mod tests {
             "islands",
             Some("[bar]\norder = [\"pill\", \"moon\", \"apps\", \"status\"]\n"),
         );
+        // Several in one: known ones only, each once.
+        let groups = json!([["cpu", "disk"], ["status", "cpu", "ai"], []]);
+        write(
+            &scratch.file(),
+            &patch(json!({ "groups": groups, "combine": true })),
+        )
+        .unwrap();
+        assert_eq!(
+            read(&scratch.file()).unwrap()["groups"],
+            json!([["cpu", "disk"], ["status", "ai"], []])
+        );
+        for wrong in [
+            json!([["moon"]]),
+            json!(["cpu"]),
+            json!([[], [], [], [], []]),
+        ] {
+            assert!(write(&scratch.file(), &patch(json!({ "groups": wrong }))).is_err());
+        }
+
         let order = json!(["cpu", "status", "pill", "cpu", "moon", "apps"]);
         write(&scratch.file(), &patch(json!({ "islands": order }))).unwrap();
         assert_eq!(

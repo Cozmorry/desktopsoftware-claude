@@ -8,6 +8,7 @@ import type { WidgetOptions } from '../../types/widgets';
 import { IslandPicture, RealGlass, RealPanel } from './RealWidgets';
 import { islandInfo } from './catalog';
 import { balanced, SIZE } from './fit';
+import { gathered, runs, together } from './groups';
 import { css, islandLayer, realBarWidth, u, useRendering } from './rendering';
 import type { Rendering } from './rendering';
 import { useWallpaper } from './useWallpaper';
@@ -30,22 +31,29 @@ function pixelSize(rendering: Rendering, options: WidgetOptions, order: string[]
 function useOrder(options: WidgetOptions): string[] {
   const tray = useWidgetsStore((s) => s.status?.trayIcons ?? 0);
   // Without icons the tray takes no room. Downloads and a voice chat are shown as they are while there is one.
-  const islands = options.islands.filter((id) => id !== 'tray' || tray > 0);
-  return options.appsInMiddle ? balanced(islands, tray, window.screen.width / SIZE[options.size]) : islands;
+  const islands = gathered(options.islands, options).filter((id) => id !== 'tray' || tray > 0);
+  return options.appsInMiddle ? balanced(islands, tray, window.screen.width / SIZE[options.size], together(options)) : islands;
 }
 
-function Island({ id, options, rendering }: { id: string; options: WidgetOptions; rendering: Rendering }) {
+function Section({ id, options, rendering }: { id: string; options: WidgetOptions; rendering: Rendering }) {
   const { icon: Icon } = islandInfo(id);
+  return islandLayer(rendering, id) ? (
+    <IslandPicture rendering={rendering} options={options} id={id} />
+  ) : (
+    <span style={{ display: 'grid', placeItems: 'center', height: u(40), width: u(46), color: css(rendering.layers.palette.text) }}>
+      <Icon size={u(18)} aria-hidden />
+    </span>
+  );
+}
+
+/** One pill, with its sections side by side if it has more than one. */
+function Island({ ids, options, rendering }: { ids: string[]; options: WidgetOptions; rendering: Rendering }) {
   return (
     <motion.div layout transition={springSoft} initial={{ opacity: 0, scale: 0.7 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.7 }}>
       <RealGlass rendering={rendering} options={options} radius={23}>
-        {islandLayer(rendering, id) ? (
-          <IslandPicture rendering={rendering} options={options} id={id} />
-        ) : (
-          <span style={{ display: 'grid', placeItems: 'center', height: u(40), width: u(46), color: css(rendering.layers.palette.text) }}>
-            <Icon size={u(18)} aria-hidden />
-          </span>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: u(2) }}>
+          {ids.map((id) => <Section key={id} id={id} options={options} rendering={rendering} />)}
+        </div>
       </RealGlass>
     </motion.div>
   );
@@ -56,11 +64,14 @@ function Islands({ options, order, rendering }: { options: WidgetOptions; order:
   // The last place of the button for the desktop is the corner of the screen.
   const corner = order.at(-1) === 'show-desktop';
   const islands = corner ? order.slice(0, -1) : order;
-  const apps = islands.indexOf('apps');
+  // The pill with the apps in it stands in the middle as a whole.
+  const one = together(options);
+  const middle = islands.filter((id) => id === 'apps' || one(id, 'apps'));
+  const apps = islands.indexOf(middle[0] ?? 'apps');
   const show = (ids: string[]) => (
     <AnimatePresence initial={false} mode="popLayout">
-      {ids.map((id) => (
-        <Island key={id} id={id} options={options} rendering={rendering} />
+      {runs(ids, options).map((all) => (
+        <Island key={all[0]} ids={all} options={options} rendering={rendering} />
       ))}
     </AnimatePresence>
   );
@@ -70,8 +81,8 @@ function Islands({ options, order, rendering }: { options: WidgetOptions; order:
   return (
     <>
       <div style={side('flex-end')}>{show(islands.slice(0, apps))}</div>
-      {show(['apps'])}
-      <div style={side('flex-start')}>{show(islands.slice(apps + 1))}</div>
+      {show(middle)}
+      <div style={side('flex-start')}>{show(islands.slice(apps + middle.length))}</div>
       {button}
     </>
   );

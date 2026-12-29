@@ -54,6 +54,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
   browser the first time the web is needed. The browser keeps the window size you last
   used: the small window is not passed on to the next one. Right-click the button for the
   other browsers and a private window.
+- **Combined widgets.** Put several widgets of the bar into one pill, each its own section:
+  disks, memory and processor, for example, or any others, in up to four pills. Click a
+  section and its panel grows out of the pill; click the next one and it slides in from its
+  side. Under Widgets > Bar.
 - **Notifications come one after another.** On the island for notifications each one drops
   down as a small round icon, opens and says it, while a ring around the icon runs down.
   Then it shrinks to the icon and flies back up, and it is the turn of the next one. A small

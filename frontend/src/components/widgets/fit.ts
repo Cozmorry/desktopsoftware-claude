@@ -1,4 +1,5 @@
 import type { WidgetOptions } from '../../types/widgets';
+import { together } from './groups';
 
 /** No smaller than that, or it could not be read. */
 export const LEAST_FIT = 0.7;
@@ -27,9 +28,10 @@ const centredNeeds = (islands: string[], tray: number) => 388 + 2 * (Math.max(..
 /**
  * The order in which the islands are shown on a screen of this width, with the
  * apps in the middle: what has no room on its side goes over to the end of the
- * other one, the outermost first.
+ * other one, the outermost first. `together`: two of them are in one pill,
+ * which goes as a whole or not at all.
  */
-export function balanced(islands: string[], tray: number, width: number): string[] {
+export function balanced(islands: string[], tray: number, width: number, together: (a: string, b: string) => boolean = () => false): string[] {
   let order = islands;
   while (order.includes('apps') && centredNeeds(order, tray) > width) {
     const apps = order.indexOf('apps');
@@ -41,8 +43,10 @@ export function balanced(islands: string[], tray: number, width: number): string
     const now = centredNeeds(order, tray);
     const next = from
       .map((k) => {
-        const rest = order.filter((_, index) => index !== k);
-        rest.splice(left ? end - 1 : 0, 0, order[k]!);
+        const block = order.filter((id) => id === order[k] || together(id, order[k]!));
+        if (block.includes('apps') || order.indexOf(block.at(-1)!) >= end) return order;
+        const rest = order.filter((id) => !block.includes(id));
+        rest.splice(left ? end - block.length : 0, 0, ...block);
         return rest;
       })
       .find((candidate) => centredNeeds(candidate, tray) < now);
@@ -60,11 +64,11 @@ export interface Fit {
 }
 
 /** `width`: of the screen, in the pixels a page has. */
-export function barFit(islands: string[], tray: number, options: Pick<WidgetOptions, 'size' | 'appsInMiddle'>, width: number): Fit {
+export function barFit(islands: string[], tray: number, options: Pick<WidgetOptions, 'size' | 'appsInMiddle' | 'combine' | 'groups'>, width: number): Fit {
   const room = width / SIZE[options.size];
   // Downloads are only there now and then, and the bar does not change its size for them.
   islands = islands.filter((id) => id !== 'downloads');
-  const needs = options.appsInMiddle ? centredNeeds(balanced(islands, tray, room), tray) : side(islands, tray) + 8;
+  const needs = options.appsInMiddle ? centredNeeds(balanced(islands, tray, room, together(options)), tray) : side(islands, tray) + 8;
   const wanted = needs <= room ? 1 : Math.floor((room / needs) * 100) / 100;
   return { size: Math.max(LEAST_FIT, wanted), full: wanted < LEAST_FIT };
 }

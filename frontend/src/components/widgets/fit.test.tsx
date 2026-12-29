@@ -7,7 +7,7 @@ import { Islands } from './Islands';
 import { ISLANDS } from './catalog';
 import { balanced, barFit, LEAST_FIT, smaller } from './fit';
 
-const NORMAL = { size: 'normal', appsInMiddle: true } as const;
+const NORMAL = { size: 'normal' as const, appsInMiddle: true, combine: false, groups: [] };
 const all = ISLANDS.map(({ id }) => id);
 
 describe('room on the bar', () => {

@@ -123,6 +123,8 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
   acts.rs, menu.rs).
 - The voice chat goes by the icon of Discord for who is muted or deafened, who speaks and whose
   microphone is only open, with the same signs on the bar (voice.rs, app.rs, state.rs, views/bar.rs).
+- Several islands can share one glass, as sections of it, with a panel that opens around them and
+  slides from one to the next (config.rs, layout.rs, overlay.rs, surface.rs, compose/glass.rs).
 - Notifications wait for each other, and the island for them comes and goes as a small round one with
   a ring that runs down (notes.rs, app.rs, overlay.rs, views/bar.rs, compose/parts.rs).
 - The app is told about the microphone of a call while it shows it, too (voiceview.rs, win.rs, app.rs).

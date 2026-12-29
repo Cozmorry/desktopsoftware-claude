@@ -6,6 +6,7 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { islandInfo, toggleIsland } from './catalog';
 import { barFit, smaller } from './fit';
 import type { Fit } from './fit';
+import { gathered } from './groups';
 
 /** Switches a widget on the bar, and asks first when there is no room for it. `dialog` has to be shown. */
 export function useIslandSwitch(options: WidgetOptions): { change: (id: string) => void; now: Fit; dialog: ReactNode } {
@@ -14,11 +15,12 @@ export function useIslandSwitch(options: WidgetOptions): { change: (id: string) 
   const tray = useWidgetsStore((s) => s.status?.trayIcons ?? 0);
   /** Switched on, but there is no room for it yet. */
   const [asking, setAsking] = useState<string | null>(null);
+  const toggled = (id: string) => gathered(toggleIsland(order, id), options);
   const fit = (islands: string[]) => barFit(islands, tray, options, window.screen.width);
   const now = fit(order);
-  const next = fit(asking ? toggleIsland(order, asking) : order);
+  const next = fit(asking ? toggled(asking) : order);
   const change = (id: string) => {
-    const islands = toggleIsland(order, id);
+    const islands = toggled(id);
     const size = options.shrink ? now.size : 1;
     if (!order.includes(id) && (fit(islands).size < size || fit(islands).full)) setAsking(id);
     else apply({ islands });
@@ -32,7 +34,7 @@ export function useIslandSwitch(options: WidgetOptions): { change: (id: string) 
       cancelLabel="Leave it off"
       onCancel={() => setAsking(null)}
       onConfirm={() => {
-        if (asking) apply({ islands: toggleIsland(order, asking), shrink: true });
+        if (asking) apply({ islands: toggled(asking), shrink: true });
         setAsking(null);
       }}
       body={

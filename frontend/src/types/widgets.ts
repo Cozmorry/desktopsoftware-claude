@@ -74,6 +74,10 @@ export interface WidgetOptions {
   magnify: boolean;
   /** What is on the bar, from left to right. */
   islands: string[];
+  /** Several widgets share one pill, as sections of it. */
+  combine: boolean;
+  /** Which ones, for each such pill. */
+  groups: string[][];
   music: boolean;
   timer: boolean;
   stash: boolean;

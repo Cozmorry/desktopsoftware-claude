@@ -6,8 +6,9 @@ import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions } from '../../types/widgets';
 import { Button, IconButton } from '../ui/Button';
 import { Switch } from '../ui/Switch';
-import { ISLANDS, islandInfo, moveIsland } from './catalog';
+import { ISLANDS, islandInfo } from './catalog';
 import { smaller } from './fit';
+import { gathered, moveInBar } from './groups';
 import { useIslandSwitch } from './useIslandSwitch';
 import { Note } from './WidgetsFrame';
 
@@ -29,7 +30,7 @@ const LIST = 'grid grid-cols-1 gap-x-10 xl:grid-cols-2';
 
 /** What is on the bar in its order, then what could be. */
 export function Islands({ options }: { options: WidgetOptions }) {
-  const order = options.islands;
+  const order = gathered(options.islands, options);
   const set = useWidgetsStore((s) => s.set);
   const { change, now, dialog } = useIslandSwitch(options);
   const off = ISLANDS.filter((island) => !order.includes(island.id)).map((island) => island.id);
@@ -53,7 +54,7 @@ export function Islands({ options }: { options: WidgetOptions }) {
       <ol className={LIST} aria-label="On the bar">
         {order.map((id, index) => {
           const { label, fixed } = islandInfo(id);
-          const [left, right] = [moveIsland(order, index, -1), moveIsland(order, index, 1)];
+          const [left, right] = [moveInBar(order, index, -1, options), moveInBar(order, index, 1, options)];
           return (
             <Item key={id} id={id} on>
               <span className="flex">
