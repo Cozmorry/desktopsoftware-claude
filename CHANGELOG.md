@@ -8,8 +8,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **Dynamic island.** A small black pill at the top of the screen for what goes on right
-  now: music, calls, voice chats, timer, downloads, messages and login codes,
+- **Dynamic island.** A tiny black pill at the top of the screen for what goes on right
+  now, with icons only: the cover and its bars, a ring, a dot. When something is new it
+  grows for a moment and says what, then shrinks again; or you let it show names all the
+  time. It knows music, calls, voice chats, timer, downloads, messages and login codes,
   appointments, headphones and other batteries, AI agents, the camera and the volume.
   Two of them share the pill, two more hang beside it, and with nothing to show it is
   gone. Click it or rest the pointer on it and it opens: the cover and the buttons of

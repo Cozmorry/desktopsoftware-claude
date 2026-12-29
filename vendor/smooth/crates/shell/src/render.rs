@@ -907,9 +907,12 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
             draw_sprite(p, &st.pal, &s.draw, s.r);
         }
         if let Some((r, c)) = out.wave {
+            // As wide as the compositor makes them.
+            let step = r.w / 5.0;
+            let w = (step * 0.62).max(2.0);
             for i in 0..5 {
                 let h = r.h * [0.45, 0.8, 1.0, 0.6, 0.3][i];
-                p.fill(rect(r.x + i as f32 * 5.6, r.cy() - h / 2.0, 3.4, h), 1.7, c);
+                p.fill(rect(r.x + i as f32 * step + (step - w) / 2.0, r.cy() - h / 2.0, w, h), w / 2.0, c);
             }
         }
         if let Some((r, t, s)) = &out.marquee {

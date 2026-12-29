@@ -11,7 +11,7 @@ use smooth_compose::{Align, Bitmap, TextStyle};
 use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::i18n::{capital, long_date, month, span, tr, weekday_short};
-use smooth_core::notch::{self as core, Activity, Look, Now, HIGH, IN_PILL};
+use smooth_core::notch::{self as core, Activity, Look, Now, Small, HIGH, IN_PILL, LITTLE};
 use smooth_core::{rect, Rect};
 use smooth_platform::batteries::Device;
 use smooth_platform::calls::Ringing;
@@ -35,6 +35,13 @@ const NAME: f32 = 12.5;
 const LINE: f32 = 11.0;
 /// On both sides of the line between two.
 const APART: f32 = 11.0;
+/// The same without text: at the ends, between a picture and its sign, on both sides of the line, and how large a picture is.
+const TIP: f32 = 8.0;
+const CLOSE: f32 = 7.0;
+const SPLIT: f32 = 9.0;
+const DOT: f32 = 22.0;
+/// The arrow that opens it.
+const ARROW: f32 = 11.0;
 /// Of a card.
 const PAD: f32 = 12.0;
 const HEAD: f32 = 24.0;
@@ -144,10 +151,10 @@ pub fn running(st: &State, now: Instant) -> Vec<Now> {
     v
 }
 /// The same, each by a name that changes when it is news: another song, another download.
-pub fn known(st: &State, now: Instant) -> Vec<String> {
+pub fn known(st: &State, now: Instant) -> Vec<core::Fact> {
     let mut out = vec![];
     for n in running(st, now) {
-        let mut put = |what: String| out.push(format!("{:?} {what}", n.what));
+        let mut put = |what: String| out.push((n.what, what));
         match n.what {
             Activity::Calls | Activity::Volume => {}
             Activity::Voice => put(st.voice.as_ref().map_or(String::new(), |v| v.name.into())),
@@ -198,9 +205,12 @@ enum Sign {
     Close(Act),
 }
 struct Item<'a> {
+    what: Activity,
     pic: Pic<'a>,
     name: String,
     line: String,
+    /// What is worth its room without the text, too.
+    word: Option<String>,
     /// Of the second line, if it is not a quiet one.
     tone: Option<Color>,
     sign: Sign,
@@ -250,7 +260,7 @@ fn download_line(d: &Download) -> String {
 /// `says`: it is being said, not only there.
 fn item<'a>(st: &'a State, c: &Palette, a: Activity, says: bool) -> Option<Item<'a>> {
     let open = Act::Notch(Do::Open(Tab::One(a)));
-    let of = |pic, name: String, line: String| Item { pic, name, line, tone: None, sign: Sign::None, join: None, act: open.clone() };
+    let of = |pic, name: String, line: String| Item { what: a, pic, name, line, word: None, tone: None, sign: Sign::None, join: None, act: open.clone() };
     Some(match a {
         Activity::Calls | Activity::Volume => return None,
         Activity::Voice => {
@@ -261,7 +271,8 @@ fn item<'a>(st: &'a State, c: &Palette, a: Activity, says: bool) -> Option<Item<
             let t = st.timer.as_ref()?;
             let left = t.left().as_secs_f32();
             let what = if t.paused.is_some() { tr("Paused") } else if t.focus { tr("Focus") } else { tr("Timer") };
-            of(Pic::Ring(if t.focus { g::FOCUS } else { g::TIMER }, left / t.total.max(1) as f32, c.accent), countdown(left.ceil() as i64), what.into())
+            let time = countdown(left.ceil() as i64);
+            Item { word: Some(time.clone()), ..of(Pic::Ring(if t.focus { g::FOCUS } else { g::TIMER }, left / t.total.max(1) as f32, c.accent), time, what.into()) }
         }
         Activity::Agents => {
             let all = waiting(st);
@@ -300,9 +311,11 @@ fn item<'a>(st: &'a State, c: &Palette, a: Activity, says: bool) -> Option<Item<
         Activity::Events => {
             let (start, title, link) = next_event(st)?;
             let left = minutes_to(st, start);
-            let when = if left > 0 { tr("in {}").replace("{}", &format!("{left} {}", tr("min"))) } else { tr("now").to_string() };
+            let time = format!("{left} {}", tr("min"));
+            let when = if left > 0 { tr("in {}").replace("{}", &time) } else { tr("now").to_string() };
+            let word = Some(if left > 0 { time } else { when.clone() });
             let join = link.filter(|_| left <= core::SOON).map(str::to_string);
-            Item { join, act: Act::Notch(Do::Open(Tab::Day)), ..of(Pic::Glyph(g::CALENDAR, c.accent), title.into(), when) }
+            Item { join, word, act: Act::Notch(Do::Open(Tab::Day)), ..of(Pic::Glyph(g::CALENDAR, c.accent), title.into(), when) }
         }
         Activity::Messages => {
             if let Some(k) = code(st).filter(|_| toast(st).is_none()) {
@@ -391,11 +404,153 @@ fn pill_width(sh: &Shared, items: &[Item], says: bool) -> f32 {
     all + items.len().saturating_sub(1) as f32 * (APART * 2.0 + 1.0) + END * 2.0 + end
 }
 
+// The pill without text.
+
+/// What is left of an activity then.
+enum Mark<'a> {
+    Pic,
+    /// A picture in a ring.
+    Level(u8, Color),
+    Wave,
+    Pause,
+    Mic(Mic),
+    Word(&'a str),
+}
+/// `alone`: nothing else is in the pill, so it also says which program it is.
+fn marks<'a>(i: &'a Item, alone: bool) -> Vec<Mark<'a>> {
+    let mut v = match (&i.sign, i.what) {
+        (Sign::Voice(mic), _) if alone => vec![Mark::Pic, Mark::Mic(*mic)],
+        (Sign::Voice(mic), _) => vec![Mark::Mic(*mic)],
+        (Sign::Wave(on), _) => vec![Mark::Pic, if *on { Mark::Wave } else { Mark::Pause }],
+        (Sign::Ring(p, col), _) => vec![Mark::Level(*p, *col)],
+        _ => vec![Mark::Pic],
+    };
+    v.extend(i.word.as_deref().map(Mark::Word));
+    v
+}
+fn mark_width(sh: &Shared, i: &Item, m: &Mark) -> f32 {
+    match m {
+        Mark::Pic if matches!(i.pic, Pic::Glyph(..)) => 18.0,
+        Mark::Pic | Mark::Level(..) => DOT,
+        // Five bars, with gaps that are all the same.
+        Mark::Wave => 20.0,
+        Mark::Pause => 11.0,
+        Mark::Mic(_) => 19.0,
+        Mark::Word(s) => sh.measure(&steady(s), NAME, 600, None).0.max(sh.measure(s, NAME, 600, None).0).ceil() + 1.0,
+    }
+}
+fn icon_width(sh: &Shared, i: &Item, alone: bool) -> f32 {
+    let all = marks(i, alone);
+    all.iter().map(|m| mark_width(sh, i, m)).sum::<f32>() + (all.len() - 1) as f32 * CLOSE
+}
+/// What has no place in the pill nor beside it, for the arrow.
+fn hidden(st: &State) -> Option<Tab> {
+    let first = st.notch.places.waiting.iter().find(|a| a.opens())?;
+    Some(if *first == Activity::Events { Tab::Day } else { Tab::One(*first) })
+}
+/// Text and round signs need more room at the end than a picture does.
+fn tip(m: Option<Mark>) -> f32 {
+    match m {
+        Some(Mark::Word(_)) => TIP + 4.0,
+        Some(Mark::Pause | Mark::Wave) => TIP + 3.0,
+        Some(Mark::Mic(_)) => TIP + 1.0,
+        _ => TIP,
+    }
+}
+fn icons_width(st: &State, sh: &Shared, items: &[Item]) -> f32 {
+    let alone = items.len() == 1;
+    let all: f32 = items.iter().map(|i| icon_width(sh, i, alone)).sum();
+    let ends = items.first().map_or(0.0, |i| tip(marks(i, alone).into_iter().next())) + if hidden(st).is_some() { SPLIT * 2.0 + 1.0 + ARROW + TIP + 3.0 } else { items.last().map_or(0.0, |i| tip(marks(i, alone).into_iter().last())) };
+    all + items.len().saturating_sub(1) as f32 * (SPLIT * 2.0 + 1.0) + ends
+}
+fn split(ui: &Ui, x: &mut f32) {
+    let h = ui.p.area().h;
+    ui.p.fill(rect(*x + SPLIT, h / 2.0 - 8.0, 1.0, 16.0), 0.0, ui.c.text.alpha(0.2));
+    *x += SPLIT * 2.0 + 1.0;
+}
+fn icons(ui: &mut Ui, items: &[Item]) {
+    let (st, c, h) = (ui.st, ui.c, ui.p.area().h);
+    let sh = ui.p.shared();
+    let alone = items.len() == 1;
+    let mut x = items.first().map_or(TIP, |i| tip(marks(i, alone).into_iter().next()));
+    for (n, i) in items.iter().enumerate() {
+        if n > 0 {
+            split(ui, &mut x);
+        }
+        let whole = rect(x, 0.0, icon_width(sh, i, alone), h);
+        // Nobody can read it, so it says all of it to those who listen.
+        let s = ui.spot(whole.inset(-5.0, 3.0), &format!("{}: {}", name(i.what), i.name), 11.0, i.act.clone());
+        s.detail = match &i.sign {
+            // How long a call lasts would be old by then: it is not painted again for that.
+            Sign::Voice(mic) => mic.off().unwrap_or_default().into(),
+            _ => i.line.clone(),
+        };
+        s.alt = Act::Open(What::Settings(Page::Notch));
+        for m in marks(i, alone) {
+            let w = mark_width(sh, i, &m);
+            let r = rect(x, 0.0, w, h).center(w, DOT);
+            match m {
+                Mark::Pic => {
+                    match (&i.pic, cover(st)) {
+                        (Pic::Cover, Some((b, _))) => ui.p.image(b, r, 6.0, 1.0),
+                        (Pic::Glyph(gl, col), _) => ui.p.icon(*gl, r, 16.0, *col),
+                        _ => picture(ui, &i.pic, r),
+                    }
+                    if i.what == Activity::Agents {
+                        ui.p.circle(r.right() - 1.0, r.y + 4.0, 3.5, c.warn);
+                    }
+                }
+                Mark::Level(p, col) => {
+                    ui.p.ring(r.cx(), r.cy(), DOT / 2.0 - 1.2, 2.4, p as f32 / 100.0, col, col.alpha(0.22));
+                    if let Pic::Glyph(gl, tone) = &i.pic {
+                        ui.p.icon(*gl, r, 10.5, *tone);
+                    }
+                }
+                Mark::Wave if st.look.animations => {
+                    ui.out.wave = Some((r.center(20.0, 14.0), tune(st, &c)));
+                    ui.out.dance = true;
+                }
+                Mark::Wave => still(ui, r.center(20.0, 14.0), tune(st, &c)),
+                Mark::Pause => ui.p.icon(g::PAUSE, r, 11.0, c.dim),
+                Mark::Mic(mic) => super::bar::voice_dot(ui, r, mic),
+                Mark::Word(s) => ui.center(s, rect(x, -0.5, w, h), NAME, 600, c.text),
+            }
+            x += w + CLOSE;
+        }
+        x -= CLOSE;
+    }
+    if let Some(tab) = hidden(st) {
+        split(ui, &mut x);
+        let r = rect(x, 0.0, ARROW, h);
+        ui.p.icon(g::DOWN, r.offset(0.0, 0.5), 9.5, c.dim);
+        let more: Vec<&str> = st.notch.places.waiting.iter().map(|a| name(*a)).collect();
+        let s = ui.spot(r.inset(-6.0, 3.0), tr("More"), 11.0, Act::Notch(Do::Open(tab)));
+        s.detail = more.join(", ");
+        s.alt = Act::Open(What::Settings(Page::Notch));
+    }
+}
+/// The form the pill has now: with names while there is something new, if it has none otherwise.
+pub fn pill(st: &State, now: Instant) -> Face {
+    if st.cfg.notch.small == Small::Text || st.notch.told.is_some_and(|t| t > now) {
+        Face::Pill
+    } else {
+        Face::Icons
+    }
+}
+/// How high the bubbles beside this are.
+pub fn beside(st: &State, f: &Face) -> f32 {
+    match f {
+        Face::Pill | Face::Moment => HIGH,
+        _ => st.cfg.notch.small.high(),
+    }
+}
+
 pub fn size(st: &State, sh: &Shared, f: &Face) -> (f32, f32) {
     let c = palette(st);
     match f {
         Face::Rest => (sh.measure(&steady(&st.clock(minutes(st.now))), NAME, 600, None).0.ceil() + 34.0, 26.0),
         Face::Bubble(_) => (HIGH, HIGH),
+        Face::Icons => (icons_width(st, sh, &in_pill(st, &c)).ceil(), LITTLE),
         Face::Ringing => (340.0, 72.0),
         Face::Pill => (pill_width(sh, &in_pill(st, &c), false).ceil(), HIGH),
         Face::Moment => match moment(st, Instant::now()) {
@@ -415,7 +570,7 @@ pub fn size(st: &State, sh: &Shared, f: &Face) -> (f32, f32) {
 pub fn radius(f: &Face) -> f32 {
     match f {
         Face::Rest => 12.0,
-        Face::Pill | Face::Bubble(_) => core::ROUND,
+        Face::Pill | Face::Icons | Face::Bubble(_) => core::ROUND,
         Face::Moment => core::ROUND + 2.0,
         Face::Ringing => 24.0,
         Face::Grown | Face::Open(_) => 28.0,
@@ -446,7 +601,7 @@ fn inside(st: &State, sh: &Shared, tab: Tab) -> f32 {
 
 pub fn title(st: &State, f: &Face) -> String {
     let what = match f {
-        Face::Rest | Face::Pill => None,
+        Face::Rest | Face::Pill | Face::Icons => None,
         Face::Bubble(a) => Some(*a),
         Face::Open(t) => t.activity(),
         Face::Ringing => Some(Activity::Calls),
@@ -607,18 +762,19 @@ fn bubble(ui: &mut Ui, a: Activity) {
     let (st, c) = (ui.st, ui.c);
     let r = ui.p.area();
     // It hangs from the edge, so its middle seems to be a little lower.
-    let r = r.center(24.0, 24.0);
+    let k = if r.h < HIGH { DOT } else { 24.0 };
+    let r = r.center(k, k);
     let Some(i) = item(st, &c, a, false) else { return };
     let s = ui.spot(ui.p.area().inset(3.0, 3.0), &format!("{}: {}", name(a), i.name), 13.0, i.act.clone());
     s.detail = i.line.clone();
     s.alt = Act::Open(What::Settings(Page::Notch));
     match (&i.pic, &i.sign) {
         (Pic::Glyph(gl, col), Sign::Ring(p, tone)) => {
-            ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, *p as f32 / 100.0, *tone, tone.alpha(0.2));
+            ui.p.ring(r.cx(), r.cy(), k / 2.0 - 1.2, 2.4, *p as f32 / 100.0, *tone, tone.alpha(0.2));
             ui.p.icon(*gl, r, 11.0, *col);
         }
         (Pic::Cover, _) => match cover(st) {
-            Some((b, _)) => ui.p.image(b, r, 7.0, 1.0),
+            Some((b, _)) => ui.p.image(b, r, k * 0.29, 1.0),
             None => picture(ui, &i.pic, r),
         },
         (Pic::Glyph(gl, col), _) => ui.p.icon(*gl, r, 15.0, *col),
@@ -652,6 +808,10 @@ pub fn draw(ui: &mut Ui, f: &Face) {
         Face::Pill => {
             let items = in_pill(st, &c);
             line_up(ui, &items, false)
+        }
+        Face::Icons => {
+            let items = in_pill(st, &c);
+            icons(ui, &items)
         }
         Face::Bubble(a) => bubble(ui, *a),
         Face::Moment => match moment(st, Instant::now()) {
@@ -1158,13 +1318,15 @@ pub fn facts(st: &State, f: &Face) -> String {
                     format!("{}{}{:?}", n.id, has(st.sender(n)), n.face.as_ref().map(|f| has(format!("{}{}", crate::icons::FACE, f.path))))
                 }
             };
-            out += &format!("{pic}|{}|{}|{:?}|{sign}|{:?};", i.name, i.line, i.tone, i.join);
+            // The line cannot be seen there, and seconds and speeds in it would only make work.
+            let line = if *f == Face::Icons { i.word.as_deref().unwrap_or_default() } else { &i.line };
+            out += &format!("{pic}|{}|{line}|{:?}|{sign}|{:?};", i.name, i.tone, i.join);
         }
     };
     match f {
         Face::Rest => out += &st.clock(minutes(st.now)),
         Face::Bubble(a) => line(*a, false),
-        Face::Pill => st.notch.places.pill.iter().for_each(|a| line(*a, false)),
+        Face::Pill | Face::Icons => st.notch.places.pill.iter().for_each(|a| line(*a, false)),
         Face::Moment => match moment(st, now) {
             Some(Activity::Volume) => out += &format!("{:?}", (st.sound.volume, st.sound.muted)),
             Some(a) => line(a, true),
@@ -1183,7 +1345,7 @@ pub fn facts(st: &State, f: &Face) -> String {
 /// Another page of these fades into the place of the one before.
 pub fn key(st: &State, f: &Face) -> String {
     match f {
-        Face::Pill => format!("pill{:?}{:?}", st.notch.places.pill, st.notch.places.pill.contains(&Activity::Music).then(|| track(st).map(|t| &t.title))),
+        Face::Pill | Face::Icons => format!("{f:?}{:?}{:?}", st.notch.places.pill, st.notch.places.pill.contains(&Activity::Music).then(|| track(st).map(|t| &t.title))),
         Face::Moment => {
             let which = toast(st).map(|t| (t.note.id, &t.note.title, &t.note.body));
             format!("moment{:?}{which:?}{:?}", moment(st, Instant::now()), st.notch.says.as_ref().map(|s| &s.0))

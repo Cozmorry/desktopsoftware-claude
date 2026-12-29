@@ -467,7 +467,7 @@ fn rows(l: &mut List, p: Page) {
         }
         // Utility: the island at the top of the screen.
         Page::Notch => {
-            use smooth_core::notch::{Activity, Look as Kind, Notch, Screens, When};
+            use smooth_core::notch::{Activity, Look as Kind, Notch, Screens, Small, When};
             l.toggle(tr("Dynamic island"), tr("At the top of the screen, for what goes on right now"), cfg.notch.on, |c| c.notch.on ^= true);
             if cfg.notch.on || l.find.is_some() {
                 l.section(tr("What it shows"));
@@ -487,6 +487,7 @@ fn rows(l: &mut List, p: Page) {
                 l.pick(tr("How long it stays"), tr("For news, and when it says something"), picks!(cfg.notch.seconds, notch.seconds; tr("5 s") => 5, tr("10 s") => 10, tr("20 s") => 20, tr("30 s") => 30));
                 l.toggle(tr("Calls over full screen"), tr("Everything else waits until a game or a video is over"), cfg.notch.games, |c| c.notch.games ^= true);
                 l.section(tr("Appearance"));
+                l.pick(tr("What the pill shows"), tr("With icons only, it says for a moment what is new"), picks!(cfg.notch.small, notch.small; tr("Icons only") => Small::Icons, tr("Icons and text") => Small::Text));
                 l.pick(tr("Background"), "", picks!(cfg.notch.look, notch.look; tr("Black") => Kind::Black, tr("Glass") => Kind::Glass));
                 if let Some(mut q) = l.row(tr("Size"), "", 280.0) {
                     let (least, most) = Notch::SIZE;

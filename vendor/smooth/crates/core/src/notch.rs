@@ -75,6 +75,24 @@ pub enum When {
     /// For `seconds` after something has begun or changed.
     News,
 }
+/// What there is of each in the pill.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Small {
+    /// Its picture and its sign. What is new is told with its name for a moment.
+    #[default]
+    Icons,
+    /// Its name and a line below it as well.
+    Text,
+}
+impl Small {
+    pub fn high(self) -> f32 {
+        match self {
+            Small::Icons => LITTLE,
+            Small::Text => HIGH,
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Look {
@@ -100,12 +118,13 @@ pub struct Notch {
     pub bar_too: bool,
     /// Calls may come through while something is full screen.
     pub games: bool,
+    pub small: Small,
     pub look: Look,
     pub size: f32,
 }
 impl Default for Notch {
     fn default() -> Self {
-        Self { on: false, show: Activity::ALL.to_vec(), screens: Screens::Main, when: When::Running, seconds: 10, hover: true, bar_too: false, games: false, look: Look::Black, size: 1.0 }
+        Self { on: false, show: Activity::ALL.to_vec(), screens: Screens::Main, when: When::Running, seconds: 10, hover: true, bar_too: false, games: false, small: Small::Icons, look: Look::Black, size: 1.0 }
     }
 }
 /// A newer version may know more of them. What this one does not know is left out, and the rest stays.
@@ -264,8 +283,9 @@ impl View {
     }
 }
 
-/// How high the pill is, and how wide a bubble. All sizes are units of the interface.
+/// How high the pill is, and how wide a bubble, with text and without. All sizes are units of the interface.
 pub const HIGH: f32 = 38.0;
+pub const LITTLE: f32 = 34.0;
 /// Between the pill and a bubble, and between two of those.
 pub const GAP: f32 = 7.0;
 /// What stays free at the sides of a screen.
@@ -282,15 +302,15 @@ pub struct Group {
     pub bubbles: Vec<Rect>,
 }
 /// `size`: of the form it has now. The pill and its bubbles together have the middle of the screen, and whatever the pill
-/// turns into keeps the middle of the pill. `y`: the edge it hangs from.
-pub fn arrange(size: (f32, f32), bubbles: usize, w: f32, y: f32) -> Group {
-    let beside = |n: usize| n as f32 * (HIGH + GAP);
+/// turns into keeps the middle of the pill. `high`: of a bubble, `y`: the edge it hangs from.
+pub fn arrange(size: (f32, f32), bubbles: usize, high: f32, w: f32, y: f32) -> Group {
+    let beside = |n: usize| n as f32 * (high + GAP);
     let middle = w / 2.0 - beside(bubbles) / 2.0;
     // Whole units, so that text stays sharp.
     let x = (middle - size.0 / 2.0).round();
     let x = x.min(w - MARGIN - beside(bubbles) - size.0).max(MARGIN);
     let main = rect(x, y, size.0, size.1);
-    let bubbles = (0..bubbles).map(|n| rect(main.right() + GAP + beside(n), y, HIGH, HIGH)).collect();
+    let bubbles = (0..bubbles).map(|n| rect(main.right() + GAP + beside(n), y, high, high)).collect();
     Group { main, bubbles }
 }
 
@@ -300,10 +320,16 @@ pub fn doorstep(w: i32, scale: f32) -> (i32, i32) {
     (w / 2 - half, w / 2 + half)
 }
 
-/// What goes on, each by a name of its own, now and the last time. Is there anything that was not there? Something that is
-/// over is no news.
-pub fn news(was: &[String], is: &[String]) -> bool {
-    is.iter().any(|i| !was.contains(i))
+/// Something that goes on, by a name of its own.
+pub type Fact = (Activity, String);
+/// What goes on now and the last time. Of what is there anything that was not there? Something that is over is no news.
+pub fn news(was: &[Fact], is: &[Fact]) -> Vec<Activity> {
+    is.iter().filter(|i| !was.contains(i)).map(|i| i.0).collect()
+}
+/// How long the pill tells that with names, in seconds. Another song is not worth as much as the rest.
+pub fn told_for(seconds: u32, new: &[Activity]) -> u64 {
+    let most = if new.iter().all(|a| *a == Activity::Music) { 5 } else { Notch::SECONDS.1 };
+    seconds.min(most) as u64
 }
 /// How long something stays in the pill that is over, but that nobody may have seen yet, in seconds.
 pub fn stays_for(a: Activity) -> u64 {
@@ -411,11 +437,11 @@ mod tests {
     fn it_stands_in_the_middle_and_keeps_its_own() {
         let (pill, w) = (236.0, 1920.0);
         for n in 0..=2 {
-            let g = arrange((pill, HIGH), n, w, 0.0);
+            let g = arrange((pill, HIGH), n, HIGH, w, 0.0);
             let right = g.bubbles.last().map_or(g.main.right(), Rect::right);
             assert!(((g.main.x + right) / 2.0 - w / 2.0).abs() <= 1.0, "{n} bubbles");
             // It opens and closes around the same middle.
-            let open = arrange((560.0, 160.0), n, w, 0.0);
+            let open = arrange((560.0, 160.0), n, HIGH, w, 0.0);
             assert!((open.main.cx() - g.main.cx()).abs() <= 1.0);
             assert_eq!(open.main.y, 0.0);
             for v in [&g, &open] {
@@ -430,10 +456,10 @@ mod tests {
     #[test]
     fn it_stays_on_a_narrow_screen() {
         for w in [600.0, 640.0, 800.0] {
-            let g = arrange(MOST, 2, w, 0.0);
+            let g = arrange(MOST, 2, HIGH, w, 0.0);
             assert!(g.main.x >= MARGIN, "{g:?} on {w}");
         }
-        let g = arrange(MOST, 2, 700.0, 0.0);
+        let g = arrange(MOST, 2, HIGH, 700.0, 0.0);
         assert!(g.bubbles[1].right() <= 700.0 - MARGIN + 0.5);
     }
     #[test]
@@ -461,12 +487,18 @@ mod tests {
     }
     #[test]
     fn only_what_begins_or_changes_is_news() {
-        let v = |all: &[&str]| all.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert!(news(&v(&[]), &v(&["song a"])));
-        assert!(!news(&v(&["song a"]), &v(&["song a"])), "it only goes on");
-        assert!(news(&v(&["song a"]), &v(&["song b"])) && news(&v(&["song a"]), &v(&["load 1", "song a"])));
-        assert!(!news(&v(&["load 1", "song a"]), &v(&["song a"])), "one is over");
-        assert!(!news(&v(&["load 1", "song a"]), &v(&["song a", "load 1"])), "in another order");
+        let v = |all: &[(Activity, &str)]| all.iter().map(|s| (s.0, s.1.to_string())).collect::<Vec<_>>();
+        let (a, b, load) = ((Music, "a"), (Music, "b"), (Downloads, "1"));
+        assert_eq!(news(&v(&[]), &v(&[a])), [Music]);
+        assert!(news(&v(&[a]), &v(&[a])).is_empty(), "it only goes on");
+        assert_eq!((news(&v(&[a]), &v(&[b])), news(&v(&[a]), &v(&[load, a]))), (vec![Music], vec![Downloads]));
+        assert!(news(&v(&[load, a]), &v(&[a])).is_empty(), "one is over");
+        assert!(news(&v(&[load, a]), &v(&[a, load])).is_empty(), "in another order");
+    }
+    #[test]
+    fn another_song_is_told_only_briefly() {
+        assert_eq!((told_for(10, &[Music]), told_for(3, &[Music])), (5, 3));
+        assert_eq!((told_for(10, &[Downloads]), told_for(60, &[Music, Voice])), (10, 60));
     }
     #[test]
     fn a_strange_file_does_no_harm() {
@@ -481,6 +513,7 @@ mod tests {
         assert_eq!((read("size = 9.0").size, read("size = 0.1").size, read("size = nan").size), (1.4, 0.8, 1.0));
         assert_eq!((read("seconds = 0").seconds, read("seconds = 900").seconds, read("").seconds), (3, 60, 10));
         assert_eq!((read("when = \"news\"").when, read("when = \"always\"").when, read("").when), (When::News, When::Always, When::Running));
+        assert_eq!((read("small = \"text\"").small, read("").small), (Small::Text, Small::Icons));
         let n = read("on = true\nscreens = \"every\"\nlook = \"glass\"");
         assert_eq!((n.on, n.screens, n.look, n.hover), (true, Screens::Every, Look::Glass, true));
         assert_eq!(read(&toml::to_string(&n).unwrap()), n);

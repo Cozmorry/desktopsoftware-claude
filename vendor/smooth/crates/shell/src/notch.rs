@@ -63,6 +63,8 @@ pub enum Face {
     /// The time.
     Rest,
     Pill,
+    /// The same without text.
+    Icons,
     Bubble(Activity),
     /// Something is said.
     Moment,
@@ -146,8 +148,10 @@ pub struct NotchState {
     /// Messages nobody has looked at, by their numbers, and when they came.
     pub fresh: Vec<(u32, Instant)>,
     /// What went on the last time, and until when something of it is new.
-    known: Vec<String>,
+    known: Vec<core::Fact>,
     news: Option<Instant>,
+    /// Until when the pill has names for that.
+    pub told: Option<Instant>,
     /// When the music stopped.
     pub paused: Option<Instant>,
     /// When the battery of a device, or that of this computer, became low.
@@ -339,7 +343,7 @@ impl Pane {
         let face = match view {
             View::Away => None,
             View::Rest => Some(Face::Rest),
-            View::Pill => Some(Face::Pill),
+            View::Pill => Some(view::pill(st, Instant::now())),
             View::Moment if st.notch.grown && st.notch.on == self.m.id && scene.moment == Some(Activity::Messages) => Some(Face::Grown),
             View::Moment => Some(Face::Moment),
             View::Open => open.map(Face::Open),
@@ -355,7 +359,7 @@ impl Pane {
         let sh = gfx.shared.clone();
         let what = What::Notch(face);
         let beside = if view.has_bubbles() { st.notch.places.beside(open.and_then(Tab::activity)) } else { vec![] };
-        let g = arrange(view::size(st, &sh, &face), beside.len(), self.ctx.w, if self.floats { BELOW } else { 0.0 });
+        let g = arrange(view::size(st, &sh, &face), beside.len(), view::beside(st, &face), self.ctx.w, if self.floats { BELOW } else { 0.0 });
         let cx = Cx { gfx, st, motion, ctx: self.ctx, scale: self.k, lens: &self.lens };
         let turned = self.gone.take().is_some();
         let hidden = self.main.is_none();
@@ -650,7 +654,7 @@ impl App {
     /// A second hand is needed: something with seconds on it can be seen.
     pub fn notch_counts(&self) -> bool {
         let n = &self.st.notch;
-        self.notch.seen() && (n.open == Some(Tab::One(Activity::Music)) && view::track(&self.st).is_some_and(|t| t.playing) || self.st.voice.is_some() && n.places.all().any(|a| a == Activity::Voice))
+        self.notch.seen() && (n.open == Some(Tab::One(Activity::Music)) && view::track(&self.st).is_some_and(|t| t.playing) || self.st.voice.is_some() && n.places.all().any(|a| a == Activity::Voice) && (n.open.is_some() || view::pill(&self.st, Instant::now()) == Face::Pill))
     }
     /// The panel of the voice chat is open here.
     pub fn notch_listens(&self) -> (bool, bool) {
@@ -757,13 +761,23 @@ impl App {
         // New things, and those somebody points at, are there for a while.
         let known = view::known(&self.st, now);
         let stays = Duration::from_secs(self.st.cfg.notch.seconds as u64);
+        let watched = self.notch.hover.is_some() || self.st.notch.open.is_some();
         let n = &mut self.st.notch;
-        if core::news(&n.known, &known) {
-            n.news = Some(now + stays);
+        // A sample says by itself how long it is there, and what went on before it is no news after it.
+        if n.sample.is_none() {
+            let new = core::news(&n.known, &known);
+            if !new.is_empty() {
+                n.news = Some(now + stays);
+            }
+            // Nothing gets another place under the pointer.
+            if !watched && new.iter().any(|a| n.places.pill.contains(a)) {
+                n.told = n.told.max(Some(now + Duration::from_secs(core::told_for(self.st.cfg.notch.seconds, &new))));
+            }
+            n.known = known;
         }
-        n.known = known;
-        if self.notch.hover.is_some() || n.open.is_some() {
+        if watched {
             n.news = n.news.max(Some(now + CHECK * 2));
+            n.told = n.told.filter(|t| *t > now).map(|t| t.max(now + CHECK * 2));
         }
         if n.open.and_then(Tab::activity).is_some_and(|a| !view::has(&self.st, a)) {
             self.st.notch.open = None;
@@ -997,6 +1011,7 @@ impl App {
         let mut s = view::sample(what);
         s.until = Some(Instant::now() + Duration::from_secs(8));
         self.st.notch.sample = Some(Box::new(s));
+        self.st.notch.told = Some(Instant::now() + Duration::from_secs(4));
         self.notch.sure = false;
         self.dirty |= topic::VIEW;
     }
@@ -1040,6 +1055,7 @@ impl App {
             after(n.empty, Activity::Charging),
             n.fresh.first().map(|f| f.1 + Duration::from_secs(self.st.cfg.notch.seconds as u64)),
             n.news,
+            n.told,
             self.notch.from,
         ];
         let soon = all.into_iter().flatten().filter(|t| *t > now);
@@ -1552,6 +1568,15 @@ mod tests {
                 rest(&mut p, Duration::from_millis(ms));
                 picture(&p, &format!("white-{n}"));
             }
+            // It grows to say something, and shrinks again.
+            for (name, told) in [("told", Some(Instant::now() + second * 60)), ("back", None)] {
+                st.notch.told = told;
+                go(&mut p, &mut st, Scene::default());
+                for (n, ms) in [30, 50, 80, 500].into_iter().enumerate() {
+                    rest(&mut p, Duration::from_millis(ms));
+                    picture(&p, &format!("white-{name}-{n}"));
+                }
+            }
             st.notch.open = Some(Tab::One(Activity::Music));
             go(&mut p, &mut st, Scene { open: true, ..Default::default() });
             for (n, ms) in [30, 40, 60, 60, 500].into_iter().enumerate() {
@@ -1566,8 +1591,11 @@ mod tests {
         for round in 0..12 * twelve {
             render::downloads(&mut st, round % 3 + 1);
             st.timer = (round % 2 == 0).then(|| Timer { total: 600, ends: Instant::now() + second * 300, paused: None, focus: false });
-            go(&mut p, &mut st, Scene::default());
-            rest(&mut p, Duration::from_millis([400, 90, 20][round % 3]));
+            for told in [true, false] {
+                st.notch.told = told.then(|| Instant::now() + second * 60);
+                go(&mut p, &mut st, Scene::default());
+                rest(&mut p, Duration::from_millis([200, 90, 20][round % 3]));
+            }
             st.notch.open = Some(if round % 2 == 0 { Tab::One(Activity::Downloads) } else { Tab::One(Activity::Music) });
             paint.push(go(&mut p, &mut st, Scene { open: true, ..Default::default() }));
             rest(&mut p, Duration::from_millis(120));

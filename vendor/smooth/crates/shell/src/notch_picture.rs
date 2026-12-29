@@ -20,11 +20,18 @@ use windows::core::Result;
 #[cfg(test)]
 pub const ALL: &[&str] = &[
     "rest", "music", "paused", "two", "four", "download", "downloads", "timer", "voice", "muted", "agent", "event", "message", "messages", "code", "copied", "volume", "battery", "low", "charging", "camera", "call", "call-hide",
-    "open-music", "open-day", "open-download", "open-downloads", "open-timer", "open-voice", "open-agents", "open-message", "open-devices", "open-battery", "open-camera", "grown",
+    "small-music", "small-paused", "small-two", "small-four", "small-six", "small-download", "small-downloads", "small-timer", "small-voice", "small-alone", "small-muted", "small-silent", "small-agent", "small-event", "small-messages", "small-code",
+    "small-low", "small-camera", "open-music", "open-day", "open-download", "open-downloads", "open-timer", "open-voice", "open-agents", "open-message", "open-devices", "open-battery", "open-camera", "grown",
 ];
 
-/// Put a made-up day into that form.
+/// Put a made-up day into that form. `small-` before the name of a pill: without its text.
 fn scene(st: &mut State, name: &str) -> Option<Face> {
+    match name.strip_prefix("small-") {
+        Some(name) => form(st, name).filter(|f| *f == Face::Pill).map(|_| Face::Icons),
+        None => form(st, name),
+    }
+}
+fn form(st: &mut State, name: &str) -> Option<Face> {
     let now = Instant::now();
     let soon = now + Duration::from_secs(60);
     // Only what the picture is about goes on.
@@ -63,6 +70,19 @@ fn scene(st: &mut State, name: &str) -> Option<Face> {
             st.timer = timer(1040.0, true);
             Face::Pill
         }
+        "six" => {
+            st.track = track;
+            render::downloads(st, 1);
+            render::call(st, false);
+            st.timer = timer(1040.0, true);
+            st.in_use.camera = vec!["MSEdge".into()];
+            (st.notes, st.notch.fresh) = (notes, vec![(1, now)]);
+            Face::Pill
+        }
+        "alone" => {
+            render::call(st, false);
+            Face::Pill
+        }
         "download" | "open-download" => {
             render::downloads(st, 1);
             if name == "download" {
@@ -88,8 +108,11 @@ fn scene(st: &mut State, name: &str) -> Option<Face> {
                 Face::Open(one(Activity::Timer))
             }
         }
-        "voice" | "muted" | "open-voice" => {
+        "voice" | "muted" | "silent" | "open-voice" => {
             render::call(st, name == "muted");
+            if name == "silent" {
+                st.voice.iter_mut().for_each(|v| v.talking = false);
+            }
             st.track = track;
             if name == "open-voice" {
                 Face::Open(one(Activity::Voice))
@@ -197,7 +220,7 @@ fn group(gfx: &Gfx, st: &mut State, face: Face, w: f32) -> Vec<(Face, Rect)> {
     };
     let scene = Scene { open: matches!(face, Face::Open(_)), running: true, ringing: face == Face::Ringing, ..Default::default() };
     let beside = if View::of(scene).has_bubbles() && face != Face::Rest { st.notch.places.beside(open) } else { vec![] };
-    let g = arrange(look::size(st, &gfx.shared, &face), beside.len(), w, 0.0);
+    let g = arrange(look::size(st, &gfx.shared, &face), beside.len(), look::beside(st, &face), w, 0.0);
     [(face, g.main)].into_iter().chain(beside.into_iter().map(Face::Bubble).zip(g.bubbles)).collect()
 }
 
@@ -310,7 +333,7 @@ mod tests {
                 let all = group(&gfx, &mut st, face, WIDE);
                 let (w, h) = (all[0].1.w, all[0].1.h);
                 assert!(w <= smooth_core::notch::MOST.0 && h <= smooth_core::notch::MOST.1, "{name}: {w} × {h}");
-                assert!(w >= 40.0 && h >= 20.0, "{name}: {w} × {h}");
+                assert!(w >= 34.0 && h >= 20.0, "{name}: {w} × {h}");
                 let (p, _) = paint(&gfx, &mut st, face, 1.0, true).unwrap();
                 assert!(p.bgra.iter().any(|b| *b > 0));
                 // What it was painted from says when to paint it again, and is the same as long as nothing happens.
@@ -336,6 +359,12 @@ mod tests {
         assert!(changed("music", &|st| st.track.as_mut().unwrap().title = "Slow Trains".into()));
         assert!(changed("rest", &|st| st.now += 60) && !changed("rest", &|st| st.now += 1));
         assert!(changed("download", &|st| st.downloads[0].done += 1 << 30));
+        let slower: &dyn Fn(&mut State) = &|st| st.downloads[0].history.iter_mut().for_each(|v| *v /= 3.0);
+        assert!(changed("download", slower) && !changed("small-download", slower), "nobody can read the time left there");
+        assert!(changed("small-timer", &|st| st.timer.as_mut().unwrap().ends += Duration::from_secs(5)));
+        assert!(changed("small-music", &|st| st.track.as_mut().unwrap().playing = false));
+        let longer: &dyn Fn(&mut State) = &|st| st.voice.as_mut().unwrap().since -= Duration::from_secs(5);
+        assert!(changed("voice", longer) && !changed("small-voice", longer));
         assert!(!changed("music", &|st| st.stats.cpu = 0.9));
     }
     #[test]
@@ -346,7 +375,7 @@ mod tests {
         let mut was = look::known(&st, now);
         let mut news = |st: &State| {
             let is = look::known(st, now);
-            smooth_core::notch::news(&std::mem::replace(&mut was, is.clone()), &is)
+            !smooth_core::notch::news(&std::mem::replace(&mut was, is.clone()), &is).is_empty()
         };
         let song = |st: &mut State, f: &dyn Fn(&mut os::media::Track)| f(st.track.as_mut().unwrap());
         song(&mut st, &|t| t.position += 9.0);

@@ -411,6 +411,12 @@ const FIELDS: &[Field] = &[
     field("notchBarToo", "notch", "bar_too", Kind::Switch(false)),
     field("notchGames", "notch", "games", Kind::Switch(false)),
     field(
+        "notchSmall",
+        "notch",
+        "small",
+        Kind::Choice(&["icons", "text"]),
+    ),
+    field(
         "notchLook",
         "notch",
         "look",

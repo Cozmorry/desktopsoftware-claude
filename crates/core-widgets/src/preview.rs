@@ -38,6 +38,12 @@ const VIEWS: &[&str] = &[
     "widget-downloads-many",
     "note",
     // The dynamic island, each as one picture, in black and as glass.
+    "notch-small-two",
+    "notch-small-two:glass",
+    "notch-small-four",
+    "notch-small-four:glass",
+    "notch-small-download",
+    "notch-small-download:glass",
     "notch-two",
     "notch-two:glass",
     "notch-four",
