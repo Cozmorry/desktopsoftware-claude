@@ -76,6 +76,9 @@ pub struct Filter {
     win: Option<u32>,
     /// Tab was pressed and handed over since Alt went down.
     switched: bool,
+    /// Windows got the Tab, and has its own switcher open until Alt goes up.
+    /// The next Tab is for that one, too, or there would be two.
+    windows_has: bool,
     /// Keys whose press was handed over. Their release goes the same way, or
     /// they would stay down for somebody.
     given: [bool; 256],
@@ -86,6 +89,7 @@ impl Default for Filter {
         Self {
             win: None,
             switched: false,
+            windows_has: false,
             given: [false; 256],
         }
     }
@@ -113,6 +117,19 @@ impl Filter {
         })
     }
 
+    /// The widgets didn't take this press in time, so it goes to Windows.
+    pub fn lost(&mut self, key: u8, down: bool) {
+        if key == TAB && down {
+            (self.switched, self.windows_has) = (false, true);
+        }
+    }
+
+    /// The switcher of the widgets is open and this key could only have been
+    /// for it. Even without an answer Windows is better not given it.
+    pub fn belongs_to_switcher(&self, key: u8, wants: Wants) -> bool {
+        self.switched && wants.switching && !is_alt(key)
+    }
+
     fn pressed(&mut self, key: u8, held: Held, wants: Wants, time: u32) -> bool {
         if is_win(key) {
             let wanted = wants.win || wants.clips;
@@ -128,7 +145,8 @@ impl Filter {
             // with the keys that are handed over.
             return false;
         }
-        if key == TAB && held.alt && wants.alt_tab {
+        self.windows_has &= held.alt;
+        if key == TAB && held.alt && wants.alt_tab && !self.windows_has {
             self.switched = true;
             return true;
         }
@@ -142,6 +160,7 @@ impl Filter {
             self.win = None;
         }
         if is_alt(key) {
+            self.windows_has = false;
             // Letting go of Alt chooses the window.
             return std::mem::take(&mut self.switched) || wants.switching || given;
         }
@@ -161,7 +180,7 @@ fn is_win(key: u8) -> bool {
     matches!(key, LEFT_WIN | RIGHT_WIN)
 }
 
-fn is_alt(key: u8) -> bool {
+pub fn is_alt(key: u8) -> bool {
     matches!(key, 0x12 | 0xA4 | 0xA5)
 }
 
@@ -435,6 +454,36 @@ mod tests {
             assert_eq!(keyboard.tap(key, ALL), [true; 2]);
             assert_eq!(keyboard.tap(key, off), [false; 2]);
         }
+    }
+
+    #[test]
+    fn a_tab_that_windows_got_is_followed_by_the_next_ones() {
+        let mut keyboard = Keyboard::default();
+        keyboard.play(ALL, &[(ALT, true), (TAB, true)]);
+        assert!(!keyboard.filter.belongs_to_switcher(TAB, ALL));
+        keyboard.filter.lost(TAB, true);
+        assert!(!keyboard.filter.belongs_to_switcher(TAB, OPEN));
+        keyboard.event(TAB, false, ALL);
+        assert_eq!(keyboard.tap(TAB, ALL), [false; 2]);
+        assert_eq!(keyboard.play(ALL, &[(ALT, false)]), [false]);
+        // And then it is theirs again.
+        let events = [(ALT, true), (TAB, true), (TAB, false), (ALT, false)];
+        assert_eq!(keyboard.play(ALL, &events), [false, true, true, true]);
+        // Also when the release of Alt was not seen.
+        keyboard.play(ALL, &[(ALT, true), (TAB, true)]);
+        keyboard.filter.lost(TAB, true);
+        keyboard.held.alt = false;
+        keyboard.tap(0x41, ALL);
+        assert_eq!(keyboard.play(ALL, &events), [false, true, true, true]);
+    }
+
+    #[test]
+    fn keys_of_the_open_switcher_are_known() {
+        let mut keyboard = Keyboard::default();
+        keyboard.play(ALL, &[(ALT, true), (TAB, true), (TAB, false)]);
+        assert!(keyboard.filter.belongs_to_switcher(TAB, OPEN));
+        assert!(!keyboard.filter.belongs_to_switcher(TAB, ALL), "not yet");
+        assert!(!keyboard.filter.belongs_to_switcher(ALT, OPEN));
     }
 
     #[test]

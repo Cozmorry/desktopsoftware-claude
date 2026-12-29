@@ -164,6 +164,10 @@ Changes to Smooth 0.6.0 for Windows All-in-One Utility
   this comes with hands them over while it runs as administrator, and brings windows to the front
   there (new: platform/above.rs; keys.rs, util.rs, wins.rs, app.rs, input.rs). Pasting into such a
   program says that Ctrl+V does it (clips.rs).
+- The keys are watched anew whenever another window comes to the front, as other programs and Windows
+  itself can stop the hook. A key that waited too long is for Windows alone, and one the app hands over
+  counts only once it is confirmed. If the switcher of Windows opens nevertheless, switcher.txt says so
+  (keys.rs, above.rs, wins.rs, input.rs, hall.rs).
 - Alt+Tab in space does without what a single window cannot give, is tried again at once when it
   fails, and never gives up for good; switcher.txt says why the grid was shown (stage.rs, gfx.rs,
   hall.rs, overlay.rs).

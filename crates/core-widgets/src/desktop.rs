@@ -118,6 +118,12 @@ impl Desktop {
         crate::keys::start(self.program.clone(), self.data.clone());
     }
 
+    /// In the process that does this, see [`crate::keys::SWITCH`]. Returns its
+    /// exit code once nobody needs it any more.
+    pub fn help_with_keys(self) -> i32 {
+        crate::keys::help(self.program, self.data)
+    }
+
     /// Whether `pid` runs the program of this app, and not an older copy.
     fn is_current(&self, pid: u32) -> bool {
         imp::program_of(pid).is_some_and(|path| same(&path, &self.program))

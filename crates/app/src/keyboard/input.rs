@@ -6,10 +6,11 @@
 //! No keyboard or mouse hook (they sit in the way of every key press and
 //! mouse move, and anti-cheat software dislikes them) and nothing injected.
 //!
-//! Raw Input registrations are per process. tao registers mice and keyboards
-//! for its device events, which Tauri never reads (the window and WebView2
-//! get their input the ordinary way), so this thread takes the registration
-//! over and gives back what was there when it stops.
+//! Raw Input registrations are per process. The app has no others (tao's are
+//! switched off with `device_event_filter` in lib.rs); should there be one, this
+//! thread takes it over and gives it back when it stops. While it listens to
+//! keys, no keyboard hook may live in this process: Windows would call none at
+//! all while the app is in front (see `core_widgets::keys`).
 //!
 //! A gaming mouse reports up to 8000 times a second. So the thread doesn't
 //! handle messages one by one: woken, it waits 8 ms and takes everything with

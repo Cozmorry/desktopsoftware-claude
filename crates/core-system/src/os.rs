@@ -116,6 +116,20 @@ fn shade_of(palette: &[u8], plain: Option<String>, dark: bool) -> Option<String>
         .or(plain)
 }
 
+/// How many milliseconds Windows waits for a program that looks at keys, if
+/// that was ever set. Some tools write it as a text.
+#[cfg(windows)]
+pub fn low_level_hooks_timeout() -> Option<u32> {
+    let desktop = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .open_subkey(r"Control Panel\Desktop")
+        .ok()?;
+    let name = "LowLevelHooksTimeout";
+    desktop.get_value::<u32, _>(name).ok().or_else(|| {
+        let text: String = desktop.get_value(name).ok()?;
+        text.trim().parse().ok()
+    })
+}
+
 /// Whether the transparency effects of Windows are on. Without them there is
 /// no glass anywhere.
 #[cfg(windows)]

@@ -151,6 +151,7 @@ fn ignore_webview_overrides() {
 
 /// Runs the desktop application.
 pub fn run() {
+    ipc::widgets::help_with_keys_if_asked();
     // Started by our own elevated relaunch: let the old copy exit first so
     // the single-instance check doesn't mistake it for a running instance.
     core_system::elevation::wait_for_relauncher(5_000);
@@ -161,6 +162,10 @@ pub fn run() {
     let guard = logging::init();
 
     tauri::Builder::default()
+        // The app uses no device events. For them the window library would read
+        // raw input all the time, and Windows then calls no keyboard hook while
+        // the app is in front (see core_widgets::keys).
+        .device_event_filter(tauri::DeviceEventFilter::Always)
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             // Windows starting it a second time at sign-in opens nothing.
             if argv

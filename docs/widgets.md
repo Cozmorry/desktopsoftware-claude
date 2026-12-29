@@ -219,8 +219,10 @@ browsers follow their parent and have not each been tried.
   front, Windows shows the keys to nobody with fewer rights, so that a password typed
   there can't be read. The widgets would miss Alt+Tab and the Windows key, and the
   switcher of Windows would open. While the app itself runs as administrator, it helps
-  (`crates/core-widgets/src/keys`): it hears from Windows which window comes to the
-  front, and only while one of such a program is there does it look at the keys. It hands
+  (`crates/core-widgets/src/keys`) with a small process of its own, the app's program
+  started with `--widget-keys`; Task Manager shows it a second time. That process hears
+  from Windows which window comes to the front, and only while one of such a program is
+  there does it look at the keys. It hands
   over Tab with Alt held, the keys of the open switcher until Alt is let go, the Windows
   key and what is pressed with it, and the volume keys, each only if its option is on.
   Whether Shift and Ctrl are held goes along with these. Everything else, so everything
@@ -228,6 +230,17 @@ browsers follow their parent and have not each been tried.
   or stored. There is no hook at any other time, none over full-screen games, and none
   on the lock screen or when Windows asks for permission. If the app is closed or runs
   without those rights, Windows' own switcher and Start open there, as before.
+- **Why a process of its own.** The app reads raw input for the keyboard overlay, and
+  Windows calls no keyboard hook at all, not even those of others, while a window is in
+  front whose process does both. So the app has no hook and the helper no raw input. The
+  helper is there only while the widgets want keys, and ends with them and with the app,
+  also when the app is killed. It works only if the app has started it: same program, with
+  administrator rights. If it crashes, it is started again, at most three times in ten
+  minutes.
+- **Never two switchers for one press.** The helper asks the widgets first, and they act
+  only when it confirms that their answer came in time. On a busy PC it may not; then the
+  key is for Windows alone, and so is every Tab until Alt is let go. The widgets do the
+  same with keys that reach them too late.
 - **What another program could do with that.** The two talk through window messages, and
   Windows doesn't say who sent one. A program of yours could pretend to be the app, but
   the widgets listen only while a program that runs as administrator is in front, and a
@@ -243,6 +256,17 @@ and only then does the grid stand in, for that one time. What went wrong is writ
 `switcher.txt` in the widgets' folder (`%LOCALAPPDATA%\Smooth`): when, which style, how
 many windows, which step and the error code of Windows, never which windows. The last 20
 are kept.
+
+## When the switcher of Windows opens instead
+
+Other programs can keep the keys from the widgets, and Windows stops asking a program that
+was slow, without telling it. So the widgets and the helper start watching the keys anew
+whenever another window comes to the front, and once more 1.5 seconds later. If the
+switcher of Windows opens nevertheless while Alt + Tab is switched on for the widgets,
+they do so at once, so that the next Alt + Tab is theirs, and write a line to
+`switcher.txt`: the time, whether the program in front ran as administrator and whether the
+app was there to help. That one switcher stays with Windows: it could only be closed by
+pressing keys for you.
 
 ## Privacy
 

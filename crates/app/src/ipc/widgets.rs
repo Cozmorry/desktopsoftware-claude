@@ -102,6 +102,16 @@ pub fn hand_over_keys() {
     }
 }
 
+/// Started by the app as the small process that does this (see
+/// `core_widgets::keys::SWITCH`): does nothing else, and ends the process.
+/// Must come before anything of the app itself, which would read raw input or
+/// open windows.
+pub fn help_with_keys_if_asked() {
+    if std::env::args().nth(1).as_deref() == Some(core_widgets::keys::SWITCH) {
+        std::process::exit(desktop().map_or(1, Desktop::help_with_keys));
+    }
+}
+
 /// When the app starts: removes the Smooth that version 1.4.0 downloaded, and
 /// lets widgets still running from before an update make room for the new ones.
 /// `first`: this is the first start of a new installation, which turns them on.
