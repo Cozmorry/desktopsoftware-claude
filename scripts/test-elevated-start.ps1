@@ -9,7 +9,8 @@ $work = Join-Path $env:RUNNER_TEMP 'elevated-start'
 New-Item -ItemType Directory -Force $work | Out-Null
 $setup = Join-Path $work 'setup.exe'
 & makensis /V2 /DVERSION=0.0.1 "/DSOURCE_EXE=$root\target\debug\windows-all-in-one-utility.exe" `
-  "/DUPDATER_EXE=$root\target\debug\utility-updater.exe" "/DWIDGETS_EXE=$root\vendor\smooth\target\release\smooth.exe" "/DROOT=$root" "/DOUT_FILE=$setup" "$root\scripts\installer.nsi"
+  "/DUPDATER_EXE=$root\target\debug\utility-updater.exe" "/DWIDGETS_EXE=$root\vendor\smooth\target\release\smooth.exe" `
+  "/DUNINSTALLER_EXE=$root\target\debug\utility-uninstaller.exe" "/DROOT=$root" "/DOUT_FILE=$setup" "$root\scripts\installer.nsi"
 if ($LASTEXITCODE -ne 0) { throw "makensis failed with $LASTEXITCODE" }
 
 $home_ = Join-Path $env:LOCALAPPDATA 'Programs\WindowsAllInOneUtility'

@@ -191,7 +191,7 @@ or [GitHub Releases](https://github.com/rafatahmed210907/desktopsoftware-claude/
 | Remove it | Settings > Apps > Installed apps, or `utility-uninstaller.exe` | Run `utility-uninstaller.exe` in its folder |
 
 Requirements: Windows 10 or 11 (64-bit) with the WebView2 runtime, which is
-part of Windows 11 and current Windows 10. The installer is about 9 MB.
+part of Windows 11 and current Windows 10. The installer is about 7 MB.
 
 To check a download, compare its hash with `SHA256SUMS` on the release page:
 
