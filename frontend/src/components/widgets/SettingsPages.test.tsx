@@ -132,7 +132,7 @@ describe('the pages of Advanced control', () => {
     open('widgetBar');
     const bar = screen.getByRole('list', { name: 'On the bar' });
     // The button for the desktop keeps its corner, so nothing goes past it.
-    expect(within(bar).getByRole('button', { name: 'Move AI limits right' })).toBeDisabled();
+    expect(within(bar).getByRole('button', { name: 'Move Steam right' })).toBeDisabled();
     expect(within(bar).getByRole('button', { name: 'Move Disks left' })).toBeDisabled();
     fireEvent.click(within(bar).getByRole('button', { name: 'Move Disks right' }));
     expect(pending().islands?.slice(0, 2)).toEqual(['memory', 'disk']);

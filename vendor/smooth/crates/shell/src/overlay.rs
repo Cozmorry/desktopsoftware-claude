@@ -276,8 +276,10 @@ fn room(places: &[(Island, Rect)], i: Island, scale: f32, reach: f32) -> (Option
 pub fn scale_of(st: &State, m: &Monitor) -> f32 {
     let scale = m.scale * st.cfg.general.size.factor();
     let bar = &st.cfg.bar;
+    // Without Steam there is no island for it.
+    let order: Vec<Island> = bar.order.iter().copied().filter(|i| *i != Island::Steam || st.steam.is_some()).collect();
     // Utility: a full bar takes everything down with it, or the panels would not match what they grow out of.
-    scale * if bar.shrink { smooth_core::layout::bar_fit(&bar.order, bar.tray_room(), bar.apps_in_middle, m.w as f32 / scale, &|a, b| bar.together(a, b)) } else { 1.0 }
+    scale * if bar.shrink { smooth_core::layout::bar_fit(&order, bar.tray_room(), bar.apps_in_middle, m.w as f32 / scale, &|a, b| bar.together(a, b)) } else { 1.0 }
 }
 
 /// Utility: the glass behind the sections of one group, and the outline around the open one.

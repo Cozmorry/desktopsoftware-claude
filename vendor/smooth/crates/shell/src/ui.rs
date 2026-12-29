@@ -46,6 +46,7 @@ pub mod g {
     pub const GLOBE: char = '\u{E774}';
     /// Utility: opens in a window of its own.
     pub const OPEN: char = '\u{E8A7}';
+    pub const GAMEPAD: char = '\u{E7FC}';
     pub const CALC: char = '\u{E8EF}';
     pub const COPY: char = '\u{E8C8}';
     pub const PASTE: char = '\u{E77F}';

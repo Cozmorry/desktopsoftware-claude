@@ -153,6 +153,8 @@ pub enum Island {
     Find,
     /// Utility: what game launchers and browsers are downloading. Takes no room while they are not.
     Downloads,
+    /// Utility: the games of Steam. Only there where Steam is installed.
+    Steam,
 }
 
 impl Island {
@@ -175,6 +177,7 @@ impl Island {
         Island::Voice,
         Island::Find,
         Island::Downloads,
+        Island::Steam,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
@@ -645,8 +648,8 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Find, Pill, Apps, Cpu, Downloads, Voice, Tray, Status, Ai, ShowDesktop],
-            offered: 1,
+            order: vec![Disk, Memory, Find, Pill, Apps, Cpu, Downloads, Voice, Tray, Status, Ai, Steam, ShowDesktop],
+            offered: 2,
             combine: false,
             groups: vec![vec![Disk, Memory, Cpu]],
             all_screens: true,
@@ -831,12 +834,18 @@ impl Config {
     }
     /// Utility: whether this file has been told of the islands that came later.
     pub fn knows_the_new(text: &str) -> bool {
-        text.parse::<toml::Table>().is_ok_and(|t| t.get("bar").and_then(|b| b.get("offered")).is_some())
+        Config::offered(text) >= Bar::default().offered
+    }
+    fn offered(text: &str) -> u32 {
+        let of = |t: toml::Table| t.get("bar")?.get("offered")?.as_integer();
+        text.parse::<toml::Table>().ok().and_then(of).map_or(0, |n| n.max(0) as u32)
     }
     /// Utility: put the islands on the bar that an older version did not have, unless that has been done.
     fn offer(mut self, text: &str) -> Config {
         if !Config::knows_the_new(text) {
-            for i in [Island::Find, Island::Downloads, Island::Voice] {
+            // By the time they came in.
+            let new = [(1, Island::Find), (1, Island::Downloads), (1, Island::Voice), (2, Island::Steam)];
+            for i in new.into_iter().filter(|n| n.0 > Config::offered(text)).map(|n| n.1) {
                 if !self.bar.order.contains(&i) {
                     self.bar.put(i);
                 }
@@ -938,13 +947,17 @@ mod tests {
         let old = "[bar]\norder = [\"disk\", \"pill\", \"apps\", \"status\", \"show-desktop\"]";
         use Island::*;
         let mut c = Config::parse(old).offer(old);
-        assert_eq!(c.bar.order, [Disk, Find, Pill, Apps, Status, Downloads, Voice, ShowDesktop]);
+        assert_eq!(c.bar.order, [Disk, Find, Pill, Apps, Status, Downloads, Voice, Steam, ShowDesktop]);
         // Somebody does not want them: that stays, also after the next start.
         c.bar.order.retain(|i| !matches!(i, Find | Voice));
         let text = toml::to_string_pretty(&c).unwrap();
         assert!(Config::knows_the_new(&text));
         assert_eq!(Config::parse(&text).offer(&text).bar.order, c.bar.order);
         assert_eq!(Config::parse("").offer("").bar.order, Bar::default().order);
+        // Whoever has had some of them already gets only what is new since then.
+        let some = text.replace("offered = 2", "offered = 1").replace("\n    \"steam\",", "");
+        let order = Config::parse(&some).offer(&some).bar.order;
+        assert!(order.contains(&Steam) && !order.contains(&Find) && !order.contains(&Voice), "{order:?}");
     }
 
     #[test]

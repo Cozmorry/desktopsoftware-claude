@@ -287,6 +287,8 @@ pub struct App {
     memory: Memory,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
+    /// Utility: tells how Steam is while its island is on the bar.
+    steam: Option<os::steam::Watch>,
     /// Utility: what the voice worker was told last, and the small browser window.
     voice_told: (Vec<String>, (bool, bool)),
     /// Utility: the window of the app that shows the microphone, too, and the number it was told last.
@@ -323,6 +325,8 @@ impl App {
         let gfx = Gfx::new()?;
         gfx.shared.set_family(&cfg.look.font);
         let mut st = State::new(cfg, look);
+        // Before the bar is measured: without Steam there is no island for it.
+        st.steam = Some(Island::Steam).filter(|i| st.cfg.bar.order.contains(i)).and_then(|_| os::steam::now());
         st.user = util::user_name();
         st.todos = store::load(&file("todos.json"));
         st.own = store::load(&file("events.json"));
@@ -401,6 +405,7 @@ impl App {
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
+            steam: None,
             voice_told: Default::default(),
             voice_view: os::voiceview::viewer().filter(|_| !run.trial).map(|h| (h, None)),
             web_pending: None,
@@ -589,7 +594,15 @@ impl App {
         let batteries = self.notch_needs(Activity::Devices) || self.desk.shows(Kind::Batteries) || widget == Some(Island::Batteries) || bar && self.st.cfg.bar.order.contains(&Island::Batteries);
         let _ = self.to.batteries.send(os::batteries::Cmd::On(batteries));
         self.demand_voice(bar, widget);
-        let downloads = self.notch_needs(Activity::Downloads) || widget == Some(Island::Downloads) || bar && self.st.cfg.bar.order.contains(&Island::Downloads);
+        let downloads = self.notch_needs(Activity::Downloads) || matches!(widget, Some(Island::Downloads | Island::Steam)) || bar && self.st.cfg.bar.order.contains(&Island::Downloads);
+        // Utility: whether Steam is there matters only to its island.
+        let steam = self.st.cfg.bar.order.contains(&Island::Steam);
+        if steam != self.steam.is_some() {
+            self.steam = steam.then(|| os::steam::Watch::new(self.link.post(Msg::Steam))).flatten();
+            if !steam {
+                (self.st.steam, self.st.games) = (None, None);
+            }
+        }
         let _ = self.to.downloads.send(os::downloads::Cmd::Sources(self.st.cfg.downloads.sources.clone()));
         let _ = self.to.downloads.send(os::downloads::Cmd::On(downloads));
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network | Island::TaskManager);
@@ -1461,6 +1474,14 @@ impl App {
                 }
             }
             Msg::Downloads(r) => self.downloads(r),
+            Msg::Steam(s) => {
+                self.st.steam = s;
+                self.dirty |= topic::DOWNLOADS | topic::VIEW;
+            }
+            Msg::Games(g) => {
+                self.st.games = Some(g);
+                self.dirty |= topic::DOWNLOADS;
+            }
             Msg::Wallpapers(v) => {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
@@ -2089,6 +2110,11 @@ impl App {
             }
         }
         let fresh = self.panel() != Some(&what);
+        if fresh && what == What::Widget(Island::Steam) {
+            // Games come and go, so it looks every time; what is known is shown until then.
+            let post = self.link.post(Msg::Games);
+            util::thread("games", move || post(os::steam::games()));
+        }
         if fresh && what == What::Widget(Island::Downloads) {
             self.st.download_open = None;
         }

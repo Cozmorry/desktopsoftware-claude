@@ -284,6 +284,20 @@ The app keeps a list of the programs you open, for choosing which of them get
 glass: only file names and what the programs call themselves, never when or how
 long. It stays on the PC.
 
+## Steam
+
+The Steam widget shows the installed games. All of it comes from files and registry values
+of Steam on this PC (`platform/src/steam.rs`): `appmanifest_*.acf` for the games,
+`appcache/librarycache` for the covers, `localconfig.vdf` of the signed-in user for when a
+game was played last, and `ActiveProcess` for whether somebody is signed in. Nothing is
+written there and nothing is asked on the network; the name and number of the account are
+not shown or kept.
+
+The list is read when the panel opens. While the widget is on the bar, one thread sleeps
+until Windows says that somebody has signed in or out; without the widget there is none. A
+click on a cover opens `steam://rungameid/…`, and the buttons `steam://open/downloads`,
+`bigpicture` and `main`, so Steam does the rest.
+
 ## Downloads
 
 The Downloads widget, what it knows of each launcher and browser, and what it

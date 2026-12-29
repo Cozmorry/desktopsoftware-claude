@@ -27,6 +27,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     wanted.retain(|i| match i {
         // What the island at the top shows has left the bar.
         Island::Downloads => !st.downloads.is_empty() && !st.cfg.notch.takes(Activity::Downloads) || open == Some(*i),
+        Island::Steam => st.steam.is_some(),
         Island::Voice => st.voice.is_some() && !st.cfg.notch.takes(Activity::Voice),
         _ => true,
     });
@@ -378,7 +379,7 @@ mod tests {
                 st.tray.push(icon);
             }
             // Utility: without downloads, which are only there now and then and are not made room for.
-            st.cfg.bar.order = Island::ALL.iter().copied().filter(|i| *i != Island::Downloads).collect();
+            st.cfg.bar.order = Island::ALL.iter().copied().filter(|i| !matches!(i, Island::Downloads | Island::Steam)).collect();
             // Utility: the voice chat takes room only while there is one.
             st.voice = Some(smooth_platform::voice::Call { name: "Discord", exe: String::new(), muted: false, talking: false, level: 0, volume: None, since: std::time::Instant::now() });
             let fit = smooth_core::layout::bar_fit(&st.cfg.bar.order, 6, true, w, &|_, _| false);

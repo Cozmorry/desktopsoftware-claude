@@ -551,8 +551,7 @@ impl Steam {
 }
 /// The wide picture of a game, among what Steam keeps for its library. Newer ones lie in folders with long names.
 fn cover(dir: &Path) -> Option<PathBuf> {
-    let folders: Vec<PathBuf> = std::iter::once(dir.to_path_buf()).chain(fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).take(16)).collect();
-    ["library_header.jpg", "header.jpg", "library_hero.jpg"].iter().find_map(|name| folders.iter().map(|f| f.join(name)).find(|p| p.is_file()))
+    crate::steam::picture(dir, &["library_header.jpg", "header.jpg", "library_hero.jpg"])
 }
 
 // Epic Games.

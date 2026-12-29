@@ -113,6 +113,7 @@ fn detail(st: &State, i: Island) -> String {
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         Island::Voice => st.voice.as_ref().map_or(String::new(), |c| st.voice_state().off().map_or(c.name.into(), |off| format!("{}, {off}", c.name))),
         Island::Downloads => super::downloads::words(st),
+        Island::Steam => tr(if st.steam.as_ref().is_some_and(|s| s.online) { "Online" } else { "Offline" }).into(),
         Island::Batteries => st.devices.iter().map(|d| format!("{} {}", st.device_name(d), device_level(d))).collect::<Vec<_>>().join(", "),
         _ => String::new(),
     }
@@ -253,6 +254,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Voice => st.voice.as_ref().and_then(|_| w("Voice chat")),
         Island::Find => Some((tr("Search").into(), Act::Web)),
         Island::Downloads => w("Downloads"),
+        Island::Steam => w("Steam"),
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
@@ -459,6 +461,18 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     }
     f.gap(10.0);
     match i {
+        Island::Steam => {
+            let Some(s) = &st.steam else { return };
+            f.add(22.0, |ui, r| {
+                let r = r.center(20.0, 20.0);
+                ui.picture(&IconRef::App(s.exe.clone()), r);
+                if s.online {
+                    ui.p.circle(r.right() - 1.5, r.bottom() - 1.5, 4.0, c.good);
+                }
+            });
+            f.gap(8.0);
+            f.text("Steam", 13.0, 600, c.text);
+        }
         Island::Memory => {
             let s = &st.stats;
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };

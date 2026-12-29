@@ -32,6 +32,8 @@ pub enum Msg {
     Batteries(Vec<os::batteries::Device>),
     Voice(Option<os::voice::Call>),
     Downloads(os::downloads::Report),
+    Steam(Option<os::steam::Steam>),
+    Games(Vec<os::steam::Game>),
     /// Utility: somebody calls, or no longer.
     Ringing(Option<os::calls::Ringing>),
     Screens(Vec<os::power::Screen>),

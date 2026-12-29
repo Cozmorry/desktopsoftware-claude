@@ -35,6 +35,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
             Island::Downloads => super::downloads::size(st, max),
+            Island::Steam => super::steam::size(st, max),
             Island::Batteries => (340.0, PAD * 2.0 + 34.0 + if st.devices.is_empty() { 96.0 } else { (st.devices.len() as f32 * 54.0).min(max - 90.0) }),
             Island::Voice => (300.0, PAD * 2.0 + 44.0 + 22.0 + if st.voice.as_ref().is_some_and(|c| c.volume.is_some()) { 44.0 } else { 0.0 } + 34.0 * 2.0 + 8.0 + 24.0),
             Island::Find => (FIND_W.min(ctx.w - 24.0), find_height(st).min(max)),
@@ -72,6 +73,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         What::Widget(Island::TaskManager) => return super::taskman::draw(ui),
         What::Widget(Island::Downloads) => return super::downloads::draw(ui),
+        What::Widget(Island::Steam) => return super::steam::draw(ui),
         What::Widget(i) => *i,
         _ => return,
     };
@@ -587,6 +589,9 @@ pub fn body(ui: &mut Ui, w: &What) {
     }
     if *w == What::Widget(Island::Downloads) {
         return super::downloads::body(ui);
+    }
+    if *w == What::Widget(Island::Steam) {
+        return super::steam::body(ui);
     }
     if *w == What::Widget(Island::Find) {
         return start::hits(ui);

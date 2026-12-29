@@ -36,6 +36,7 @@ const VIEWS: &[&str] = &[
     "widget-search",
     "widget-downloads",
     "widget-downloads-many",
+    "widget-steam",
     "note",
     // The dynamic island, each as one picture, in black and as glass.
     "notch-small-two",

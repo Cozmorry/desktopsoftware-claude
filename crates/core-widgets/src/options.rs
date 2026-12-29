@@ -459,6 +459,7 @@ const ISLANDS: &[&str] = &[
     "voice",
     "search",
     "downloads",
+    "steam",
 ];
 /// What the dynamic island can show.
 const ACTIVITIES: &[&str] = &[
@@ -509,6 +510,7 @@ const DEFAULT_ISLANDS: &[&str] = &[
     "tray",
     "status",
     "ai",
+    "steam",
     "show-desktop",
 ];
 /// The first pill that is combined.

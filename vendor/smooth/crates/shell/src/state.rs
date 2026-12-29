@@ -478,6 +478,9 @@ pub struct State {
 
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
+    /// Utility: Steam, if it is installed, and its games once somebody has looked.
+    pub steam: Option<os::steam::Steam>,
+    pub games: Option<Vec<os::steam::Game>>,
     pub toast: Option<Toast>,
     /// Utility: what waits to be said after it, how far the island for it has come, how long it is said in all, and whether the
     /// pointer keeps it there.
@@ -645,6 +648,8 @@ impl State {
             notch: Default::default(),
             notes: vec![],
             notes_denied: false,
+            steam: None,
+            games: None,
             toast: None,
             line: Default::default(),
             note_step: Default::default(),

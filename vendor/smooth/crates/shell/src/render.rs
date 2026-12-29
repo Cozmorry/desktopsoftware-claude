@@ -71,6 +71,7 @@ pub fn run(args: &[String]) -> Result<()> {
                     st.battery = None;
                 }
                 st.cfg.bar.order.splice(0..0, [Island::Network, Island::ScreenTime, Island::TaskManager, Island::Batteries, Island::Downloads]);
+                steam(&mut st);
                 call(&mut st, false);
                 downloads(&mut st, 1);
                 tray(&mut st);
@@ -455,6 +456,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             st.field = Some(Field::Search);
             What::Widget(Island::Find)
+        }
+        "widget-steam" => {
+            steam(st);
+            What::Widget(Island::Steam)
         }
         "bar-chat" | "bar-muted" | "bar-quiet" | "bar-deaf" => {
             st.voice_mark = (name == "bar-deaf").then_some(os::voice::Mark::Deaf);
@@ -1132,6 +1137,17 @@ fn tray(st: &mut State) {
     }
 }
 
+/// Utility: Steam with the games of this computer, or a few made-up ones.
+fn steam(st: &mut State) {
+    st.steam = Some(os::steam::now().map_or(os::steam::Steam { exe: r"C:\Windows\System32\notepad.exe".into(), online: true }, |s| os::steam::Steam { online: true, ..s }));
+    let own = os::steam::games();
+    let made_up = |(n, name): (usize, &str)| os::steam::Game { id: n as u32, name: name.into(), played: 10 - n as i64, tall: None, wide: None };
+    let games = if own.is_empty() { ["Ocean Depths", "Night Drive", "Paper Kingdom", "Orbit", "Quiet Hills", "Gearbox Town"].into_iter().enumerate().map(made_up).collect() } else { own };
+    st.games = Some(games);
+    if !st.cfg.bar.order.contains(&Island::Steam) {
+        st.cfg.bar.put(Island::Steam);
+    }
+}
 /// Utility: a voice chat on the bar, in which somebody speaks or is muted.
 pub fn call(st: &mut State, muted: bool) {
     let exe = r"C:\Windows\System32\notepad.exe".to_string();

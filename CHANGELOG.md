@@ -54,6 +54,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
   browser the first time the web is needed. The browser keeps the window size you last
   used: the small window is not passed on to the next one. Right-click the button for the
   other browsers and a private window.
+- **Steam on the bar.** A widget with the covers of your installed games; a click starts one.
+  Those you played last are below, a running download is shown at the top, and three buttons
+  open Steam's downloads, Big Picture and Steam itself. It reads what Steam keeps on your PC
+  and asks nothing on the network. Without Steam it isn't there.
 - **Combined widgets.** Put several widgets of the bar into one pill, each its own section:
   disks, memory and processor, for example, or any others, in up to four pills. Click a
   section and its panel grows out of the pill; click the next one and it slides in from its

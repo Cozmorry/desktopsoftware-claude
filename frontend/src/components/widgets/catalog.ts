@@ -37,6 +37,7 @@ import {
   Volume2,
   Headphones,
   Search,
+  Gamepad2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { WidgetOptions, WidgetProgram, WidgetStatus } from '../../types/widgets';
@@ -69,6 +70,7 @@ export const ISLANDS: IslandInfo[] = [
   { id: 'voice', label: 'Voice chat', hint: 'Only there while you are in a call, such as on Discord', icon: Headphones },
   { id: 'search', label: 'Search button', hint: 'Finds apps, settings and files, and opens a small browser window', icon: Search },
   { id: 'downloads', label: 'Downloads', hint: 'Games and files on their way. Only there while something downloads', icon: Download },
+  { id: 'steam', label: 'Steam', hint: 'Your installed games with their covers, downloads and Big Picture. Only there where Steam is', icon: Gamepad2 },
   { id: 'show-desktop', label: 'Show desktop', hint: 'Hides all windows and brings them back', icon: Monitor },
 ];
 
@@ -160,6 +162,7 @@ export function partsFor(battery: boolean): { view: string; name: string; what: 
     { view: 'widget-search', name: 'Search button', what: 'Find apps, settings and files as in Start, or open your browser in a small window.' },
     { view: 'widget-downloads', name: 'Downloads', what: 'A game on its way, with its cover, speed and time left.' },
     { view: 'widget-downloads-many', name: 'Several downloads', what: 'All of them added up, each with its own line.' },
+    { view: 'widget-steam', name: 'Steam', what: 'Your games with their covers, a click starts one. Downloads, Big Picture and Steam itself at the top.' },
     { view: 'note', name: 'Notification island', what: 'Notifications at the top of the screen, if you like.' },
   ];
 }

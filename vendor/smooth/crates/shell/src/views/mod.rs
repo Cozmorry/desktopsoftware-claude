@@ -10,6 +10,7 @@ pub mod notch;
 pub mod quick;
 pub mod settings;
 pub mod start;
+pub mod steam;
 pub mod switch3d;
 pub mod switcher;
 pub mod taskman;
@@ -92,6 +93,8 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Batteries) | What::Widget(I::Batteries) => POWER | EDIT | VIEW,
         What::Island(I::Downloads) => DOWNLOADS,
         What::Widget(I::Downloads) => DOWNLOADS | ICONS | VIEW,
+        What::Island(I::Steam) => DOWNLOADS | ICONS,
+        What::Widget(I::Steam) => DOWNLOADS | ICONS | VIEW,
         What::Note => NOTES | ICONS | VIEW,
         // It knows by itself when it would look different.
         What::Notch(_) => ALL,

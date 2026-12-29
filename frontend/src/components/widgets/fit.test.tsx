@@ -14,9 +14,9 @@ describe('room on the bar', () => {
   it('is enough for the first layout, and not for everything at once', () => {
     expect(barFit(WIDGET_DEFAULTS.islands, 0, NORMAL, 1920)).toEqual({ size: 1, full: false });
     const full = barFit(all, 6, NORMAL, 1920);
-    expect(full.size).toBeGreaterThan(0.75);
+    expect(full.size).toBeGreaterThan(LEAST_FIT);
     expect(full.size).toBeLessThan(0.95);
-    expect(barFit(all, 6, NORMAL, 2560).size).toBe(1);
+    expect(barFit(all, 6, NORMAL, 2720).size).toBe(1);
     expect(barFit(all, 6, NORMAL, 1000)).toEqual({ size: LEAST_FIT, full: true });
     expect(barFit(all, 6, { ...NORMAL, size: 'larger' }, 1920).size).toBeLessThan(full.size);
     expect(smaller(0.89)).toBe('11%');

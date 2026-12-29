@@ -31,6 +31,7 @@ pub mod services;
 pub mod sqlite;
 pub mod smallwin;
 pub mod startup;
+pub mod steam;
 pub mod stats;
 pub mod taskbar;
 pub mod tasks;

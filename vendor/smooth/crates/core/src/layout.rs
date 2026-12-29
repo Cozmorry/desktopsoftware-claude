@@ -54,6 +54,7 @@ fn usual(i: Island, tray: usize) -> f32 {
         // Only there during a call.
         Island::Voice | Island::Find => 40.0,
         Island::Downloads => 230.0,
+        Island::Steam => 98.0,
     }
 }
 /// With the gap to the next one.
@@ -212,8 +213,8 @@ mod tests {
         for centred in [true, false] {
             assert_eq!(bar_fit(&first, 0, centred, 1920.0, &ALONE), 1.0, "what everybody starts with has room");
             let fit = bar_fit(&all, 6, centred, 1920.0, &ALONE);
-            assert!((0.75..0.95).contains(&fit), "{fit}");
-            assert_eq!(bar_fit(&all, 6, centred, 2560.0, &ALONE), 1.0);
+            assert!((LEAST_FIT..0.95).contains(&fit), "{fit}");
+            assert_eq!(bar_fit(&all, 6, centred, 2720.0, &ALONE), 1.0);
             assert_eq!(bar_fit(&all, 6, centred, 1000.0, &ALONE), LEAST_FIT);
         }
         assert_eq!(side(&[Island::Tray], 0), 0.0, "nothing pinned, nothing there");

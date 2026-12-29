@@ -259,6 +259,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Voice => tr("Voice chat"),
         Island::Find => tr("Search button"),
         Island::Downloads => tr("Downloads"),
+        Island::Steam => "Steam",
     }
 }
 
