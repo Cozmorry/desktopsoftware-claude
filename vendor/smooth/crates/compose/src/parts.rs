@@ -118,6 +118,43 @@ impl Frame {
     }
 }
 
+/// Utility: a ring, or what is left of one, from the top around to the right. It runs down in the compositor.
+pub struct Arc {
+    pub visual: ShapeVisual,
+    ring: CompositionEllipseGeometry,
+}
+impl Arc {
+    pub fn new(gfx: &Gfx, r: Rect, line: f32, col: Color) -> Result<Arc> {
+        let c = &gfx.compositor;
+        let visual = c.CreateShapeVisual()?;
+        visual.SetSize(v2(r.w, r.h))?;
+        visual.SetOffset(v3(r.x, r.y))?;
+        let ring = c.CreateEllipseGeometry()?;
+        ring.SetCenter(v2(r.w / 2.0, r.h / 2.0))?;
+        ring.SetRadius(v2((r.w - line) / 2.0, (r.h - line) / 2.0))?;
+        let s = c.CreateSpriteShapeWithGeometry(&ring)?;
+        s.SetStrokeBrush(&c.CreateColorBrushWithColor(ui_color(col))?)?;
+        s.SetStrokeThickness(line)?;
+        s.SetStrokeStartCap(CompositionStrokeCap::Round)?;
+        s.SetStrokeEndCap(CompositionStrokeCap::Round)?;
+        // It would begin at the right.
+        s.SetCenterPoint(v2(r.w / 2.0, r.h / 2.0))?;
+        s.SetRotationAngleInDegrees(-90.0)?;
+        visual.Shapes()?.Append(&s)?;
+        Ok(Arc { visual, ring })
+    }
+    /// `share` of it is there now, and none in `time`; `None`: it stays.
+    pub fn run(&self, share: f32, time: Option<Duration>) -> Result<()> {
+        self.ring.SetTrimStart(1.0 - share.clamp(0.0, 1.0))?;
+        let Some(time) = time.filter(|t| !t.is_zero()) else { return Ok(()) };
+        let c = self.ring.Compositor()?;
+        let a = c.CreateScalarKeyFrameAnimation()?;
+        a.InsertKeyFrameWithEasingFunction(1.0, 1.0, &c.CreateLinearEasingFunction()?)?;
+        a.SetDuration(span(time))?;
+        self.ring.StartAnimation(h!("TrimStart"), &a)
+    }
+}
+
 /// Bars that dance to the music.
 pub struct Wave {
     pub visual: ShapeVisual,

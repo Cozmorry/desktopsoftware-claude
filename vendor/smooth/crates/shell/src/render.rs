@@ -425,7 +425,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-language" => What::Menu(Menu::Language),
-        "note" => {
+        "note" | "note-small" | "note-more" => {
+            if name == "note-small" {
+                st.note_step = crate::notes::Step::Drop;
+            }
+            if name == "note-more" {
+                st.line.demo(st.notes.iter().take(2).cloned());
+            }
             st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: Instant::now() + Duration::from_secs(60), to: To::Sender });
             What::Note
         }
@@ -905,6 +911,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         }
         for s in &out.sprites {
             draw_sprite(p, &st.pal, &s.draw, s.r);
+        }
+        if let Some(d) = out.countdown {
+            p.arc(d.at.cx(), d.at.cy(), (d.at.w - d.line) / 2.0, d.line, 1.0 - 0.64, 1.0, d.colour);
         }
         if let Some((r, c)) = out.wave {
             for i in 0..5 {

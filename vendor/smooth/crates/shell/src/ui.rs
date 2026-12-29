@@ -5,6 +5,7 @@ use smooth_compose::{Align, Bitmap, Painter, TextStyle};
 use smooth_core::color::{Color, Palette};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 pub mod g {
     //! Glyphs of Segoe Fluent Icons.
@@ -200,6 +201,23 @@ impl ScrollBar {
     }
 }
 
+/// Utility: a ring that is full at the beginning of `total` and gone at `until`. `still`: it stays full.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Countdown {
+    pub at: Rect,
+    pub line: f32,
+    pub colour: Color,
+    pub until: Instant,
+    pub total: Duration,
+    pub still: bool,
+}
+impl Countdown {
+    /// How much of it is left.
+    pub fn left(&self, now: Instant) -> f32 {
+        if self.still { 1.0 } else { (self.until.saturating_duration_since(now).as_secs_f32() / self.total.as_secs_f32().max(0.1)).min(1.0) }
+    }
+}
+
 /// Everything a view declares besides what it paints.
 #[derive(Default, Clone)]
 pub struct Out {
@@ -213,6 +231,8 @@ pub struct Out {
     pub ring: Option<(Rect, f32)>,
     pub sprites: Vec<Sprite>,
     pub wave: Option<(Rect, Color)>,
+    /// Utility: a ring that runs down by itself.
+    pub countdown: Option<Countdown>,
     /// Utility: the bars go up and down by themselves, without anybody listening.
     pub dance: bool,
     pub thumbs: Vec<(isize, Rect)>,

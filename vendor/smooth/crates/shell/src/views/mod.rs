@@ -176,7 +176,7 @@ pub fn key(st: &State, w: &What) -> Key {
         // Like Start: typing turns one panel into another.
         What::Widget(I::Find) => (format!("find{}{}", st.draft(Field::Search).is_empty(), st.web_ask.is_some()), String::new()),
         What::Widget(I::Downloads) => ("downloads".into(), st.download_shown().map_or(String::new(), |d| d.key.clone())),
-        What::Note => (st.toast.as_ref().map_or(String::new(), |t| format!("note{}{}", t.note.id, t.note.title)), String::new()),
+        What::Note => (st.toast.as_ref().map_or(String::new(), |t| format!("note{}{}{}", st.note_step == crate::notes::Step::Said, t.note.id, t.note.title)), String::new()),
         What::Notch(f) => (notch::key(st, f), String::new()),
         w => (format!("{w:?}"), String::new()),
     };

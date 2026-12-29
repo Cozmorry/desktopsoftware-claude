@@ -479,6 +479,12 @@ pub struct State {
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
     pub toast: Option<Toast>,
+    /// Utility: what waits to be said after it, how far the island for it has come, how long it is said in all, and whether the
+    /// pointer keeps it there.
+    pub line: crate::notes::Line,
+    pub note_step: crate::notes::Step,
+    pub note_time: Duration,
+    pub note_held: bool,
     /// The threads of T3 Code, once they are known.
     pub agents: Option<Vec<Agent>>,
     pub code: Option<Code>,
@@ -640,6 +646,10 @@ impl State {
             notes: vec![],
             notes_denied: false,
             toast: None,
+            line: Default::default(),
+            note_step: Default::default(),
+            note_time: Duration::from_secs(6),
+            note_held: false,
             code: None,
             shot: None,
             volume_until: None,

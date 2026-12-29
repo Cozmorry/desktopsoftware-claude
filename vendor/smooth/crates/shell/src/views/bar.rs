@@ -1,4 +1,5 @@
 //! The bar: the islands and the pill at rest.
+use crate::notes::Step;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
@@ -128,9 +129,16 @@ fn leads_to(t: &Toast) -> Act {
 
 /// Utility: the island at the top of the screen.
 pub fn note_size(st: &State, sh: &Shared) -> (f32, f32) {
+    let (w, h) = note_said(st, sh);
+    // On its way it is only the icon.
+    if st.note_step == Step::Said { (w, h) } else { (NOTE_SMALL, NOTE_SMALL.min(h)) }
+}
+/// How large it is while it only shows who has something to say.
+const NOTE_SMALL: f32 = 56.0;
+fn note_said(st: &State, sh: &Shared) -> (f32, f32) {
     let text = st.toast.as_ref().map_or(0.0, |t| sh.measure(&t.note.title, 14.0, 600, None).0.max(sh.measure(&t.note.body.replace('\n', " "), 12.5, 400, None).0));
     match st.cfg.alerts.island_size {
-        NoteSize::Auto => ((text + 128.0).clamp(270.0, 460.0).ceil(), 66.0),
+        NoteSize::Auto => ((text + 128.0 + if st.line.len() > 0 { 34.0 } else { 0.0 }).clamp(270.0, 460.0).ceil(), 66.0),
         NoteSize::Small => (290.0, 56.0),
         NoteSize::Normal => (370.0, 66.0),
         NoteSize::Large => (460.0, 88.0),
@@ -142,20 +150,38 @@ pub fn note(ui: &mut Ui) {
     let n = &t.note;
     let s = ui.spot(a, &format!("{}: {}. {}", n.app, n.title, n.body), a.h / 2.0, leads_to(t));
     s.alt = Act::NoteDismiss(n.id);
-    let mut a = a.inset(9.0, 0.0);
-    let d = a.h - 18.0;
-    let face = a.cut_left(d).center(d, d);
-    ui.p.ring(face.cx(), face.cy(), d / 2.0 - 1.2, 2.2, 1.0, c.accent.alpha(0.75), c.track);
-    let pic = face.center(d * 0.62, d * 0.62);
+    let small = st.note_step != Step::Said;
+    let mut a = if small { a } else { a.inset(9.0, 0.0) };
+    let d = if small { a.h } else { a.h - 18.0 };
+    let face = if small { a } else { a.cut_left(d).center(d, d) };
+    // The same size all the way, so that only the island changes.
+    let pic = face.center(NOTE_SMALL * 0.55, NOTE_SMALL * 0.55);
+    if !small {
+        // It runs down while there is something to read, in the colour of whoever sent it.
+        let col = (!n.aumid.is_empty()).then(|| st.icon(&st.sender(n))).flatten().and_then(|b| own_color(&b)).unwrap_or(c.accent);
+        let (r, line) = (face.center(d, d), 2.5);
+        ui.p.ring(r.cx(), r.cy(), d / 2.0 - line / 2.0, line, 1.0, col.alpha(0.22), c.track);
+        ui.out.countdown = Some(Countdown { at: r, line, colour: col, until: t.until, total: st.note_time, still: st.note_held });
+    }
     match smooth_core::color::Color::parse(&n.body) {
         _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, pic),
         Some(picked) => ui.p.fill(pic, 8.0, picked),
         None if n.app == smooth_core::NAME => super::welcome::mark(ui, pic),
-        None => ui.p.icon(g::BELL, pic, d * 0.4, c.dim),
+        None => ui.p.icon(g::BELL, pic, NOTE_SMALL * 0.38, c.dim),
+    }
+    if small {
+        return;
     }
     a.cut_left(12.0);
     ui.icon_button(a.cut_right(32.0).center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
-    a.cut_right(6.0);
+    a.cut_right(4.0);
+    if st.line.len() > 0 {
+        // That many wait behind it.
+        let r = a.cut_right(28.0).center(26.0, 20.0);
+        ui.p.fill(r, 10.0, c.track);
+        ui.center(&format!("+{}", st.line.len()), r, 11.5, 600, c.dim);
+        a.cut_right(6.0);
+    }
     let large = st.cfg.alerts.island_size == NoteSize::Large;
     let (title, body) = (if n.title.is_empty() { &n.app } else { &n.title }, if n.body.is_empty() { &n.app } else { &n.body });
     let lines = if large { 34.0 } else { 17.0 };
@@ -166,6 +192,12 @@ pub fn note(ui: &mut Ui) {
     } else {
         ui.text(&body.replace('\n', " · "), q, 12.5, 400, c.dim);
     }
+}
+
+/// The colour an icon is known by.
+fn own_color(b: &smooth_compose::Bitmap) -> Option<Color> {
+    let p = smooth_platform::image::Pixels { w: b.w, h: b.h, bgra: b.bgra.clone() };
+    smooth_core::color::accent(&p.rgba())
 }
 
 /// Utility: the picture for a kind of device.

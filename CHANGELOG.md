@@ -50,6 +50,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
   browser the first time the web is needed. The browser keeps the window size you last
   used: the small window is not passed on to the next one. Right-click the button for the
   other browsers and a private window.
+- **Notifications come one after another.** On the island for notifications each one drops
+  down as a small round icon, opens and says it, while a ring around the icon runs down.
+  Then it shrinks to the icon and flies back up, and it is the turn of the next one. A small
+  number says how many wait. The pointer on it keeps it there.
 - **Colour of the bar**: behind a maximised app the whole bar takes the colour the app
   has right beside it, so both look like one. Or keep the wallpaper, or pick your own
   colour, and choose how much colour there is. Under Widgets > Bar.

@@ -46,6 +46,8 @@ pub enum Tick {
     Web,
     /// Something the pill shows has run out.
     Pill,
+    /// Utility: the island for notifications takes its next step.
+    Note,
     Windows,
     /// Is anything covering a screen?
     Look,
@@ -723,10 +725,11 @@ impl App {
                 };
                 let _ = self.to.stats.send(ask);
             }
+            Tick::Note => self.note_tick(),
             Tick::Pill => {
                 let now = Instant::now();
                 if self.st.toast.as_ref().is_some_and(|t| t.until <= now) {
-                    self.st.toast = None;
+                    self.note_over();
                 }
                 if self.st.code.as_ref().is_some_and(|c| c.until <= now) {
                     self.st.code = None;
@@ -2304,11 +2307,12 @@ impl App {
         self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
     }
     /// Utility: on which screens the island for notifications shows the new one. Not over what is full screen.
-    fn place_note(&mut self) {
+    pub fn place_note(&mut self) {
         let a = &self.st.cfg.alerts;
         if self.st.toast.as_ref().is_some_and(|t| self.st.cfg.notch.shows(crate::views::notch::kind_of(t))) {
             // The island at the top says it, for as long as is set there.
-            let until = Instant::now() + Duration::from_secs(self.st.cfg.notch.seconds as u64);
+            let time = Duration::from_secs(self.st.cfg.notch.seconds as u64);
+            let until = Instant::now() + if self.st.line.len() > 0 { time.min(crate::notes::SHORT) } else { time };
             self.st.toast.iter_mut().for_each(|t| t.until = until);
             self.shown.notes.clear();
             return;
@@ -2327,19 +2331,14 @@ impl App {
             return;
         }
         for d in r.ready {
-            self.say(&tr("{} is ready").replace("{}", &d.name), d.from);
-            if let Some(t) = &mut self.st.toast {
-                t.to = To::Open(crate::views::downloads::place(d.source));
-            }
-            self.place_note();
+            let to = To::Open(crate::views::downloads::place(d.source));
+            self.say_then(&tr("{} is ready").replace("{}", &d.name), d.from, |t| t.to = to);
         }
     }
     /// Utility: what a notification looks like.
     pub fn test_note(&mut self) {
         let note = notify::Note { id: 0, app: smooth_core::NAME.into(), aumid: String::new(), title: tr("Notification island").into(), body: tr("Notifications appear here").into(), at: util::now(), face: None, link: None };
-        self.st.toast = Some(Toast { note, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
-        self.place_note();
-        self.dirty |= topic::NOTES;
+        self.tell(Toast { note, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
     }
     /// Let the pill say something.
     pub fn toast(&mut self, n: notify::Note) {
@@ -2368,16 +2367,19 @@ impl App {
         let above = self.st.cfg.notch.shows(smooth_core::notch::Activity::Messages);
         if (self.st.cfg.alerts.in_pill || self.st.cfg.alerts.island || above) && !self.quiet() {
             self.notch_message(&n);
-            self.st.toast = Some(Toast { note: n, until: Instant::now() + secs, to: To::Sender });
-            self.place_note();
-            self.dirty |= topic::NOTES;
+            self.tell(Toast { note: n, until: Instant::now() + secs, to: To::Sender });
         }
     }
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
+        self.say_then(title, body, |_| {});
+    }
+    /// Utility: the same, with something changed about it, such as where a click leads.
+    pub fn say_then(&mut self, title: &str, body: &str, change: impl FnOnce(&mut Toast)) {
         let n = notify::Note { id: 0, app: smooth_core::NAME.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
-        self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
-        self.place_note();
+        let mut t = Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender };
+        change(&mut t);
+        self.tell(t);
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
     }
@@ -2524,11 +2526,7 @@ impl App {
             return;
         }
         let body = [crate::views::bar::doing(a.phase), a.project.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
-        self.say(&a.title, &body);
-        if let Some(t) = &mut self.st.toast {
-            (t.note.app, t.note.aumid, t.to) = ("T3 Code".into(), app, To::Thread(a.id));
-        }
-        self.place_note();
+        self.say_then(&a.title, &body, |t| (t.note.app, t.note.aumid, t.to) = ("T3 Code".into(), app, To::Thread(a.id)));
     }
     // New versions.
 
@@ -2562,11 +2560,10 @@ impl App {
     }
     /// A word about a version; a click on it shows more.
     fn say_update(&mut self, title: &str, body: &str) {
-        self.say(title, body);
-        if let Some(t) = &mut self.st.toast {
+        self.say_then(title, body, |t| {
             t.to = To::Update;
             t.until += Duration::from_secs(6);
-        }
+        });
     }
     pub fn look_for_update(&mut self) {
         if crate::update::ON && !self.st.update.busy() {

@@ -14,6 +14,9 @@ mod jobs;
 mod layout;
 mod lock;
 mod notch;
+mod notes;
+#[cfg(test)]
+mod hidden;
 mod notch_picture;
 mod overlay;
 mod pick;

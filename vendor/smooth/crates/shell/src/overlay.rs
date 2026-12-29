@@ -2,6 +2,7 @@
 use crate::clips::Flight;
 use crate::hall::{Hall, StandIn};
 use crate::layout;
+use crate::notes::Step;
 use crate::state::*;
 use crate::surface::{px, Cx, Place, Surface};
 use crate::ui::{Ctx, Spot};
@@ -12,9 +13,9 @@ use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
 use smooth_core::color::Color;
-use smooth_core::config::{Edge, Island, StartAt, NoteSpeed};
+use smooth_core::config::{Edge, Island, StartAt};
 use smooth_core::{rect, Rect};
-use smooth_motion::Motion;
+use smooth_motion::{Motion, Spring};
 use smooth_platform::taskbar::Strip;
 use smooth_platform::util::Monitor;
 use smooth_platform::wins::Landing;
@@ -195,11 +196,11 @@ pub struct Overlay {
     sheet: Option<Surface>,
     menu: Option<Surface>,
     tip: Option<Surface>,
-    note: Option<Surface>,
+    pub note: Option<Surface>,
     /// The picture under the pointer, and the outline and the shade of the place the window goes to.
     cargo: Option<Surface>,
     target: Option<[Frame; 2]>,
-    leaving: Vec<(Surface, Option<Carrier>)>,
+    pub leaving: Vec<(Surface, Option<Carrier>)>,
     /// Drag previews fading out after a drop, and when to remove them.
     fading_drags: Vec<(ContainerVisual, Instant)>,
     /// Only one screenshot can own the pill. Fading clipboard drags are independent.
@@ -644,30 +645,40 @@ impl Overlay {
                 (None, None) => {}
             }
         }
-        // Utility: a notification comes down from the top of the screen, and goes back up.
+        // Utility: a notification drops down from the top of the screen as a small round one, grows and says it, and is the
+        // small one again when it goes back up, see `notes`.
         let wanted = st.toast.is_some() && shown.notes.contains(&self.m.id);
-        let speed = match st.cfg.alerts.island_speed {
-            NoteSpeed::Fast => 0.8,
-            NoteSpeed::Smooth => 1.3,
-            NoteSpeed::Slow => 2.0,
-        };
-        let above = |r: Rect| px(rect(r.cx() - 45.0, r.y - r.h * 1.4, 90.0, 36.0), cx.scale);
+        let pace = crate::notes::pace(st.cfg.alerts.island_speed);
+        let paced = |s: Option<Spring>| s.map(|s| Spring { omega: s.omega / pace, ..s });
+        let k = cx.scale;
         match (self.note.as_mut(), wanted) {
-            (None, true) | (Some(_), true) => {
+            (now, true) => {
                 let (w, h) = views::size(st, &sh, cx.ctx, &What::Note);
                 let r = rect(((cx.ctx.w - w) / 2.0).round(), if bottom { 12.0 } else { layout::STRIP + 8.0 }, w, h);
-                if let Some(s) = self.note.as_mut() {
-                    s.update(&cx, &What::Note, r, dirty, motion.panel())?;
+                if let Some(s) = now {
+                    let on = if st.note_step == Step::Leave { motion.retreat() } else { motion.panel() };
+                    s.update(&cx, &What::Note, r, dirty, paced(on))?;
                 } else {
                     let s = Surface::new(&cx, &self.style, size, &What::Note, r, (0.5, 0.0))?;
                     self.panels.Children()?.InsertAtTop(&s.glass.root)?;
-                    s.glass.unfold(Home::new(px(r, cx.scale), above(r)), motion.opening().mul_f32(speed))?;
+                    let there = s.glass.target();
+                    if motion.island().is_some() {
+                        // Falling, it is narrower and longer. It swings into its shape down there.
+                        let (w, h) = (there.rect.w * 0.74, there.rect.h * 1.26);
+                        s.glass.move_to(Shape { rect: rect(there.rect.cx() - w / 2.0, -h - 8.0 * k, w, h), radius: w / 2.0 }, None)?;
+                    }
+                    s.glass.show()?;
+                    s.glass.move_to(there, paced(motion.island()))?;
                     self.note = Some(s);
                 }
             }
             (Some(_), false) => {
                 let s = self.note.take().unwrap();
-                s.glass.stow(Home::new(px(s.rect, cx.scale), above(s.rect)), motion.closing().mul_f32(speed))?;
+                let from = s.glass.target();
+                let (w, h) = (from.rect.w * 0.82, from.rect.h * 1.15);
+                let up = Shape { rect: rect(from.rect.cx() - w / 2.0, -h - 14.0 * k, w, h), radius: (w / 2.0).min(from.radius) };
+                s.glass.move_to(up, paced(motion.retreat()))?;
+                s.glass.dim(0.0, (motion.content_out() * 2).mul_f32(pace))?;
                 self.leaving.push((s, None));
             }
             (None, false) => {}

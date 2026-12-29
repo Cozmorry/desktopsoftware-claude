@@ -1,10 +1,10 @@
 //! A piece of glass together with what is in it. Painting happens only here; everything that
 //! moves is handed to the compositor.
 use crate::state::{Field, State, What};
-use crate::ui::{draw_sprite, Ctx, Drawn, Out, ScrollBar, Spot, Sprite, Ui, LANE};
+use crate::ui::{draw_sprite, Countdown, Ctx, Drawn, Out, ScrollBar, Spot, Sprite, Ui, LANE};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
-use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
+use smooth_compose::parts::{glide, soft_edges, Arc, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
@@ -274,6 +274,7 @@ pub struct Page {
     focus: Option<Frame>,
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
+    countdown: Option<(Countdown, Arc)>,
     marquee: Option<(Rect, String, Marquee)>,
     sprites: HashMap<String, Live>,
     /// On their way out: from where to take them, and when.
@@ -303,6 +304,7 @@ impl Page {
             focus: None,
             caret: None,
             wave: None,
+            countdown: None,
             marquee: None,
             sprites: HashMap::new(),
             gone: vec![],
@@ -408,6 +410,18 @@ impl Page {
                 if let Some(f) = self.ring.take() {
                     self.drop_part(&f.visual);
                 }
+            }
+        }
+        if self.countdown.as_ref().map(|d| d.0) != self.out.countdown {
+            if let Some((_, old)) = self.countdown.take() {
+                self.drop_part(&old.visual);
+            }
+            if let Some(d) = self.out.countdown {
+                let arc = Arc::new(cx.gfx, px(d.at, k), d.line * k, d.colour)?;
+                let now = Instant::now();
+                arc.run(d.left(now), if d.still { None } else { Some(d.until.saturating_duration_since(now)) })?;
+                kids.InsertAtTop(&arc.visual)?;
+                self.countdown = Some((d, arc));
             }
         }
         match self.out.wave {

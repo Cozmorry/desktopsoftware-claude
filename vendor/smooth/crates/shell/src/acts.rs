@@ -313,8 +313,7 @@ impl App {
             }
             Act::Agent(id) => {
                 if self.st.toast.as_ref().is_some_and(|t| t.to == To::Thread(id.clone())) {
-                    self.st.toast = None;
-                    self.dirty |= topic::NOTES;
+                    self.note_over();
                 }
                 if let Some(link) = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::link(&r, &id)) {
                     self.act(Act::Url(link), at);
@@ -348,7 +347,8 @@ impl App {
             Act::NotesClear => {
                 self.to.notes(notify::Cmd::Clear);
                 self.st.notes.clear();
-                self.st.toast = None;
+                self.st.line.clear();
+                self.note_over();
                 self.dirty |= topic::NOTES;
             }
             Act::CopyCode => {
@@ -634,7 +634,10 @@ impl App {
             self.st.notes.retain(|n| n.id != id);
         }
         if self.st.toast.as_ref().is_some_and(|t| t.note.id == id) {
-            self.st.toast = None;
+            self.note_over();
+        }
+        if id != 0 {
+            self.st.line.forget(id);
         }
         self.dirty |= topic::NOTES;
     }

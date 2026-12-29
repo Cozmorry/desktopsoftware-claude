@@ -912,7 +912,7 @@ impl App {
         if let Some(r) = &r {
             // The same said again, as a message.
             if self.st.toast.as_ref().is_some_and(|t| !r.source.is_empty() && t.note.aumid == r.source) {
-                self.st.toast = None;
+                self.note_gone();
             }
             let who = format!("{}: {}", r.app, r.name);
             if self.st.notch.call.as_ref().map(|c| c.call.id) != Some(r.id) {
