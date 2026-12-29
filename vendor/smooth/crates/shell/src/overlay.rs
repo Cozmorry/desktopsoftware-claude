@@ -66,6 +66,7 @@ pub fn floats(st: &State, w: &What) -> bool {
 pub fn section_of(st: &State, w: &What) -> Option<Island> {
     let i = match w {
         What::Widget(i) => *i,
+        What::Weather => Island::Status,
         What::Start if st.cfg.bar.start_at != StartAt::Pill => return None,
         w => panel_owner(w)?,
     };
@@ -1551,6 +1552,33 @@ mod tests {
             o.refresh(&st, motion, &open(Memory), 0).unwrap();
             hidden::rest(Duration::from_millis(900), |now| o.tick(now));
             assert!(o.joined.is_empty() && o.leaving.is_empty() && o.pop.as_ref().unwrap().whole.is_none());
+        });
+    }
+
+    /// The pill, the apps and the clock in one, with the bar at either edge.
+    #[test]
+    #[ignore = "makes windows on a desktop that is never shown"]
+    fn whatever_is_on_the_bar_can_be_in_a_group() {
+        crate::hidden::there(w!("SmoothAllTest"), || {
+            use crate::{hidden, render};
+            let gfx = Gfx::new().unwrap();
+            let (m, motion) = (hidden::screen(), Motion::default());
+            for (n, edge) in [Edge::Bottom, Edge::Top].into_iter().enumerate() {
+                let mut st = render::demo(n == 0, None, None);
+                use Island::*;
+                st.cfg.bar.edge = edge;
+                st.cfg.bar.order = vec![Memory, Pill, Apps, Status, Ai];
+                (st.cfg.bar.combine, st.cfg.bar.groups) = (true, vec![vec![Pill, Apps, Status]]);
+                let mut o = Overlay::new(&gfx, &st, &m).unwrap();
+                let y = if n == 0 { m.h - 800 } else { 0 };
+                for (k, what) in [None, Some(What::Home), Some(What::Quick(Quick::Main)), Some(What::Start), Some(What::Weather), None].into_iter().enumerate() {
+                    let panel = what.map(|what| Panel { what, monitor: m.id, from: rect(900.0, if n == 0 { m.h as f32 - 50.0 } else { 10.0 }, 40.0, 40.0) });
+                    o.refresh(&st, motion, &Shown { panel, ..Default::default() }, crate::views::topic::ALL).unwrap();
+                    hidden::rest(Duration::from_millis(900), |now| o.tick(now));
+                    hidden::picture(o.show, (460, y, 1000, 800), &format!("all-{}", n * 6 + k));
+                    assert!(o.leaving.is_empty() && o.island(Apps).is_some());
+                }
+            }
         });
     }
 }
