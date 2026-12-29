@@ -24,6 +24,14 @@ The left navigation collapses to a narrow rail and expands when you hover over i
 
 At its top you switch between **Utility**, **Booster** (Driver Booster) and **Widgets**.
 
+## Overlay on several monitors
+
+In the **Alt+W** panel, or under **Monitor > Overlay**, click the monitors that
+should show the statistics (the main one to begin with), or switch on *Follow
+the mouse*. The position counts within each monitor. A chosen monitor that is
+unplugged is remembered, and meanwhile the main one is used. The panel itself
+opens on the monitor the mouse is on.
+
 ## Keyboard on the screen
 
 Under **Monitor > Keyboard**. Choose keys on the drawing of the keyboard or take
@@ -31,6 +39,10 @@ a preset, then switch it on: the keys and the mouse appear over your games and
 apps and light up as you press them. Caps, Num and Scroll lock stay lit while
 they are on.
 
+- **Voice dot**: in a Discord, Teams or TeamSpeak call, a round sign beside the
+  keys shows your microphone: pale green open, green with a glow talking, a
+  struck-through microphone muted, struck-through headphones deafened. It needs
+  the widgets to be running. The switch is here and in the Alt+W panel.
 - **Size and position**: a size in percent, one for keys and mouse or one each,
   and sliders for left to right (X) and top to bottom (Y). *Move them separately*
   gives the mouse its own place.

@@ -6,7 +6,7 @@
     "main",
     "overlay",
     "overlay-panel",
-    "overlay-kb-*"
+    "overlay-*"
   ],
   "permissions": [
     "core:default",

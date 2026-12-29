@@ -8,6 +8,14 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Voice dot among the keys.** With the keys on screen, a small round sign between
+  the Tab row and the mouse shows whether your microphone is open, you are talking,
+  muted or deafened in a voice chat call. It needs the widgets, is only there during
+  a call, and can be switched off on the Keyboard page or in the Alt+W panel.
+- **Overlay on the monitor you want.** Choose one, several or all monitors for the
+  statistics, in the Alt+W panel or on the Overlay page, or switch on *Follow the
+  mouse* to have them go where the pointer is (the keys on screen have the same
+  switch). The Alt+W panel now opens on the monitor the mouse is on.
 - **Dynamic island.** A small black pill at the top of the screen for what goes on right
   now: music, calls, voice chats, timer, downloads, messages and login codes,
   appointments, headphones and other batteries, AI agents, the camera and the volume.

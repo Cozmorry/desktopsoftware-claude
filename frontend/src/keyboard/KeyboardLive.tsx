@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { KeyboardReadout } from './KeyboardReadout';
 import type { PressStore } from './press';
 import type { KeyboardSettings } from './types';
+import { useDemoVoice } from './useVoice';
 
 /** The keys as large as on the screen, or as large as there is room for: to try them, and to see what a choice does. */
 export function KeyboardLive({ settings, letters, store }: { settings: KeyboardSettings; letters: Record<number, string>; store: PressStore }) {
@@ -9,6 +10,7 @@ export function KeyboardLive({ settings, letters, store }: { settings: KeyboardS
   const keys = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   const [height, setHeight] = useState<number>();
+  const voice = useDemoVoice(settings.voiceDot);
 
   useLayoutEffect(() => {
     const room = box.current;
@@ -36,7 +38,7 @@ export function KeyboardLive({ settings, letters, store }: { settings: KeyboardS
       {/* A row, so what is wider than the room hangs over on both sides alike. */}
       <div className="flex w-full items-center justify-center" style={{ height }}>
         <div ref={keys} className="w-max shrink-0" style={{ transform: `scale(${scale})` }}>
-          <KeyboardReadout settings={settings} letters={letters} store={store} />
+          <KeyboardReadout settings={settings} letters={letters} store={store} voice={voice} />
         </div>
       </div>
     </div>

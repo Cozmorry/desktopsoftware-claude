@@ -15,6 +15,10 @@ export interface OverlaySettings {
   fontSize: OverlayFontSize;
   fontColor: OverlayFontColor;
   hotkey: string;
+  /** Keys of the monitors to show on: none is the main one, "all" is every one. */
+  monitors: string[];
+  /** Show on the monitor the mouse is on instead. */
+  followMouse: boolean;
 }
 
 export const SETTINGS_EVENT = 'overlay://settings';

@@ -23,6 +23,8 @@ let settings: KeyboardSettings = {
   mouseX: 98,
   mouseY: 96,
   monitors: [],
+  followMouse: false,
+  voiceDot: true,
   opacity: 55,
   style: 'glass',
   pressedColor: 'accent',
@@ -100,14 +102,16 @@ export function mockKeyboard(command: string, args?: Record<string, unknown>): u
       return null;
     case 'keyboard_labels':
       return {};
+    case 'keyboard_voice':
+      return { state: 0, widgets: true };
     case 'keyboard_preview':
       return null;
     case 'keyboard_state':
       return { down: [], tapped: [], on: [...locked] };
     case 'keyboard_monitors':
       return MONITORS;
-    case 'keyboard_screen':
-      return { keys: true, area: { left: 0, top: 0, width: 1, height: 1 } };
+    case 'overlay_screen':
+      return { stats: true, keys: true, area: { left: 0, top: 0, width: 1, height: 1 } };
     default:
       return settings;
   }

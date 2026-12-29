@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { invoke } from '../lib/bridge';
 import { onBackendEvent } from '../lib/events';
 import { useKeyboardSettings } from '../keyboard/useKeyboardSettings';
+import { VoiceSwitch } from '../keyboard/VoiceSwitch';
 import { prettyHotkey } from './keys';
 import { cn } from '../lib/cn';
 import type { AppSettings } from '../types/models';
@@ -14,9 +15,9 @@ import { useLiveSnapshot } from './useLiveSnapshot';
 import { useOverlaySettings } from './useOverlaySettings';
 
 const TABS: { id: string; label: string; sections: ControlSection[] }[] = [
-  { id: 'all', label: 'All', sections: ['metrics', 'layout', 'position', 'style', 'shortcut'] },
+  { id: 'all', label: 'All', sections: ['monitors', 'metrics', 'layout', 'position', 'style', 'shortcut'] },
   { id: 'stats', label: 'Statistics', sections: ['metrics'] },
-  { id: 'layout', label: 'Layout', sections: ['layout', 'position'] },
+  { id: 'layout', label: 'Layout', sections: ['layout', 'position', 'monitors'] },
   { id: 'style', label: 'Style', sections: ['style', 'shortcut'] },
 ];
 
@@ -114,12 +115,15 @@ export function OverlayPanel() {
         </div>
 
         {keyboard.settings && (
-          <div className="mx-5 mt-2 flex items-center justify-between gap-3 rounded-[16px] border border-[var(--border)] px-4 py-2.5">
-            <div>
-              <p className="text-[13px] font-semibold text-text">Keyboard</p>
-              <p className="text-[11.5px] text-muted">{keyboard.settings.enabled ? 'Your key presses are on the screen' : 'Keys and mouse on the screen'}</p>
+          <div className="mx-5 mt-2 flex flex-col gap-2 rounded-[16px] border border-[var(--border)] px-4 py-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[13px] font-semibold text-text">Keyboard</p>
+                <p className="text-[11.5px] text-muted">{keyboard.settings.enabled ? 'Your key presses are on the screen' : 'Keys and mouse on the screen'}</p>
+              </div>
+              <Switch label="Show the keys on the screen" checked={keyboard.settings.enabled} onChange={() => void keyboard.update({ enabled: !keyboard.settings?.enabled })} />
             </div>
-            <Switch label="Show the keys on the screen" checked={keyboard.settings.enabled} onChange={() => void keyboard.update({ enabled: !keyboard.settings?.enabled })} />
+            <VoiceSwitch checked={keyboard.settings.voiceDot} onChange={(voiceDot) => void keyboard.update({ voiceDot })} />
           </div>
         )}
 

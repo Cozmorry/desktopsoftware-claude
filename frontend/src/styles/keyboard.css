@@ -5,6 +5,7 @@
  */
 @layer components {
   .kb-overlay {
+    position: relative;
     display: flex;
     align-items: flex-end;
     gap: calc(var(--u) * 0.6);
@@ -142,6 +143,67 @@
     stroke-width: 2.4;
   }
 
+  /* The call: a round key among the others, clear enough on a bright scene
+     with little glass. */
+  .kb-voice {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    border: 1px solid rgb(var(--kb-rim-rgb) / 0.3);
+    border-radius: 50%;
+    background: rgb(var(--kb-glass-rgb) / max(var(--kb-a), 0.72));
+    box-shadow: 0 1px 3px rgb(var(--kb-shade-rgb) / 0.45);
+    opacity: 0;
+    transition:
+      opacity var(--dur-fast) linear,
+      box-shadow var(--dur-fast) linear;
+  }
+  .kb-voice > * {
+    grid-area: 1 / 1;
+    opacity: 0;
+    transition: opacity var(--dur-fast) linear;
+  }
+  .kb-voice-disc {
+    width: 58%;
+    height: 58%;
+    border: 2px solid transparent;
+    border-radius: 50%;
+    transition:
+      opacity var(--dur-fast) linear,
+      background-color var(--dur-fast) linear,
+      border-color var(--dur-fast) linear;
+  }
+  .kb-voice:not([data-state='0']) {
+    opacity: 1;
+  }
+  .kb-voice[data-state='1'] .kb-voice-disc {
+    border-color: rgb(var(--good-rgb) / 0.6);
+    background: rgb(var(--good-rgb) / 0.35);
+    opacity: 1;
+  }
+  .kb-voice[data-state='2'] {
+    box-shadow:
+      0 0 0 2px rgb(var(--good-rgb) / 0.45),
+      0 0 calc(var(--u) * 0.4) rgb(var(--good-rgb) / 0.8);
+  }
+  .kb-voice[data-state='2'] .kb-voice-disc {
+    border-color: var(--good);
+    background: var(--good);
+    opacity: 1;
+  }
+  .kb-voice-muted,
+  .kb-voice-deaf {
+    color: var(--bad);
+  }
+  .kb-voice[data-state='3'] .kb-voice-muted,
+  .kb-voice[data-state='4'] .kb-voice-deaf {
+    opacity: 1;
+  }
+  :root[data-motion='off'] .kb-voice,
+  :root[data-motion='off'] .kb-voice > * {
+    transition: none;
+  }
+
   /* The keyboard on the page, to choose from. */
   .kb-picker {
     position: relative;
@@ -192,7 +254,9 @@
   .kb-key,
   .kb-key::after,
   .kb-lit,
-  .kb-tick {
+  .kb-tick,
+  .kb-voice,
+  .kb-voice > * {
     transition: none;
   }
   .kb-key[data-down='true'] {

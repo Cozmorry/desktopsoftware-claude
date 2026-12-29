@@ -4,6 +4,7 @@ import { parts, type Part } from './parts';
 import { Placed } from './Placed';
 import type { PressStore } from './press';
 import type { Area, KeyboardSettings } from './types';
+import { useDemoVoice } from './useVoice';
 
 const clamp = (value: number) => Math.round(Math.min(100, Math.max(0, value)));
 
@@ -99,6 +100,7 @@ export function KeyboardPreview({
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(640);
   const scale = width / screen.width;
+  const voice = useDemoVoice(settings.voiceDot);
 
   useEffect(() => {
     const element = box.current;
@@ -127,6 +129,7 @@ export function KeyboardPreview({
           store={store}
           area={area}
           screen={screen}
+          voice={voice}
           wrap={(part, piece) => {
             const spot = spots.find((item) => item.part === part)!;
             return (
