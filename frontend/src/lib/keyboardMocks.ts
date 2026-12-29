@@ -24,6 +24,7 @@ let settings: KeyboardSettings = {
   mouseY: 96,
   monitors: [],
   followMouse: false,
+  voiceDot: true,
   opacity: 55,
   style: 'glass',
   pressedColor: 'accent',
@@ -101,6 +102,8 @@ export function mockKeyboard(command: string, args?: Record<string, unknown>): u
       return null;
     case 'keyboard_labels':
       return {};
+    case 'keyboard_voice':
+      return { state: 0, widgets: true };
     case 'keyboard_preview':
       return null;
     case 'keyboard_state':

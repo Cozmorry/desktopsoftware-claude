@@ -146,6 +146,7 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
     case 'keyboard_preview':
     case 'keyboard_state':
     case 'overlay_screen':
+    case 'keyboard_voice':
     case 'keyboard_monitors':
       return mockKeyboard(command, args) as T;
     case 'overlay_hotkeys':

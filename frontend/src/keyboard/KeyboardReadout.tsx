@@ -1,13 +1,15 @@
 import { memo, useMemo, type CSSProperties } from 'react';
+import { arrange, mouseUnits } from './arrange';
 import { KeyFace } from './KeyFace';
 import { legend } from './keys';
 import { PRESSED } from './looks';
 import { layoutKeys, type PlacedKey } from './layout';
 import { MouseDrawing } from './MouseDrawing';
 import type { PressStore } from './press';
-import { mouseUnits, sizes } from './size';
+import { sizes } from './size';
 import { useLit, useOn } from './usePresses';
-import type { KeyboardSettings } from './types';
+import { VoiceDot } from './VoiceDot';
+import type { KeyboardSettings, VoiceState } from './types';
 
 const Key = memo(function Key({ placed, letters, symbols, store }: { placed: PlacedKey; letters: Record<number, string>; symbols: boolean; store: PressStore }) {
   const lit = useLit(store, placed.key.scan);
@@ -42,24 +44,29 @@ export function KeyboardReadout({
   store,
   part = 'both',
   room,
+  voice = 0,
 }: {
   settings: KeyboardSettings;
   letters: Record<number, string>;
   store: PressStore;
   part?: 'both' | 'keys' | 'mouse';
   room?: { width: number; height: number } | undefined;
+  voice?: VoiceState;
 }) {
   const layout = useMemo(() => layoutKeys(settings.keys), [settings.keys]);
   const units = sizes(settings, layout, room);
   const keys = part !== 'mouse' && layout.keys.length > 0;
   const mouse = part !== 'keys' && settings.mouse;
   if (!keys && !mouse) return null;
+  const places = arrange(settings, layout, units, part);
   const pressed = PRESSED[settings.pressedColor];
   const style = {
     '--u': `${keys ? units.key : units.mouse}px`,
     '--kb-a': settings.opacity / 100,
     '--kb-press': pressed.fill,
     '--kb-press-ink': pressed.ink,
+    gap: places.gap,
+    padding: `${places.padding}px ${places.padRight}px ${places.padding}px ${places.padLeft}px`,
   } as CSSProperties;
   return (
     <div className="kb-overlay" data-style={settings.style} data-mouse={settings.mouseSide} style={style}>
@@ -71,6 +78,7 @@ export function KeyboardReadout({
         </div>
       )}
       {mouse && <MouseDrawing height={units.mouse * mouseUnits(layout)} wheel={settings.wheel} sideButtons={settings.sideButtons} store={store} />}
+      {places.dot && <VoiceDot state={voice} {...places.dot} />}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { WHOLE } from '../keyboard/monitors';
 import { Placed } from '../keyboard/Placed';
 import type { Area, KeyboardSettings } from '../keyboard/types';
 import { usePresses } from '../keyboard/usePresses';
+import { useVoice } from '../keyboard/useVoice';
 
 /** The window's size: it is set after the page has loaded. */
 function useWindowSize() {
@@ -20,5 +21,6 @@ function useWindowSize() {
 export function KeyboardHud({ settings, letters, label, area = WHOLE }: { settings: KeyboardSettings; letters: Record<number, string>; label: string; area?: Area | undefined }) {
   const store = usePresses(label);
   const screen = useWindowSize();
-  return <Placed settings={settings} letters={letters} store={store} area={area} screen={screen} />;
+  const voice = useVoice(settings.voiceDot);
+  return <Placed settings={settings} letters={letters} store={store} area={area} screen={screen} voice={settings.voiceDot ? voice.state : 0} />;
 }

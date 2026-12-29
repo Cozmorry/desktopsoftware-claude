@@ -315,6 +315,7 @@ pub fn run() {
             keyboard::keyboard_set,
             keyboard::keyboard_watch,
             keyboard::keyboard_labels,
+            keyboard::keyboard_voice,
             keyboard::keyboard_preview,
             keyboard::keyboard_state,
             overlay::overlay_screen,

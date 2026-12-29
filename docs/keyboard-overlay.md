@@ -34,6 +34,25 @@ on, and it can also be switched from the overlay controls (Alt+W).
 Sliders and dragging show on the screen at once; the file is written when you let
 go.
 
+## Voice dot
+
+*Voice dot* (on by default) puts a round sign beside the keys during a voice chat
+call: a pale green disc (open, quiet), full green with a halo (talking), a
+struck-through microphone (muted) or struck-through headphones (deafened). It
+stands in the middle of the gap between the Tab row and the mouse, moves as keys
+are added, and follows the size of the keys; without a mouse it is right of the
+row, without keys left of the mouse. Its room is kept whether there is a call or
+not.
+
+The widgets know the call. They are a separate program, and only window messages
+pass between the two: while the switch and the keys are both on, the app has a
+message-only window of class `UtilityVoiceView` and posts `UtilityVoiceAsk` to
+the widgets' host window; they post `UtilityVoiceState` (0 no call, 1 open, 2
+talking, 3 muted, 4 deafened) on every change. Only that message is let through
+from a program that does not run as administrator, and any other number is
+ignored. If the widgets crash, the dot clears when their process ends. With the
+switch off there is no window and no thread.
+
 ## Privacy
 
 The overlay shows what you type to everyone who sees your screen or stream.

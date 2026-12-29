@@ -39,6 +39,10 @@ a preset, then switch it on: the keys and the mouse appear over your games and
 apps and light up as you press them. Caps, Num and Scroll lock stay lit while
 they are on.
 
+- **Voice dot**: in a Discord, Teams or TeamSpeak call, a round sign beside the
+  keys shows your microphone: pale green open, green with a glow talking, a
+  struck-through microphone muted, struck-through headphones deafened. It needs
+  the widgets to be running. The switch is here and in the Alt+W panel.
 - **Size and position**: a size in percent, one for keys and mouse or one each,
   and sliders for left to right (X) and top to bottom (Y). *Move them separately*
   gives the mouse its own place.

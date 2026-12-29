@@ -15,6 +15,7 @@
 mod input;
 mod parse;
 pub mod screens;
+pub mod voice;
 #[cfg(windows)]
 pub mod watch;
 
@@ -22,7 +23,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use core_system::displays;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -34,6 +35,8 @@ pub const SETTINGS_EVENT: &str = "keyboard://settings";
 pub const INPUT_EVENT: &str = "keyboard://input";
 /// Monitors came, went or changed: ask again where to draw.
 pub const SCREENS_EVENT: &str = "keyboard://screens";
+/// The call changed: 0 none to 4 deafened.
+pub const VOICE_EVENT: &str = "keyboard://voice";
 
 /// Sizes in percent; 100 is what was called "standard".
 const SIZE_RANGE: std::ops::RangeInclusive<u16> = 50..=250;
@@ -73,6 +76,8 @@ pub struct KeyboardSettings {
     pub monitors: Vec<String>,
     /// Draw on the monitor the pointer is on instead.
     pub follow_mouse: bool,
+    /// A dot among the keys shows the microphone in a call (see `voice`).
+    pub voice_dot: bool,
     /// Opacity of the glass, 0-100.
     pub opacity: u8,
     pub style: String,
@@ -124,6 +129,7 @@ impl Default for KeyboardSettings {
             mouse_y: 96,
             monitors: Vec::new(),
             follow_mouse: false,
+            voice_dot: true,
             opacity: 55,
             style: "glass".to_owned(),
             pressed_color: "accent".to_owned(),
@@ -195,6 +201,8 @@ struct Sinks {
     /// What was last said, for a window that opens later: a lock key may
     /// have been on for hours.
     last: Mutex<parse::Input>,
+    /// What the widgets last said about the call.
+    voice: AtomicU8,
 }
 
 impl Sinks {
@@ -211,6 +219,14 @@ impl Sinks {
         }
     }
 
+    fn say_voice(&self, app: &AppHandle, state: u8) {
+        self.voice.store(state, Ordering::Relaxed);
+        self.to_huds(app, VOICE_EVENT, state);
+        if self.page.load(Ordering::Relaxed) {
+            let _ = app.emit_to("main", VOICE_EVENT, state);
+        }
+    }
+
     fn to_huds<S: Serialize + Clone>(&self, app: &AppHandle, event: &str, payload: S) {
         for label in self.huds.lock().unwrap().iter() {
             let _ = app.emit_to(label.as_str(), event, payload.clone());
@@ -223,6 +239,9 @@ struct Running {
     shown: Vec<u16>,
     #[cfg(windows)]
     listener: Option<input::Listener>,
+    /// Only while the dot is wanted: switched on, with the keys on screen.
+    #[cfg(windows)]
+    voice: Option<voice::Listener>,
 }
 
 /// Keyboard overlay settings (`keyboard-overlay.json` in the data folder) and
@@ -277,6 +296,18 @@ impl KeyboardStore {
         let settings = self.get();
         let page = self.sinks.page.load(Ordering::Relaxed);
         self.sinks.hud.store(settings.enabled, Ordering::Relaxed);
+        #[cfg(windows)]
+        if !(settings.enabled && settings.voice_dot) {
+            if running.voice.take().is_some() {
+                self.sinks.say_voice(app, 0);
+            }
+        } else if running.voice.is_none() {
+            let (handle, sinks) = (app.clone(), self.sinks.clone());
+            running.voice = voice::Listener::start(move |state| sinks.say_voice(&handle, state));
+            if running.voice.is_none() {
+                tracing::warn!("the voice dot could not listen for the widgets");
+            }
+        }
         let shown = if settings.enabled || page {
             settings.shown()
         } else {
@@ -381,6 +412,19 @@ pub async fn keyboard_monitors() -> Vec<KeyboardMonitor> {
     found
 }
 
+/// The call, for a window that just opened, and whether the widgets run.
+#[tauri::command]
+pub fn keyboard_voice(store: tauri::State<'_, KeyboardStore>) -> voice::Voice {
+    #[cfg(windows)]
+    let widgets = voice::widgets_running();
+    #[cfg(not(windows))]
+    let widgets = false;
+    voice::Voice {
+        state: store.sinks.voice.load(Ordering::Relaxed),
+        widgets,
+    }
+}
+
 /// The Keyboard page says whether it can be seen, so its preview lights up.
 #[tauri::command]
 pub fn keyboard_watch(app: AppHandle, store: tauri::State<'_, KeyboardStore>, active: bool) {
@@ -482,6 +526,14 @@ mod tests {
             settings.shown(),
             [0x11, parse::MOUSE_LEFT, parse::MOUSE_RIGHT]
         );
+    }
+
+    #[test]
+    fn the_voice_dot_is_on_unless_switched_off() {
+        let older: KeyboardSettings = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
+        assert!(older.voice_dot);
+        let off: KeyboardSettings = serde_json::from_str(r#"{"voiceDot":false}"#).unwrap();
+        assert!(!off.voice_dot);
     }
 
     #[test]

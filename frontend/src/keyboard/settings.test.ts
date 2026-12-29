@@ -43,12 +43,12 @@ describe('sizes', () => {
 
   it('never outgrows the screen', () => {
     const room = { width: 800, height: 600 };
-    const big = sizes({ ...settings, size: 250 }, layout, room);
+    const big = sizes({ ...settings, size: 250, voiceDot: false }, layout, room);
     const width = big.key * (layout.width + 0.2) + big.key * 0.6 + big.mouse * mouseUnits(layout) * 0.64;
     expect(width).toBeCloseTo(800);
     expect(big.mouse).toBe(big.key);
     // Apart, each is fitted on its own.
-    const apart = sizes({ ...settings, size: 250, mouseSize: 100, sameSize: false, separate: true }, layout, room);
+    const apart = sizes({ ...settings, size: 250, mouseSize: 100, sameSize: false, separate: true, voiceDot: false }, layout, room);
     expect(apart.mouse).toBe(UNIT);
     expect(apart.key * 10.2).toBeCloseTo(800);
     // Room to spare changes nothing; no keys leaves the mouse alone.

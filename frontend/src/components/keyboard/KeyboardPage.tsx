@@ -11,6 +11,7 @@ import type { KeyboardMonitor, KeyboardSettings, PressedColor } from '../../keyb
 import { useKeyboardSettings } from '../../keyboard/useKeyboardSettings';
 import { usePresses } from '../../keyboard/usePresses';
 import { useScreenAnswer } from '../../keyboard/useScreens';
+import { VoiceSwitch } from '../../keyboard/VoiceSwitch';
 import { invoke } from '../../lib/bridge';
 import { cn } from '../../lib/cn';
 import { WATCHED_EVENT, onBackendEvent } from '../../lib/events';
@@ -164,6 +165,7 @@ export function KeyboardPage() {
       </GlassCard>
       <GlassCard title="Style" className="xl:col-span-5">
         <div className="flex flex-col gap-3">
+          <VoiceSwitch checked={settings.voiceDot} onChange={(voiceDot) => set({ voiceDot })} />
           <Row label="Look">
             <SegmentedControl
               label="Look"

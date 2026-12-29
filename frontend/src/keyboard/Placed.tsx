@@ -3,7 +3,7 @@ import { OverlayPlacement } from '../overlay/OverlayReadout';
 import { KeyboardReadout } from './KeyboardReadout';
 import { parts, type Part } from './parts';
 import type { PressStore } from './press';
-import type { Area, KeyboardSettings } from './types';
+import type { Area, KeyboardSettings, VoiceState } from './types';
 
 /**
  * The keys and the mouse at their places in the part of a screen without the
@@ -17,6 +17,7 @@ export function Placed({
   area,
   screen,
   wrap = (_, piece) => piece,
+  voice,
 }: {
   settings: KeyboardSettings;
   letters: Record<number, string>;
@@ -24,6 +25,7 @@ export function Placed({
   area: Area;
   screen: { width: number; height: number };
   wrap?: (part: Part, piece: ReactNode) => ReactNode;
+  voice?: VoiceState;
 }) {
   const room = { width: screen.width * area.width, height: screen.height * area.height };
   return (
@@ -33,7 +35,7 @@ export function Placed({
     >
       {parts(settings).map(({ part, x, y }) => (
         <OverlayPlacement key={part} settings={{ x, y }}>
-          {wrap(part, <KeyboardReadout settings={settings} letters={letters} store={store} part={part} room={room} />)}
+          {wrap(part, <KeyboardReadout settings={settings} letters={letters} store={store} part={part} room={room} {...(voice === undefined ? {} : { voice })} />)}
         </OverlayPlacement>
       ))}
     </div>

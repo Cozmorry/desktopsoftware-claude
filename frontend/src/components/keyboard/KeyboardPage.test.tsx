@@ -15,7 +15,7 @@ vi.mock('../../lib/bridge', () => ({
     if (command === 'keyboard_set') saved = (args as { settings: KeyboardSettings }).settings;
     if (command === 'keyboard_labels') return { 17: 'Z' };
     if (command === 'keyboard_watch' || command === 'keyboard_preview' || command === 'keyboard_state') return null;
-    if (command === 'keyboard_monitors') return mockKeyboard(command);
+    if (command === 'keyboard_monitors' || command === 'keyboard_voice') return mockKeyboard(command);
     return saved;
   }),
 }));
@@ -131,5 +131,18 @@ describe('Keyboard page', () => {
     expect(key(0x3a)).toHaveAttribute('data-down', 'false');
     act(() => mockEmit(KEYBOARD_INPUT_EVENT, { down: [], tapped: [], on: [] }));
     expect(key(0x3a)).toHaveAttribute('data-on', 'false');
+  });
+});
+
+describe('Voice dot', () => {
+  it('is on to begin with and can be switched off', async () => {
+    saved = mockKeyboard('keyboard_get') as KeyboardSettings;
+    render(<KeyboardPage />);
+    const toggle = await screen.findByRole('switch', { name: 'Voice dot' });
+    expect(toggle).toBeChecked();
+    expect(document.querySelectorAll('.kb-voice').length).toBeGreaterThan(0);
+    fireEvent.click(toggle);
+    expect(saved.voiceDot).toBe(false);
+    expect(document.querySelectorAll('.kb-voice')).toHaveLength(0);
   });
 });

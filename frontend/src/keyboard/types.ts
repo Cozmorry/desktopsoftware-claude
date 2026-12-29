@@ -27,6 +27,8 @@ export interface KeyboardSettings {
   monitors: string[];
   /** Draw on the monitor the mouse is on instead. */
   followMouse: boolean;
+  /** A dot among the keys shows the microphone in a call (needs the widgets). */
+  voiceDot: boolean;
   /** Opacity of the glass, 0-100. */
   opacity: number;
   style: KeyboardStyle;
@@ -78,6 +80,17 @@ export const KEYBOARD_INPUT_EVENT = 'keyboard://input';
 /** Settings being dragged, for the screen only. */
 export const KEYBOARD_PREVIEW_EVENT = 'keyboard://preview';
 export const KEYBOARD_SCREENS_EVENT = 'keyboard://screens';
+export const KEYBOARD_VOICE_EVENT = 'keyboard://voice';
+
+/** 0 no call, 1 open and silent, 2 talking, 3 muted, 4 deafened. */
+export type VoiceState = 0 | 1 | 2 | 3 | 4;
+
+/** Mirrors `Voice` in crates/app/src/keyboard/voice.rs. */
+export interface Voice {
+  state: VoiceState;
+  /** The widgets program runs; without it there is no state. */
+  widgets: boolean;
+}
 
 /** Mouse buttons and wheel ticks, numbered above every scan code (as in Rust). */
 export const MOUSE = {
