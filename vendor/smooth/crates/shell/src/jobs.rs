@@ -32,6 +32,8 @@ pub enum Msg {
     Batteries(Vec<os::batteries::Device>),
     Voice(Option<os::voice::Call>),
     Downloads(os::downloads::Report),
+    /// Utility: somebody calls, or no longer.
+    Ringing(Option<os::calls::Ringing>),
     Screens(Vec<os::power::Screen>),
     Schemes((Option<os::power::Mode>, Vec<os::power::Plan>)),
     InUse(os::privacy::InUse),

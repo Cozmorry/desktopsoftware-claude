@@ -110,7 +110,7 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
-        Island::Voice => st.voice.as_ref().map_or(String::new(), |c| if st.voice_state().0 { format!("{}, {}", c.name, tr("Microphone muted")) } else { c.name.into() }),
+        Island::Voice => st.voice.as_ref().map_or(String::new(), |c| st.voice_state().off().map_or(c.name.into(), |off| format!("{}, {off}", c.name))),
         Island::Downloads => super::downloads::words(st),
         Island::Batteries => st.devices.iter().map(|d| format!("{} {}", st.device_name(d), device_level(d))).collect::<Vec<_>>().join(", "),
         _ => String::new(),
@@ -415,8 +415,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             if st.voice.is_none() {
                 return;
             }
-            let (muted, talking) = st.voice_state();
-            f.add(f.h, |ui, r| voice_dot(ui, r, muted, talking));
+            let mic = st.voice_state();
+            f.add(f.h, |ui, r| voice_dot(ui, r, mic));
             return;
         }
         Island::Find => {
@@ -578,20 +578,26 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     f.gap(14.0);
 }
 
-/// Utility: in a call: a quiet dot, green with a ring around it while somebody speaks, or a crossed microphone.
-fn voice_dot(ui: &mut Ui, r: Rect, muted: bool, talking: bool) {
+/// Utility: in a call, with the signs Discord uses: a pale disc with a rim while the microphone is open and silent, a full one
+/// while somebody speaks, a microphone or headphones crossed out in red.
+pub fn voice_dot(ui: &mut Ui, r: Rect, mic: Mic) {
     let c = ui.c;
     let (x, y) = (r.cx(), r.cy());
-    if muted {
-        ui.p.circle(x, y, 11.0, c.track);
-        ui.p.icon(g::MIC_OFF, r, 13.0, c.dim);
-        return;
+    match mic {
+        Mic::Muted | Mic::Deaf => {
+            ui.p.icon(if mic == Mic::Deaf { g::HEADPHONES } else { g::MIC }, r, 15.0, c.text);
+            let (n, w) = (7.5, 0.9);
+            ui.p.shape(&[(x - n - w, y - n + w), (x - n + w, y - n - w), (x + n + w, y + n - w), (x + n - w, y + n + w)], c.bad);
+        }
+        Mic::Open => {
+            ui.p.circle(x, y, 7.5, c.good.alpha(0.35));
+            ui.p.ring(x, y, 7.5, 1.5, 1.0, c.good.alpha(0.6), c.good.alpha(0.6));
+        }
+        Mic::Talking => {
+            ui.p.circle(x, y, 11.5, c.good.alpha(0.22));
+            ui.p.circle(x, y, 8.0, c.good);
+        }
     }
-    if talking {
-        ui.p.circle(x, y, 13.0, c.good.alpha(0.18));
-        ui.p.ring(x, y, 11.5, 2.0, 1.0, c.good, c.good);
-    }
-    ui.p.circle(x, y, 6.5, if talking { c.good } else { c.dim });
 }
 
 /// Utility: one download by its name, several as a number. No room at all while there is none.

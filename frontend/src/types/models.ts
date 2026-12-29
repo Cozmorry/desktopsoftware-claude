@@ -66,5 +66,6 @@ export type ViewId =
   | 'widgetAlerts'
   | 'widgetAccounts'
   | 'widgetDesktop'
+  | 'widgetNotch'
   | 'widgetInside'
   | 'settings';

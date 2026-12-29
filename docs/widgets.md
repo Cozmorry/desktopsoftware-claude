@@ -61,6 +61,7 @@ saving. On a desktop PC all of that is left out, including the Power tile.
 | What shines through (Window glass) | The blurred wallpaper (`look.glass_behind`, default), painted once per screen, or live blur of what is behind the window. Either way a window has glass only while it rests: when it moves, is resized, minimised or maximised it is made solid and the glass is hidden at once, so nothing has to follow it, and comes back 0.3 seconds after the last movement. A window that others cover has none |
 | Search | Besides apps, files and the web: every entry of the settings app and the control panel (`tasks.rs`). The names come from the lists of Windows (`ImmersiveControlPanel\\Settings`, All Tasks), so they are in the language of Windows. Read once a week and kept in `settings-list.txt`; nothing leaves the PC |
 | Device batteries (Bar) | An island like the others (`batteries.rs`). Windows is asked about Bluetooth devices; those with a receiver of their own are asked in the language of their maker: CompX (the list in `battery_ids.rs`), Logitech HID++, Razer, SteelSeries, HyperX, Xbox and PlayStation. Only questions are sent, only to devices on the lists, every 90 seconds and only while the island or its panel is shown. The name is the one the device gives; a mouse of ATK, VXE or VGN gives two numbers instead, and `mouse_names.rs` says which model that is. A device that sleeps keeps its last value |
+| Dynamic island (its own page) | `[notch]` in the settings file: a pill at the top of the screen for what goes on right now. What it shows leaves the bar and the pill, and the notification island as well. See `dynamic-island.md` |
 | Notification island (Notifications) | `alerts.island`: a notification comes down from the top of the screen instead of into the pill, except over full-screen programs |
 | Shadow (Look) | `look.shadow` and `look.shadow_strength`, 0 to 1.5 |
 | Text on the glass (Window glass) | How much a window with glass lets through: `look.glass_text`. The window in use lets through a little less. The glass behind a dark window is not lightened (except with More glass) and is chosen by looking at the window itself, not at the theme of the widgets |
@@ -92,9 +93,11 @@ island or its panel can be seen.
 What this can and cannot know:
 
 - **Muted or deafened inside Discord** is told only by Discord's own icon in the
-  notification area, which the bar has anyway: struck through in red while muted, green
-  while you speak, white otherwise (`voice::mark`, by its colours; a red dot in the
-  corner only means messages). From the first such sign in a call on, the island goes by
+  notification area, which the bar has anyway: a microphone struck through in red
+  while muted, headphones while deafened (`Mark::Deaf`, told apart by their width), a full
+  bright green disc while you speak, a pale one with a dark rim while the microphone is
+  open and silent, white without a call (`voice::mark`, by its colours; a red dot in the
+  corner only means messages). The island draws the same four signs. From the first such sign in a call on, the island goes by
   the icon and not by the level of the microphone. Discord keeps recording while you are
   muted, so the island stays. If Discord has no icon there, or for other programs, the
   level of the microphone decides who speaks, and *muted* means muted in Windows.
@@ -170,8 +173,8 @@ browsers follow their parent and have not each been tried.
 
 1. Bar settings: switch on *Voice chat* and *Search button*. The button appears left of
    the pill; the voice island does not appear yet.
-2. Join a Discord voice channel: the round island appears within a second. A grey dot. Speak:
-   it turns green with a ring. Mute in Discord and then deafen: a crossed microphone.
+2. Join a Discord voice channel: the round island appears within a second. A pale green disc.
+   Speak: it turns bright green. Mute in Discord: a crossed microphone. Deafen: crossed headphones.
    Leave the channel: it goes.
 3. Click the island: check name, running time, meter, volume slider (Discord's volume in
    the Windows mixer follows), *Mute microphone* (Sound settings show the microphone
