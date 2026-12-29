@@ -15,6 +15,7 @@ import { DownloadSources } from './DownloadSources';
 import { DeskEditor } from './DeskEditor';
 import { GlassNamed, GlassOfWindowsApps, GlassPrograms } from './GlassWindows';
 import { Combined } from './Combined';
+import { IdleOverlays } from './IdleOverlays';
 import { Islands } from './Islands';
 import { ScreenPicker } from './ScreenPicker';
 import { shownValue, toDefaults } from './settings';
@@ -55,6 +56,7 @@ function Own({ id, options, disabled }: { id: OwnControl; options: WidgetOptions
     case 'glassWindows': return <GlassOfWindowsApps options={options} disabled={disabled} />;
     case 'glassPrograms': return <GlassPrograms options={options} disabled={disabled} />;
     case 'autostart': return <AutostartSwitch />;
+    case 'idleOverlays': return <IdleOverlays />;
     case 'activities': return <Activities options={options} />;
     case 'tryNotch': return <TryNotch />;
     case 'switcherStyle': return <SwitcherStyles options={options} />;

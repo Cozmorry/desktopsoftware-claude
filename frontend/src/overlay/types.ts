@@ -19,6 +19,10 @@ export interface OverlaySettings {
   monitors: string[];
   /** Show on the monitor the mouse is on instead. */
   followMouse: boolean;
+  /** Fades out while nobody uses the PC. */
+  hideIdle: boolean;
 }
 
+/** `true` when nobody has used the PC for a while, `false` when somebody does again. */
+export const IDLE_EVENT = 'overlay://idle';
 export const SETTINGS_EVENT = 'overlay://settings';

@@ -27,6 +27,8 @@ export interface KeyboardSettings {
   monitors: string[];
   /** Draw on the monitor the mouse is on instead. */
   followMouse: boolean;
+  /** Fades out while nobody uses the PC. */
+  hideIdle: boolean;
   /** A dot among the keys shows the microphone in a call (needs the widgets). */
   voiceDot: boolean;
   /** Opacity of the glass, 0-100. */

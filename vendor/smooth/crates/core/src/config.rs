@@ -340,6 +340,8 @@ pub struct Bar {
     pub magnify: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
+    /// What apps say on their icons: unread messages, how far a copy is.
+    pub badges: bool,
     pub disk: DiskShows,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
@@ -418,6 +420,17 @@ impl Bar {
                 self.order.insert(at, Island::Tray);
             }
         }
+    }
+}
+
+/// How a tray icon without a GUID is remembered: by its owner, such as `app:chat`, and the number it has there. Some programs take
+/// the handle of a window or an address in memory for that number, and have another one after every start. Nobody counts that
+/// far, so a large number is left out.
+pub fn tray_key(owner: &str, number: u32) -> String {
+    if number > 0xFFFF {
+        format!("{owner}:any")
+    } else {
+        format!("{owner}:{number}")
     }
 }
 
@@ -584,6 +597,8 @@ pub struct Feeds {
     pub github: String,
     pub calendars: Vec<String>,
     pub clipboard: bool,
+    /// Not what looks like an access key or a private key.
+    pub skip_secrets: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -671,6 +686,7 @@ impl Default for Bar {
             magnify: true,
             middle_click_closes: false,
             labels: true,
+            badges: true,
             disk: DiskShows::Free,
             pins: None,
             hidden_apps: vec![],
@@ -710,7 +726,7 @@ impl Default for Games {
 }
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true }
+        Self { github: String::new(), calendars: vec![], clipboard: true, skip_secrets: true }
     }
 }
 

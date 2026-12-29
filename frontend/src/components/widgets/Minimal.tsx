@@ -9,6 +9,7 @@ import { onRadioKeys } from '../ui/radioKeys';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Switch } from '../ui/Switch';
 import { ISLANDS } from './catalog';
+import { IdleOverlays } from './IdleOverlays';
 import { GLASS_SCOPES, NOTE_PLACES, presetOf, styleHint, STYLES, takeAll, takeover } from './presets';
 import type { Preset } from './presets';
 import { ScreenPicker } from './ScreenPicker';
@@ -143,6 +144,12 @@ const TAKEN = {
   some: 'Some are the new ones. Advanced control has a switch for each.',
 };
 
+const AWAY_HINTS = {
+  off: 'A clock, your to-dos, a calendar and notes on your wallpaper. You arrange them in Advanced control, under Desktop.',
+  always: 'On your wallpaper, behind all windows.',
+  idle: 'They come by themselves while you do nothing, and vanish at the first movement of the mouse.',
+};
+
 /** The few choices most people make. Everything else stays as it is. */
 export function MinimalControls({ options }: { options: WidgetOptions }) {
   const apply = useWidgetsStore((s) => s.apply);
@@ -168,15 +175,26 @@ export function MinimalControls({ options }: { options: WidgetOptions }) {
           {several && <Pick title="Screens with the bar" hint="The other screens keep the Windows taskbar."><ScreenPicker options={options} /></Pick>}
         </Stack>
       </GlassCard>
-      <GlassCard title="Every day" className="lg:col-span-2 2xl:col-span-1">
+      <GlassCard title="When you are away" subtitle="What comes and goes while nobody touches the mouse or a key.">
+        <Stack>
+          <Pick title="Widgets on your desktop" hint={AWAY_HINTS[options.desktopOn ? options.desktopShown : 'off']}>
+            <SegmentedControl
+              label="Widgets on your desktop" value={options.desktopOn ? options.desktopShown : 'off'} onChange={(when) => apply(when === 'off' ? { desktopOn: false } : { desktopOn: true, desktopShown: when })}
+              options={[{ value: 'off', label: 'Off' }, { value: 'always', label: 'Always there' }, { value: 'idle', label: 'Only when idle' }]}
+            />
+          </Pick>
+          <Same view="widgetDesktop" title="Icons of Windows on your desktop" options={options} hint="Hidden ones come back exactly where they were." />
+          <Same view="widgetDesktop" title="Blur the background" options={options} hint="Widgets and bar stand out, also over open windows. Not during videos and games." beside />
+          <div className="py-3.5"><IdleOverlays /></div>
+          <Same view="widgetDesktop" title="Idle after" options={options} hint="One time for all of these." beside />
+        </Stack>
+      </GlassCard>
+      <GlassCard title="Every day">
         <Stack>
           <Same view="widgetKeys" title="Start with Windows" options={options} beside />
           <Pick title="New Start, Alt + Tab and Win + V" hint={TAKEN[taken]} beside>
             <Switch label="New Start, Alt + Tab and Win + V" checked={taken !== 'none'} onChange={() => apply(takeAll(taken === 'none'))} />
           </Pick>
-          <Same view="widgetDesktop" title="Widgets on the desktop" options={options} hint="A clock, your to-dos, a calendar and notes on your wallpaper, behind all windows." beside />
-          {options.desktopOn && <Same view="widgetDesktop" title="Widgets on your desktop" options={options} />}
-          <Same view="widgetDesktop" title="Icons of Windows on your desktop" options={options} hint="Hidden ones come back exactly where they were." />
           <Same view="widgetNotch" title="Motion island" options={options} hint="Music, calls, downloads, messages and batteries at the top of the screen, only while they go on." beside />
           <Same view="widgetKeys" title="Step aside for games" options={options} beside />
           <PresetPick title="Notifications" presets={NOTE_PLACES} options={options} />

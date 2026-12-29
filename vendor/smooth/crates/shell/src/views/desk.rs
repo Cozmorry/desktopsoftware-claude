@@ -211,7 +211,7 @@ fn calendar(ui: &mut Ui, card: &Card) {
     let k = area.w / 168.0;
     let mut a = area.inset(12.0 * k, 10.0 * k);
     let today = st.today();
-    let first = Date::new(today.y, today.m, 1).week_start(st.cfg.general.week_starts_monday);
+    let first = Date::new(today.y, today.m, 1).week_start(st.first_day());
     let weeks = ((Date::new(today.y, today.m, 1).days() - first.days()) as usize + today.month_len() as usize).div_ceil(7);
     let text = 9.6 * k;
     ui.text(&month(today.m).to_uppercase(), a.cut_top(16.0 * k), text, 700, c.accent);
@@ -376,7 +376,7 @@ fn weather(ui: &mut Ui, card: &Card) {
     open(ui, area, tr("Weather"), What::Weather);
     let town = st.cfg.weather.town.as_ref().map_or("", |t| t.name.as_str());
     let emoji = |ui: &Ui, s, day, r: Rect, size| ui.p.text(sky_glyph(s, day), r, Ui::style(size, 400, c.text, smooth_compose::Align::Center));
-    let range = w.days.first().map_or(String::new(), |d| format!("{} – {}", degrees(st, d.1), degrees(st, d.2)));
+    let range = w.days.first().map_or(String::new(), |d| format!("{} – {}", degrees(st, d.low), degrees(st, d.high)));
     let mut now = if card.small() { a } else { a.cut_top(if card.large() { 74.0 } else { 62.0 }) };
     if card.small() {
         ui.text(town, now.cut_top(18.0), 13.0, 600, c.text);
@@ -395,10 +395,10 @@ fn weather(ui: &mut Ui, card: &Card) {
     ui.right(&range, rect(now.x, now.cy() + 10.0, now.w, 18.0), 12.5, 400, c.dim);
     a.cut_top(8.0);
     let hours = a.cut_top(72.0);
-    for (r, (h, t, s, _)) in hours.columns(6, 0.0).into_iter().zip(w.hours.iter().step_by(2)) {
-        ui.center(&st.clock(*h as i64 * 60), rect(r.x, r.y, r.w, 16.0), 11.0, 400, c.dim);
-        emoji(ui, *s, (6..21).contains(h), rect(r.x, r.y + 18.0, r.w, 26.0), 18.0);
-        ui.center(&degrees(st, *t), rect(r.x, r.y + 48.0, r.w, 18.0), 13.0, 600, c.text);
+    for (r, h) in hours.columns(6, 0.0).into_iter().zip(w.hours(0)) {
+        ui.center(&st.clock(h.hour as i64 * 60), rect(r.x, r.y, r.w, 16.0), 11.0, 400, c.dim);
+        emoji(ui, h.sky, h.light, rect(r.x, r.y + 18.0, r.w, 26.0), 18.0);
+        ui.center(&degrees(st, h.temp), rect(r.x, r.y + 48.0, r.w, 18.0), 13.0, 600, c.text);
     }
     if !card.large() {
         return;
@@ -407,12 +407,12 @@ fn weather(ui: &mut Ui, card: &Card) {
     ui.p.fill(rect(a.x, a.y, a.w, 1.0), 0.0, c.line);
     a.cut_top(8.0);
     let row = a.h / 5.0;
-    for (n, (d, l, h, s)) in w.days.iter().skip(1).take(5).enumerate() {
+    for (n, d) in w.days.iter().skip(1).take(5).enumerate() {
         let mut r = rect(a.x, a.y + n as f32 * row, a.w, row);
-        ui.text(&capital(weekday(d.weekday())), r.cut_left(130.0), 13.0, 400, c.text);
-        emoji(ui, *s, true, r.cut_left(34.0), 15.0);
-        ui.right(&degrees(st, *h), r.cut_right(44.0), 13.0, 600, c.text);
-        ui.right(&degrees(st, *l), r.cut_right(44.0), 13.0, 400, c.dim);
+        ui.text(&capital(weekday(d.date.weekday())), r.cut_left(130.0), 13.0, 400, c.text);
+        emoji(ui, d.sky, true, r.cut_left(34.0), 15.0);
+        ui.right(&degrees(st, d.high), r.cut_right(44.0), 13.0, 600, c.text);
+        ui.right(&degrees(st, d.low), r.cut_right(44.0), 13.0, 400, c.dim);
     }
 }
 

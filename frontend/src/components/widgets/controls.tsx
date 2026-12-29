@@ -6,8 +6,11 @@ import type { WidgetOptions, WidgetTown } from '../../types/widgets';
 import { Button, IconButton } from '../ui/Button';
 
 const LANGUAGES: [string, string][] = [
-  ['auto', 'Like Windows'], ['en', 'English'], ['cs', 'Čeština'], ['de', 'Deutsch'], ['es', 'Español'], ['fr', 'Français'], ['hu', 'Magyar'], ['it', 'Italiano'],
-  ['ja', '日本語'], ['ko', '한국어'], ['pl', 'Polski'], ['pt', 'Português'], ['ru', 'Русский'], ['tr', 'Türkçe'], ['vi', 'Tiếng Việt'], ['zh-cn', '简体中文'], ['zh-tw', '繁體中文'],
+  ['auto', 'Like Windows'], ['en', 'English'], ['id', 'Bahasa Indonesia'], ['ca', 'Català'], ['da', 'Dansk'], ['de', 'Deutsch'], ['et', 'Eesti'], ['es', 'Español'],
+  ['fr', 'Français'], ['hr', 'Hrvatski'], ['it', 'Italiano'], ['lv', 'Latviešu'], ['lt', 'Lietuvių'], ['hu', 'Magyar'], ['nl', 'Nederlands'], ['nb', 'Norsk bokmål'],
+  ['pl', 'Polski'], ['pt', 'Português'], ['ro', 'Română'], ['sk', 'Slovenčina'], ['sl', 'Slovenščina'], ['sr', 'Srpski'], ['fi', 'Suomi'], ['sv', 'Svenska'],
+  ['vi', 'Tiếng Việt'], ['tr', 'Türkçe'], ['cs', 'Čeština'], ['el', 'Ελληνικά'], ['bg', 'Български'], ['ru', 'Русский'], ['uk', 'Українська'], ['kk', 'Қазақша'],
+  ['hi', 'हिन्दी'], ['bn', 'বাংলা'], ['th', 'ไทย'], ['ja', '日本語'], ['zh-cn', '简体中文'], ['zh-tw', '繁體中文'], ['ko', '한국어'],
 ];
 
 /** The language of the widgets. */

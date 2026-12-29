@@ -44,7 +44,7 @@ fn form(st: &mut State, name: &str) -> Option<Face> {
     st.notch = NotchState::default();
     let day = |st: &mut State| (st.events, st.own) = (events.clone(), own.clone());
     let timer = |left: f32, focus| Some(Timer { total: 1500, ends: now + Duration::from_secs_f32(left), paused: None, focus });
-    let agent = |title: &str, phase| Agent { id: title.into(), title: title.into(), project: "Notes".into(), run: String::new(), phase };
+    let agent = |title: &str, phase| Agent { id: title.into(), title: title.into(), project: "Notes".into(), run: String::new(), phase, by: smooth_core::agents::Maker::T3, within: vec![] };
     let long = "Are we still on for tomorrow? I can bring the prints, and Ania asked whether the small room is free from ten. If not, we could meet downstairs and walk over together.";
     let one = Tab::One;
     Some(match name {

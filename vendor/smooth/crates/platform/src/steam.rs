@@ -55,9 +55,9 @@ impl Game {
         self.wide = picture(&dir, &["library_header.jpg", "header.jpg"]);
     }
     fn read(text: &str) -> Option<Game> {
-        let one = |k: &str| vdf(text, k).first().copied();
+        let one = |k: &str| vdf(text, k).into_iter().next();
         let name = one("name").filter(|n| !n.starts_with("Steamworks"))?;
-        Some(Game { id: one("appid")?.parse().ok()?, name: name.into(), installed: true, played: one("LastPlayed").and_then(|t| t.parse().ok()).unwrap_or(0), tall: None, wide: None })
+        Some(Game { id: one("appid")?.parse().ok()?, name, installed: true, played: one("LastPlayed").and_then(|t| t.parse().ok()).unwrap_or(0), tall: None, wide: None })
     }
 }
 

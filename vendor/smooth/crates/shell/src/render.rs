@@ -10,7 +10,7 @@ use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::config::{Agents, Config, Island, SwitchStyle};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
-use smooth_core::feeds::{Sky, Town, Weather};
+use smooth_core::feeds::{Day, Hour, Sky, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
 use smooth_core::release::{Note, Release, Version};
@@ -493,6 +493,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.cfg.bar.order = vec![Island::Memory, Island::Find, Island::Pill, Island::Apps, Island::Voice, Island::Status];
             return Some(vec![]);
         }
+        // Utility: what apps say on their icons: a number, a dot, and how far something is.
+        "bar-badges" => {
+            let all: Vec<_> = st.tasks.iter().map(|t| (t.id.to_lowercase(), t.windows.first().copied())).collect();
+            for ((id, _), n) in all.iter().step_by(2).zip(["3", "", "99+"]) {
+                st.numbers.insert(id.clone(), n.into());
+            }
+            if let Some(w) = all.iter().find_map(|a| a.1) {
+                st.progress.insert(w, os::tray::Progress { percent: 64, pace: os::tray::Pace::Going });
+            }
+            What::Island(Island::Apps)
+        }
         // Utility: Edge gets a file: `bar-ring`, `bar-ring-unknown`, `bar-ring-full`.
         "bar-ring" | "bar-ring-unknown" | "bar-ring-full" => {
             use smooth_core::config::DownloadSource;
@@ -920,12 +931,12 @@ fn new_version(newer: bool) -> Update {
         item("Notifications show the picture of whoever wrote."),
     ];
     let version = if newer { Version(own.0, own.1 + 1, 0) } else { own };
-    let release = Release { version, notes, url: String::new(), api: String::new(), size: 1, sum: String::new(), page: String::new() };
+    let release = Release { version, notes, url: String::new(), size: 1, sum: String::new(), page: String::new() };
     Update { release: Some(release), stage: Stage::Rest, looked: Some(Date::new(2026, 5, 14).at(16 * 60)) }
 }
 
 fn agent(title: &str, phase: Phase) -> Agent {
-    Agent { id: title.into(), title: title.into(), project: "Notes".into(), run: String::new(), phase }
+    Agent { id: title.into(), title: title.into(), project: "Notes".into(), run: String::new(), phase, by: smooth_core::agents::Maker::T3, within: vec![] }
 }
 
 pub fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
@@ -951,6 +962,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         }
         for s in &out.sprites {
             draw_sprite(p, &st.pal, &s.draw, s.r);
+            if let Some(b) = &s.badge {
+                b.draw(p, b.place(s.r));
+            }
             if let Drawn::Ring(share, col) = &s.draw {
                 p.arc(s.r.cx(), s.r.cy(), (s.r.w - crate::ui::RING) / 2.0, crate::ui::RING, 0.0, share.unwrap_or(0.22), *col);
             }
@@ -1304,6 +1318,7 @@ pub fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         can_next: true,
         can_prev: true,
         can_seek: true,
+        source: Some(0),
         sources: 2,
     });
     let dev = |id: &str, name: &str, h| os::audio::Device { id: id.into(), name: name.into(), headphones: h };
@@ -1311,12 +1326,14 @@ pub fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.sound = os::audio::Sound {
         volume: 0.62,
         muted: false,
+        quiet: Some(false),
+        stepped: None,
         device: "a".into(),
         devices: vec![dev("a", "Headphones", true), dev("b", "Desk speakers", false)],
         sessions: vec![ses(r"C:\Windows\explorer.exe", 0.8, false), ses(r"C:\Windows\notepad.exe", 0.4, true), ses("", 0.5, false)],
     };
     let wifi = |s: &str, signal, secure, known, connected| os::net::Wifi { ssid: s.into(), signal, secure, known, connected, profile: String::new() };
-    let bt = |n: &str, connected, battery| os::net::Bluetooth { name: n.into(), connected, battery };
+    let bt = |n: &str, connected, battery| os::net::Bluetooth { name: n.into(), connected, battery, kind: Default::default(), container: 0, audio: connected };
     st.net = os::net::Net {
         online: true,
         name: "Lighthouse".into(),
@@ -1329,6 +1346,7 @@ pub fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         blocked: false,
         failed: Some("Harbour Guest".into()),
         devices: vec![bt("Headphones", true, Some(80)), bt("Keyboard", false, None)],
+        ..Default::default()
     };
     st.wifi_ask = Some("Library".into());
     st.battery = Some(os::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: Some(312) });
@@ -1337,12 +1355,12 @@ pub fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.plans = vec![os::power::Plan { id: 1, name: "Balanced".into(), active: true }, os::power::Plan { id: 2, name: "High performance".into(), active: false }];
     const GB: u64 = 1 << 30;
     let disk = |letter, label: &str, free, total, busy| os::stats::Disk { letter, label: label.into(), free: free * GB, total: total * GB, busy };
-    st.stats = os::stats::Stats { cpu: 0.41, mem_used: 27 * GB, mem_total: 32 * GB, disks: vec![disk('C', "", 296, 953, 0.23), disk('D', "Games", 120, 1862, 0.04)], down: 1.4e6, up: 9.2e4 };
+    st.stats = os::stats::Stats { cpu: 0.41, mem_used: 27 * GB, mem_total: 32 * GB, disks: vec![disk('C', "", 296, 953, 0.23), disk('D', "Games", 120, 1862, 0.04)], down: 1.4e6, up: 9.2e4, ..Default::default() };
     st.cpu = (0..60).map(|i| 0.25 + 0.2 * (i as f32 * 0.35).sin().abs() + if i % 13 == 0 { 0.25 } else { 0.0 }).collect();
     st.traffic = (0..60).map(|i| (6e5 + 5e5 * (i as f32 * 0.3).sin(), 1e5 + 8e4 * (i as f32 * 0.5).cos())).collect();
     st.top = [("explorer", 0.12, 900), ("notepad", 0.06, 420), ("regedit", 0.02, 300), ("write", 0.01, 210), ("hh", 0.01, 120), ("splwow64", 0.0, 80)]
         .iter()
-        .map(|p| os::stats::Process { exe: format!(r"C:\Windows\{}.exe", p.0), cpu: p.1, memory: p.2 << 20 })
+        .map(|p| os::stats::Process { exe: format!(r"C:\Windows\{}.exe", p.0), cpu: p.1, memory: p.2 << 20, ..Default::default() })
         .collect();
     computer(&mut st);
     let utc = os::util::now();
@@ -1354,7 +1372,10 @@ pub fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         body: body.into(),
         at: utc - ago,
         face: None,
-        link: None,
+        click: None,
+        source: None,
+        tray: None,
+        asks: false,
     };
     st.notes = vec![
         note(1, "Mail", "MSEdge", "Olek Kowal", "Are we still on for tomorrow? I can bring the prints.", 240),
@@ -1375,14 +1396,16 @@ pub fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.events = vec![ev("Design review", "Small room", 0, 990, 45), ev("Dinner with Ola", "", 0, 1140, 90), ev("Dentist", "", 2, 600, 30), ev("Release day", "", 4, 540, 60)];
     st.own = vec![OwnEvent { title: "Call the bank".into(), start: day.at(17 * 60 + 30) }];
     st.weather = Some(Weather {
+        at: (day, 16 * 60),
+        air: None,
         temp: 17.0,
         feels: 15.4,
         wind: 14.0,
         humidity: 62.0,
         sky: Sky::Partly,
         day: true,
-        hours: (0..24).map(|i| (((16 + i) % 24) as u8, 17.0 - i as f32 * 0.4, if i % 5 == 3 { Sky::Rain } else { Sky::Partly }, i as f32 * 7.0 % 60.0)).collect(),
-        days: (0..7).map(|i| (day.add(i), 6.0 + i as f32, 15.0 + (i % 3) as f32 * 2.0, [Sky::Partly, Sky::Rain, Sky::Clear][i as usize % 3])).collect(),
+        hours: (0..24).map(|i| Hour { date: day.add((16 + i) / 24), hour: ((16 + i) % 24) as u8, temp: 17.0 - i as f32 * 0.4, sky: if i % 5 == 3 { Sky::Rain } else { Sky::Partly }, rain: i as f32 * 7.0 % 60.0, light: (6..21).contains(&((16 + i) % 24)) }).collect(),
+        days: (0..7).map(|i| Day { date: day.add(i), low: 6.0 + i as f32, high: 15.0 + (i % 3) as f32 * 2.0, sky: [Sky::Partly, Sky::Rain, Sky::Clear][i as usize % 3], rain: i as f32 * 9.0, uv: Some(3.0), sun: Some((300, 1230)) }).collect(),
     });
     let win = |label: &str, used, left, length| Window { label: label.into(), used, resets_at: utc + left, length };
     let plan = |id: &str, name: &str, maker: &str, windows, ago| Plan { id: id.into(), name: name.into(), maker: maker.into(), windows, seen: utc - ago, spare: 0 };

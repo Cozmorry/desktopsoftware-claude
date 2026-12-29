@@ -433,6 +433,11 @@ pub struct State {
     pub taskbar_pins: Vec<String>,
     /// The same pins as Windows keeps them.
     pub shortcuts: Vec<smooth_core::tasks::Shortcut>,
+    /// What programs have painted for their windows on the taskbar, how far they are with something, and the numbers of apps from
+    /// the Store.
+    pub badges: HashMap<isize, Rc<Bitmap>>,
+    pub progress: HashMap<isize, os::tray::Progress>,
+    pub numbers: os::badges::Numbers,
     pub icons: RefCell<HashMap<String, Option<Rc<Bitmap>>>>,
     pub wanted: RefCell<HashSet<String>>,
 
@@ -636,6 +641,9 @@ impl State {
             order: vec![],
             taskbar_pins: vec![],
             shortcuts: vec![],
+            badges: Default::default(),
+            progress: Default::default(),
+            numbers: Default::default(),
             icons: Default::default(),
             wanted: Default::default(),
             track: None,
@@ -720,6 +728,29 @@ impl State {
     pub fn today(&self) -> Date {
         Date::of(self.now)
     }
+    /// What an app wears on its icon: the picture of its first window that has one, or else its number.
+    pub fn badge(&self, t: &Task) -> Option<crate::ui::Badge> {
+        if !self.cfg.bar.badges {
+            return None;
+        }
+        let number = |id: &str| self.numbers.get(&id.to_lowercase()).cloned();
+        let of_window = || self.wins.iter().filter(|w| t.windows.contains(&w.hwnd)).find_map(|w| number(&w.aumid));
+        let picture = t.windows.iter().find_map(|w| self.badges.get(w)).cloned();
+        use crate::ui::Badge;
+        picture.map(Badge::Picture).or_else(|| number(&t.id).or_else(of_window).map(Badge::Number))
+    }
+    /// How far an app is with something; of several windows the one that will take longest.
+    pub fn progress(&self, t: &Task) -> Option<os::tray::Progress> {
+        t.windows.iter().filter_map(|w| self.progress.get(w)).filter(|_| self.cfg.bar.badges).min_by_key(|p| p.percent).copied()
+    }
+    /// The weekday a week begins with: 0 is Monday.
+    pub fn first_day(&self) -> usize {
+        if self.cfg.general.week_starts_monday {
+            0
+        } else {
+            6
+        }
+    }
     pub fn h24(&self) -> bool {
         use smooth_core::config::Clock;
         match self.cfg.general.clock {
@@ -753,10 +784,12 @@ impl State {
     }
     /// The app behind a notification. Some programs send theirs under a name of their own.
     pub fn sender(&self, n: &os::notify::Note) -> String {
-        let (id, name) = (&n.aumid, &n.app);
+        self.sender_of(&n.aumid, &n.app)
+    }
+    pub fn sender_of(&self, id: &str, name: &str) -> String {
         let under = |a: &str| id.strip_prefix(a).is_some_and(|r| r.starts_with('.'));
         let app = self.apps.iter().find(|a| a.id == *id).or_else(|| self.apps.iter().filter(|a| under(&a.id)).max_by_key(|a| a.id.len()));
-        app.or_else(|| self.apps.iter().find(|a| !name.is_empty() && a.name == *name)).map_or(id, |a| &a.id).clone()
+        app.or_else(|| self.apps.iter().find(|a| !name.is_empty() && a.name == *name)).map_or(id, |a| &a.id).to_string()
     }
     pub fn app_name(&self, id: &str) -> String {
         if let Some(a) = self.app(id) {
@@ -917,8 +950,8 @@ mod tests {
     fn what_the_top_shows_leaves_the_pill_and_comes_back() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         let soon = Instant::now() + Duration::from_secs(60);
-        let note = os::notify::Note { id: 1, app: "Mail".into(), aumid: "mail".into(), title: "Hello".into(), body: String::new(), at: 0, face: None, link: None };
-        let track = os::media::Track { app: String::new(), title: "Song".into(), artist: String::new(), cover: None, playing: true, position: 0.0, duration: 9.0, at: Instant::now(), can_next: false, can_prev: false, can_seek: false, sources: 1 };
+        let note = os::notify::Note { id: 1, app: "Mail".into(), aumid: "mail".into(), title: "Hello".into(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, asks: false };
+        let track = os::media::Track { app: String::new(), title: "Song".into(), artist: String::new(), cover: None, playing: true, position: 0.0, duration: 9.0, at: Instant::now(), can_next: false, can_prev: false, can_seek: false, source: Some(0), sources: 1 };
         (st.volume_until, st.timer, st.track) = (Some(soon), Some(Timer { total: 60, ends: soon, paused: None, focus: false }), Some(track));
         st.toast = Some(Toast { note, until: soon, to: To::Sender });
         // One after the other, as if what is in front were over.

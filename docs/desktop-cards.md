@@ -134,6 +134,17 @@ at its end the windows are hidden, so they are not in the way of the mouse. Whil
 not seen: nothing is painted, no clock ticks. Arranging them and writing a note keep them there. They lie behind
 other windows, as always.
 
+## Blur while nobody is there
+
+`desktop.blur`: after the same time everything but the cards and the bar is blurred, on every screen with a bar. It
+is a layer at the very bottom of the bar's own window (`Overlay::mist`), which is above all other windows: a live
+blur of what is there, the blurred wallpaper over it at 70 %, because the cards have chosen the colour of their
+text by the wallpaper, and a little shade. The cards are lifted above that window for as long (`App::mist`) and
+laid back on the desktop afterwards. Without transparency in Windows it is the wallpaper alone.
+
+It does not come while a program keeps the display on, which is how players tell Windows that a film is running
+(`idle::watching`), nor in a game or with something in full screen. That is looked at again every three seconds.
+
 ## The shortcuts of Windows
 
 `desktop.icons`: `show`, `idle` (after `desktop.icons_after` seconds without a key or the mouse) or

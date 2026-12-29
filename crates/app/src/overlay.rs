@@ -127,6 +127,8 @@ pub struct OverlaySettings {
     pub monitors: Vec<String>,
     /// Show on the monitor the pointer is on instead.
     pub follow_mouse: bool,
+    /// Fade out while nobody uses the PC (see `idle`).
+    pub hide_idle: bool,
 }
 
 impl Default for OverlaySettings {
@@ -153,6 +155,7 @@ impl Default for OverlaySettings {
             hotkey: "Alt+W".to_owned(),
             monitors: Vec::new(),
             follow_mouse: false,
+            hide_idle: false,
         }
     }
 }
@@ -386,6 +389,7 @@ pub fn sync_hud(app: &AppHandle) {
             watcher.follow(following.then(|| pointer.unwrap_or(0)));
         }
     }
+    crate::idle::sync(app);
     // The windows ask again what to draw, and the pages for the monitors.
     let _ = app.emit(SCREENS_EVENT, ());
 }

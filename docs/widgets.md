@@ -8,8 +8,9 @@ window switcher in place of the Windows ones.
 
 The widgets are a program of their own, `utility-widgets.exe`, which comes with
 the app. It is built from the source in `vendor/smooth`:
-[Smooth](https://github.com/fursonek/smooth) 0.6.0, an open-source desktop shell
-by [fursonek](https://github.com/fursonek), with a few changes (`vendor/smooth/CHANGES.txt`).
+[Smooth](https://github.com/fursonek/smooth) 0.6.0 with parts of 0.7.0, an open-source
+desktop shell by [fursonek](https://github.com/fursonek), with our own changes
+(`vendor/smooth/CHANGES.txt`, which also says what of 0.7.0 is not in it yet).
 
 Smooth is licensed under the GPL-3.0, this app under the Apache License 2.0.
 Both can be shipped together as separate programs. Linking Smooth's code into

@@ -8,6 +8,14 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **The widgets take over much of [Smooth 0.7.0](https://github.com/fursonek/smooth/releases/tag/v0.7.0).**
+  Badges on the icons of apps for unread messages, and a line for how far a copy or a
+  download is. 38 languages instead of 16. The search forgives a slip of the fingers, knows
+  accents and more ways to write a sum, a date or a timer. Weather hour by hour, towns with
+  their region. A click on a notification goes to the right conversation. Access keys you
+  copy are not remembered. Repeating appointments, login codes, Bluetooth, Wi-Fi, tray
+  icons and sleep with Modern Standby work in more cases, and notifications no longer
+  keep Windows writing to the disk.
 - **Voice dot among the keys.** With the keys on screen, a small round sign between
   the Tab row and the mouse shows whether your microphone is open, you are talking,
   muted or deafened in a voice chat call. It needs the widgets, is only there during
@@ -104,6 +112,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
   touched the mouse or a key for a while, come in softly, and vanish at the first movement.
   Together with the icons above, your shortcuts make room for them. While they are away
   nothing of them is measured or painted.
+- **A calm screen while you are away.** The background can be blurred, open windows too, so
+  that your widgets and the bar stand out; not while a video plays, in a game or in full
+  screen. The keys on the screen and the performance overlay can fade out as well, and are
+  back at the first touch. One time for all of it, and all of it in one place: *When you
+  are away* in the Widgets section.
 - **Download ring around your browser.** Its icon on the bar gets a ring that fills with
   the download, then says 100%. For Edge, Chrome, Brave, Opera and Firefox and files in your
   Downloads folder. Under Widgets > Bar and in Minimal control.

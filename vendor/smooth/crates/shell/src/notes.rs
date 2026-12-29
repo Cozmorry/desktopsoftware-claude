@@ -169,7 +169,7 @@ impl App {
 mod tests {
     use super::*;
     fn toast(id: u32, app: &str) -> Toast {
-        let note = smooth_platform::notify::Note { id, app: app.into(), aumid: if app == smooth_core::NAME { String::new() } else { app.into() }, title: id.to_string(), body: String::new(), at: 0, face: None, link: None };
+        let note = smooth_platform::notify::Note { id, app: app.into(), aumid: if app == smooth_core::NAME { String::new() } else { app.into() }, title: id.to_string(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, asks: false };
         Toast { note, until: Instant::now(), to: To::Sender }
     }
     #[test]

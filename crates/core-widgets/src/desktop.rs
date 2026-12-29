@@ -107,6 +107,13 @@ impl Desktop {
         self.data.join("config.toml")
     }
 
+    /// After how many seconds without a key or the mouse nobody is there.
+    pub fn idle_after(&self) -> u32 {
+        let saved = options::read(&self.settings_file()).ok();
+        let seconds = saved.and_then(|all| all.get("desktopIconsAfter")?.as_u64());
+        seconds.map_or(30, |seconds| seconds as u32)
+    }
+
     /// The process that runs now and how it was started, if any.
     fn running(&self) -> Option<(u32, Mode)> {
         imp::running(&self.data)

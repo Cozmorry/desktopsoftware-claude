@@ -138,7 +138,7 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
       return null as T;
     case 'overlay_get':
     case 'overlay_set':
-      return ((args as { settings?: unknown })?.settings ?? { enabled: false, metrics: ['gpuName', 'gpuUtil', 'gpuTemp', 'gpuPower', 'cpuUtil', 'cpuTemp', 'ramPercent'], layout: 'stacked', x: 100, y: 3, opacity: 35, fontSize: 'standard', fontColor: 'white', hotkey: 'Alt+W', monitors: [], followMouse: false }) as T;
+      return ((args as { settings?: unknown })?.settings ?? { enabled: false, metrics: ['gpuName', 'gpuUtil', 'gpuTemp', 'gpuPower', 'cpuUtil', 'cpuTemp', 'ramPercent'], layout: 'stacked', x: 100, y: 3, opacity: 35, fontSize: 'standard', fontColor: 'white', hotkey: 'Alt+W', monitors: [], followMouse: false, hideIdle: false }) as T;
     case 'keyboard_get':
     case 'keyboard_set':
     case 'keyboard_watch':
@@ -146,6 +146,7 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
     case 'keyboard_preview':
     case 'keyboard_state':
     case 'overlay_screen':
+    case 'overlay_idle':
     case 'keyboard_voice':
     case 'keyboard_monitors':
       return mockKeyboard(command, args) as T;

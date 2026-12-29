@@ -271,7 +271,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Basics"));
             // Utility: at the top, where it is found.
             l.switch(tr("Start with Windows"), tr("Be there right after signing in"), st.autostart, Act::Autostart(!st.autostart));
-            let all = smooth_core::i18n::locales();
+            let all: Vec<_> = smooth_core::i18n::offered().collect();
             let label = smooth_core::i18n::find(&cfg.general.language).map_or(tr("Auto"), |l| l.name());
             let widest = all.iter().map(|l| l.name()).chain([tr("Auto")]).map(|n| l.ui.p.measure(n, 13.0, 600)).fold(0.0, f32::max);
             l.select(tr("Language"), "", label, widest, Menu::Language);
@@ -345,7 +345,8 @@ fn rows(l: &mut List, p: Page) {
                     tr("They come back exactly where they were"),
                     picks!(cfg.desktop.icons, desktop.icons; tr("Always shown") => Icons::Show, tr("Hidden when idle") => Icons::Idle, tr("Always hidden") => Icons::Hide),
                 );
-                if cfg.desktop.icons == Icons::Idle || cfg.desktop.on && cfg.desktop.shown == Shown::Idle {
+                l.toggle(tr("Blur the rest when idle"), tr("Widgets and bar stand out. Not while a video plays"), cfg.desktop.blur, |c| c.desktop.blur ^= true);
+                if cfg.desktop.blur || cfg.desktop.icons == Icons::Idle || cfg.desktop.on && cfg.desktop.shown == Shown::Idle {
                     l.pick(
                         tr("Idle after"),
                         tr("Without a key or the mouse for so long"),
@@ -468,6 +469,7 @@ fn rows(l: &mut List, p: Page) {
                 l.ui.right(&format!("{} px", size as u32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
             }
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
+            l.toggle(tr("Show badges on apps"), tr("Such as unread messages, or how far a copy is"), cfg.bar.badges, |c| c.bar.badges ^= true);
             l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
             for id in &cfg.bar.hidden_apps {
                 let k = id.clone();
@@ -720,6 +722,9 @@ fn rows(l: &mut List, p: Page) {
                     .replace(smooth_core::APP, smooth_core::NAME),
             );
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
+            if cfg.feeds.clipboard {
+                l.toggle(tr("Leave out keys and tokens"), tr("Text that looks like an access key or a private key is not remembered"), cfg.feeds.skip_secrets, |c| c.feeds.skip_secrets ^= true);
+            }
             l.section(tr("What goes online"));
             l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));

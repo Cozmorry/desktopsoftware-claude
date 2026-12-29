@@ -4,7 +4,7 @@ import { mockKeyboard } from '../lib/keyboardMocks';
 import { OverlayControls } from './OverlayControls';
 import type { OverlaySettings } from './types';
 
-const settings: OverlaySettings = { enabled: true, metrics: [], layout: 'stacked', x: 100, y: 3, opacity: 35, fontSize: 'standard', fontColor: 'white', hotkey: 'Alt+W', monitors: [], followMouse: false };
+const settings: OverlaySettings = { enabled: true, metrics: [], layout: 'stacked', x: 100, y: 3, opacity: 35, fontSize: 'standard', fontColor: 'white', hotkey: 'Alt+W', monitors: [], followMouse: false, hideIdle: false };
 
 vi.mock('../lib/bridge', () => ({ insideTauri: false, invoke: vi.fn(async (command: string) => mockKeyboard(command)) }));
 

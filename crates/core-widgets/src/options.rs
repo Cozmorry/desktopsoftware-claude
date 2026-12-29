@@ -217,6 +217,7 @@ const FIELDS: &[Field] = &[
     ),
     field("clipboardKey", "general", "clips_key", Kind::Switch(true)),
     field("clipboardHistory", "feeds", "clipboard", Kind::Switch(true)),
+    field("skipSecrets", "feeds", "skip_secrets", Kind::Switch(true)),
     // The rest of what its own settings window has.
     field("language", "general", "language", Kind::Choice(LANGUAGES)),
     field("name", "general", "name", Kind::Text(60)),
@@ -258,6 +259,7 @@ const FIELDS: &[Field] = &[
         Kind::Switch(false),
     ),
     field("labels", "bar", "labels", Kind::Switch(true)),
+    field("badges", "bar", "badges", Kind::Switch(true)),
     field(
         "diskShows",
         "bar",
@@ -445,6 +447,7 @@ const FIELDS: &[Field] = &[
         "shown",
         Kind::Choice(&["always", "idle"]),
     ),
+    field("desktopBlur", "desktop", "blur", Kind::Switch(false)),
     field(
         "desktopIconsAfter",
         "desktop",
@@ -456,8 +459,9 @@ const FIELDS: &[Field] = &[
 
 /// The languages of the widgets, by the names of their files in `lang`.
 const LANGUAGES: &[&str] = &[
-    "auto", "en", "cs", "de", "es", "fr", "it", "hu", "pl", "pt", "vi", "tr", "ru", "ja", "ko",
-    "zh-cn", "zh-tw",
+    "auto", "en", "id", "ca", "da", "de", "et", "es", "fr", "hr", "it", "lv", "lt", "hu", "nl",
+    "nb", "pl", "pt", "ro", "sk", "sl", "sr", "fi", "sv", "vi", "tr", "cs", "el", "bg", "ru", "uk",
+    "kk", "hi", "bn", "th", "ja", "zh-cn", "zh-tw", "ko",
 ];
 
 const ISLANDS: &[&str] = &[
@@ -1134,7 +1138,8 @@ mod tests {
             );
         }
         let files = std::fs::read_dir(format!("{folder}/lang")).unwrap().count();
-        assert_eq!(LANGUAGES.len(), files + 1, "and none is missing");
+        // `auto` is no file, and `ar` and `fa` cannot be chosen yet.
+        assert_eq!(LANGUAGES.len(), files + 1 - 2, "and none is missing");
     }
 
     #[test]

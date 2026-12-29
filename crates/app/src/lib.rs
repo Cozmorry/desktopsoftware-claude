@@ -8,6 +8,7 @@
 //! it can be mocked and unit-tested without a WebView.
 
 pub mod audit;
+mod idle;
 pub mod ipc;
 pub mod jobs;
 pub mod keyboard;
@@ -324,6 +325,7 @@ pub fn run() {
             keyboard::keyboard_preview,
             keyboard::keyboard_state,
             overlay::overlay_screen,
+            idle::overlay_idle,
             keyboard::keyboard_monitors,
             ipc::commands::get_settings,
             ipc::commands::update_settings,

@@ -16,7 +16,7 @@ type KeysOf<V> = { [K in OptionKey]: WidgetOptions[K] extends V ? K : never }[Op
 
 /** Controls that are more than a switch, a choice or a slider (SettingControl.tsx). */
 export type OwnControl =
-  | 'accent' | 'barColour' | 'language' | 'name' | 'font' | 'github' | 'town' | 'calendars' | 'aiSources' | 'hiddenApps' | 'muted'
+  | 'idleOverlays' | 'accent' | 'barColour' | 'language' | 'name' | 'font' | 'github' | 'town' | 'calendars' | 'aiSources' | 'hiddenApps' | 'muted'
   | 'searchBrowser' | 'screens' | 'islands' | 'desk' | 'downloadSources' | 'glassNamed' | 'glassWindows' | 'glassPrograms' | 'autostart' | 'switcherStyle' | 'activities' | 'tryNotch' | 'groups';
 
 export type Control =
@@ -135,6 +135,7 @@ export const SETTING_PAGES: SettingPage[] = [
           slide('iconSize', 'Size of the icons', [16, 32, 1], 'pixels', { words: 'app icons bigger smaller' }),
           toggle('magnify', 'Icons grow under the pointer', { words: 'magnify zoom dock mac hover' }),
           toggle('labels', 'Show names while pointing', { words: 'tooltip label' }),
+          toggle('badges', 'Badges on the icons', { hint: 'Unread messages, and how far a copy or a download is, as the programs tell it.', words: 'number dot count progress unread' }),
           toggle('middleClickCloses', 'Middle-click to close an app', { hint: 'Closes all its windows instead of opening a new one.', words: 'mouse wheel' }),
           own('hiddenApps', ['hiddenApps'], 'Hidden from the bar', { hint: 'You hide an app with a right-click on it. Remove it here to show it again.', wide: true, words: 'apps' }),
         ],
@@ -244,7 +245,7 @@ export const SETTING_PAGES: SettingPage[] = [
     view: 'widgetDesktop',
     groups: [
       {
-        title: 'While you are away', hint: 'Shortcuts out, widgets in, or only one of them. Shortcuts are only hidden, never moved: they come back exactly where you put them, with their pictures.', wide: true,
+        title: 'While you are away', hint: 'What comes and goes when nobody touches the mouse or a key. Shortcuts are only hidden, never moved: they come back exactly where you put them.', wide: true,
         settings: [
           choose('desktopIcons', 'Icons of Windows on your desktop', [['show', 'Always shown'], ['idle', 'Hidden when idle'], ['hide', 'Always hidden']], {
             hints: { show: 'As Windows has them.', idle: 'They fade away while you do nothing, and are back at the first touch of the mouse or a key.', hide: 'Until you choose something else here, or switch the widgets off.' },
@@ -255,9 +256,12 @@ export const SETTING_PAGES: SettingPage[] = [
             words: 'cards screensaver come appear vanish idle clock away',
             needs: { ok: ({ desktopOn }) => desktopOn, text: 'Widgets on the desktop are off.', fix: { label: 'Switch on', patch: { desktopOn: true } } },
           }),
+          toggle('desktopBlur', 'Blur the background', {
+            hint: 'Everything behind them is blurred, so your widgets and the bar stand out, also over open windows. Not while a video plays, in a game or in full screen.', words: 'idle screensaver focus highlight dim wallpaper',
+          }),
+          own('idleOverlays', [], 'Keys and statistics on the screen', { wide: true, words: 'keyboard overlay performance fps hide idle away' }),
           slide('desktopIconsAfter', 'Idle after', [5, 600, 5], 'seconds', {
-            hint: 'Without a key or the mouse for so long.', words: 'icons shortcuts timer seconds minutes wait delay',
-            needs: { ok: ({ desktopIcons, desktopOn, desktopShown }) => desktopIcons === 'idle' || (desktopOn && desktopShown === 'idle'), text: 'Only if icons or widgets wait for you to be away.' },
+            hint: 'Without a key or the mouse for so long. One time for everything here.', words: 'icons shortcuts timer seconds minutes wait delay',
           }),
         ],
       },
@@ -414,6 +418,7 @@ export const SETTING_PAGES: SettingPage[] = [
         title: 'Privacy', hint: 'No account and no tracking. Weather, calendars and GitHub use the internet only once you set them up.',
         settings: [
           toggle('clipboardHistory', 'Remember what you copy', { hint: 'Texts and pictures you copy are kept in a folder on this PC and never sent anywhere. What password managers mark as private is left out.', words: 'clipboard history privacy' }),
+          toggle('skipSecrets', 'Leave out keys and tokens', { hint: 'Text that looks like an access key or a private key is not kept.', words: 'secret api key password privacy', needs: { ok: ({ clipboardHistory }) => clipboardHistory, text: 'Nothing you copy is remembered.', fix: { label: 'Remember it', patch: { clipboardHistory: true } } } }),
         ],
       },
     ],
@@ -432,7 +437,7 @@ export const SETTING_PAGES: SettingPage[] = [
         title: 'You and your region',
         settings: [
           own('name', ['name'], 'What to call you', { hint: 'Used when the pill greets you.', words: 'name greeting' }),
-          own('language', ['language'], 'Language', { words: 'translation locale german french spanish' }),
+          own('language', ['language'], 'Language', { hint: '38 languages. In the newer ones a few texts are still English.', words: 'translation locale german french spanish bengali hindi dutch ukrainian greek' }),
           choose('clock', 'Time format', CLOCKS, { hint: 'Everywhere in the widgets: 16:29 or 4:29 PM. Automatic is as in Windows.', words: 'clock hours am pm' }),
           toggle('weekStartsMonday', 'Week starts on Monday', { words: 'calendar sunday' }),
         ],

@@ -9,6 +9,13 @@ use windows::Win32::System::SystemInformation::GetTickCount;
 pub fn idle() -> u32 {
     unsafe { GetTickCount() }.wrapping_sub(last_input())
 }
+/// Does a program need the display to stay on? That is how players tell Windows that a film is running.
+pub fn watching() -> bool {
+    use windows::Win32::System::Power::{CallNtPowerInformation, SystemExecutionState, ES_DISPLAY_REQUIRED};
+    let mut state = 0u32;
+    let done = unsafe { CallNtPowerInformation(SystemExecutionState, None, 0, Some(&mut state as *mut _ as _), 4) };
+    done.is_ok() && state & ES_DISPLAY_REQUIRED.0 != 0
+}
 /// Is that idle, with `after` seconds to wait, and when is it time to look again?
 pub fn next(after: u32, awake: bool, idle: u32) -> (bool, Duration) {
     let limit = after.saturating_mul(1000);
@@ -57,5 +64,14 @@ mod tests {
         assert_eq!(next(30, true, 29_000), (false, Duration::from_millis(1015)));
         assert!(next(30, true, 30_000).0 && next(30, true, 30_000).1 < Duration::from_millis(100), "and is back at once");
         assert!(next(30, false, 99_000).1 >= Duration::from_secs(1));
+    }
+
+    /// A player says it like this.
+    #[test]
+    fn a_film_is_noticed() {
+        use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED};
+        unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED) };
+        assert!(watching());
+        unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
     }
 }

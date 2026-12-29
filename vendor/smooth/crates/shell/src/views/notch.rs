@@ -1045,7 +1045,7 @@ fn week(ui: &mut Ui, mut a: Rect, days: i64, events: usize) {
     let short: String = capital(month(today.m)).chars().take(3).collect();
     let w = ui.p.measure(&short, 21.0, 600).ceil() + 14.0;
     ui.text(&short, top.cut_left(w), 21.0, 600, c.text);
-    let first = if days == 7 { today.week_start(st.cfg.general.week_starts_monday) } else { today.add(-(days / 2)) };
+    let first = if days == 7 { today.week_start(st.first_day()) } else { today.add(-(days / 2)) };
     for (n, r) in top.columns(days as usize, 0.0).into_iter().enumerate() {
         let d = first.add(n as i64);
         let on = d == today;
@@ -1439,6 +1439,7 @@ pub fn sample(what: Try) -> Sample {
             }
             s.cover = Some((Bitmap::new(n, n, bgra), Some(rgb(0xf0885a))));
             s.track = Some(Track {
+                source: Some(0),
                 app: String::new(),
                 title: "Northern Lights".into(),
                 artist: "The Quiet Hours".into(),
@@ -1460,7 +1461,7 @@ pub fn sample(what: Try) -> Sample {
         }
         Try::Message => {
             let body = tr("Are we still on for tomorrow? I can bring the prints.").into();
-            let note = Note { id: 0, app: tr("Sample").into(), aumid: String::new(), title: "Olek Kowal".into(), body, at: smooth_platform::util::now(), face: None, link: None };
+            let note = Note { id: 0, app: tr("Sample").into(), aumid: String::new(), title: "Olek Kowal".into(), body, at: smooth_platform::util::now(), face: None, click: None, source: None, tray: None, asks: false };
             s.toast = Some(Toast { note, until: Instant::now() + Duration::from_secs(60), to: To::Sender });
         }
     }

@@ -114,7 +114,7 @@ fn picture(m: Maker) -> Option<Pixels> {
     remembered.or_else(|| {
         let apps = crate::apps::installed();
         let found = m.opens(apps.iter().map(|a| (a.id.as_str(), a.name.as_str())));
-        found.first().and_then(|a| crate::apps::icon(a.0, 32))
+        found.first().and_then(|a| crate::apps::icon(a.0, 32, false))
     })
 }
 

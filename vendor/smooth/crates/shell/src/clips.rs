@@ -69,7 +69,8 @@ impl App {
                 return;
             }
         }
-        if !self.st.cfg.feeds.clipboard {
+        let secret = |t: &str| self.st.cfg.feeds.skip_secrets && smooth_core::secrets::looks_secret(t);
+        if !self.st.cfg.feeds.clipboard || matches!(&c.kind, StashKind::Text(t) if secret(t)) {
             return;
         }
         let shot = c.picture.is_some_and(|p| p.shot);

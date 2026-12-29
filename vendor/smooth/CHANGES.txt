@@ -1,6 +1,23 @@
 Changes to Smooth 0.6.0 for Windows All-in-One Utility
 ======================================================
 
+2026-12-29 (Smooth 0.7.0)
+- While nobody uses the computer, all but the cards and the bar can be blurred (overlay.rs, desk.rs, app.rs,
+  platform/idle.rs, core/desk.rs, views/settings.rs, lang).
+- Taken from Smooth 0.7.0, merged with the changes below:
+  core: agents, applist, bluetooth, bubble, calc, codes, counters, date, edit, feeds, flow, gpu, hush, i18n, ics, lang,
+  looks, quickadd, release, removal, search, secrets, start (only the pins of Windows), stash, stats, store, tasks,
+  toast; tests.
+  platform: apps, audio, badges, clipboard, counters, files, gpu, headset, hotspot, image, media, net, notify, power,
+  privacy, stats, tray, vpn, wallpaper, web; parts of util and wins; sleep with Modern Standby.
+  shell: badges and progress on the icons (ui.rs, surface.rs, state.rs, views/bar.rs), clicks that go to the program of
+  a notification (acts.rs), copied keys are not kept (clips.rs), weather by the hour, towns with their region, the
+  wallpaper of one screen, languages in three columns (views/menu.rs).
+- Not taken yet, because they need the bar of 0.7.0, which was rebuilt: a bar at the left or right edge and with two
+  ends, islands per screen, folders in Start, virtual desktops, the graphics card, words of songs, touch, right to left.
+- Languages that came with 0.7.0 show our own texts in English (i18n.rs, WHOLE). Arabic and Persian are understood, but
+  cannot be chosen.
+
 2026-12-29
 - Calls: who is calling, from a notification or a program's call window, and
   answer or decline through UI Automation where it is sure which button is which

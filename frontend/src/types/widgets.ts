@@ -93,6 +93,8 @@ export interface WidgetOptions {
   switcherReflections: boolean;
   clipboardKey: boolean;
   clipboardHistory: boolean;
+  /** Leaves out what looks like an access key. */
+  skipSecrets: boolean;
   /** `auto`, or the code of a language. */
   language: string;
   /** What the widgets call you; empty for the name of the account. */
@@ -111,6 +113,8 @@ export interface WidgetOptions {
   reserveSpace: boolean;
   middleClickCloses: boolean;
   labels: boolean;
+  /** Unread messages and progress on the icons. */
+  badges: boolean;
   diskShows: 'free' | 'activity';
   hiddenApps: string[];
   focusMinutes: number;
@@ -152,7 +156,9 @@ export interface WidgetOptions {
   desktopIcons: 'show' | 'idle' | 'hide';
   /** The cards: always there, or only while nobody uses the PC. */
   desktopShown: 'always' | 'idle';
-  /** Seconds without a key or the mouse, for both. */
+  /** All but the cards and the bar is blurred while nobody uses the PC. */
+  desktopBlur: boolean;
+  /** Seconds without a key or the mouse: for all that waits for that, the overlays too. */
   desktopIconsAfter: number;
   desktopItems: DeskItem[];
 }

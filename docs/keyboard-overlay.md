@@ -125,3 +125,12 @@ The state of a lock key is told only for a lock key that is shown.
   says it is down, so a key released on a locked session or in another desktop
   does not stay lit.
 - A key stays lit for at least 70 ms, so a quick tap is seen.
+
+## Hidden while nobody is there
+
+`hideIdle`, for the keys and for the statistics each: they fade out after the idle time of the widgets
+(`desktopIconsAfter`) and are back within a tenth of a second. `crates/app/src/idle.rs` tells the HUD windows with
+`overlay://idle`; its thread exists only while something is on the screen that wants this. The windows stay open and
+draw nothing, so none can take the focus from a game when it comes back.
+
+A gamepad is no input for Windows. So nothing fades while the window in front fills its monitor.

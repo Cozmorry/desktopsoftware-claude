@@ -96,6 +96,8 @@ pub enum Tick {
     Desk,
     /// Utility: do the cards still lie right on the desktop?
     DeskOrder,
+    /// Utility: see whether the blur of an idle computer is still right.
+    Mist,
     /// Utility: nobody has clicked a second time.
     DeskAsk,
     /// Utility: keep what was typed into a note.
@@ -184,6 +186,7 @@ pub struct Services {
     pub downloads: Sender<os::downloads::Cmd>,
     /// While something needs them.
     pub notes: Option<Sender<notify::Cmd>>,
+    pub badges: Option<Sender<notify::Cmd>>,
     pub light: Sender<power::Cmd>,
     pub power: Sender<power::Pick>,
     pub stats: Sender<StatsAsk>,
@@ -323,6 +326,15 @@ fn power_source_changed(before: Option<power::Battery>, after: Option<power::Bat
     before.map(|b| (b.plugged, b.saver)) != after.map(|b| (b.plugged, b.saver))
 }
 
+/// Utility: a language the interface can be in, or English.
+fn shown(code: &'static str) -> &'static str {
+    smooth_core::i18n::offered().find(|l| l.code == code).map_or("en", |l| l.code)
+}
+/// The names of the apps that share a program with others, for `tasks::mend`.
+fn shared(apps: &[os::apps::App]) -> Vec<&str> {
+    apps.iter().map(|a| if a.shared { a.name.as_str() } else { "" }).collect()
+}
+
 impl App {
     pub fn new(run: Run) -> Result<App> {
         let _ = std::fs::create_dir_all(util::data_dir());
@@ -347,11 +359,12 @@ impl App {
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
-            net: net::start(link.post(Msg::Net)),
+            net: net::start(link.post(Msg::Net), std::sync::Arc::new(|()| ())),
             batteries: os::batteries::start(link.post(Msg::Batteries)),
             voice: os::voice::start(link.post(Msg::Voice)),
             downloads: os::downloads::start(link.post(Msg::Downloads)),
             notes: st.cfg.reads_notifications().then(|| notify::start(link.post(Msg::Notes))),
+            badges: st.cfg.bar.badges.then(|| os::badges::start(link.post(Msg::Numbers))),
             light: power::brightness(link.post(Msg::Screens)),
             power: power::schemes(link.post(Msg::Schemes)),
             stats: jobs::stats(&link),
@@ -924,6 +937,7 @@ impl App {
             }
             Tick::TrayMenu => self.tray_foreground(true),
             Tick::Desk => self.desk_tick(),
+            Tick::Mist => self.mist(),
             Tick::DeskOrder => {
                 self.desk_order();
                 self.desk_look();
@@ -1107,6 +1121,10 @@ impl App {
                 }
             }
             self.notch.raise();
+            if self.desk.mist {
+                // They have to stay above the blur.
+                self.desk_order();
+            }
         }
         self.after(Tick::Windows, 40);
     }
@@ -1526,7 +1544,15 @@ impl App {
             Msg::Picked(p) => self.picked(p),
             Msg::DeskPicture(n, file) => self.desk_picture(n, file),
             Msg::Idle(on) => self.desk_idle(on),
+            Msg::Numbers(all) => {
+                self.st.numbers = all;
+                self.dirty |= topic::APPS;
+            }
             Msg::DeskGone => self.desk_gone(),
+            Msg::Unheard(aumid, app) => {
+                let id = self.st.sender_of(&aumid, &app);
+                self.show(&id);
+            }
             Msg::LockBase(b) => self.lock_base(b),
             Msg::LockSet(r) => self.lock_set(r),
         }
@@ -1537,7 +1563,7 @@ impl App {
     /// Everything about how it looks: language, colours, motion.
     pub fn look(&mut self) {
         let (cfg, sys) = (&self.st.cfg, self.st.look);
-        smooth_core::i18n::set_language(smooth_core::i18n::resolve(&cfg.general.language, sys.language));
+        smooth_core::i18n::set_language(shown(smooth_core::i18n::resolve(&cfg.general.language, sys.language)));
         smooth_core::i18n::set_typed(&util::typed_languages());
         self.gfx.shared.set_locale(smooth_core::i18n::tag());
         let dark = match cfg.look.theme {
@@ -1597,11 +1623,22 @@ impl App {
         self.notch_restyle();
         self.dirty = topic::ALL;
     }
+    /// Utility: does something fill a screen, or is a game running?
+    pub fn busy_screen(&self) -> bool {
+        self.game || !self.covered.is_empty()
+    }
+    /// Utility: blur what is behind the bar on every screen that has one, or no longer.
+    pub fn lay_mist(&mut self, on: bool) {
+        let solid = self.solid();
+        for s in &mut self.screens {
+            let _ = s.mist(self.motion, on, solid, self.walls.get(&s.m.id));
+        }
+    }
     pub fn wallpaper(&self) {
         // Utility: also for what lies behind other windows, on screens without a bar as well, and for the switcher.
         let look = &self.st.cfg.look;
         let behind = look.any_glass() && look.glass_behind == Behind::Wallpaper && util::win11();
-        let cards = self.st.cfg.desktop.on;
+        let cards = self.st.cfg.desktop.on || self.st.cfg.desktop.blur;
         let v = if behind || cards || self.wallpaper_glass() || crate::hall::wanted(&self.st.cfg) { util::monitors().iter().map(|m| (m.id, m.x, m.y, m.w, m.h)).collect() } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
         jobs::wallpaper(&self.link, main, v);
@@ -1812,7 +1849,8 @@ impl App {
     fn mend_pins(&mut self) {
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
-        let mend = |v: &[String]| smooth_core::tasks::mend(v, &st.shortcuts, &apps);
+        let shared = shared(&st.apps);
+        let mend = |v: &[String]| smooth_core::tasks::mend(v, &st.shortcuts, &apps, &shared);
         let (bar, start) = (st.cfg.bar.pins.as_deref().map(mend), st.cfg.bar.start_pins.as_deref().map(mend));
         st.taskbar_pins = mend(&st.taskbar_pins);
         self.set(|c| (c.bar.pins, c.bar.start_pins) = (bar, start));
@@ -2415,7 +2453,7 @@ impl App {
     }
     /// Utility: what a notification looks like.
     pub fn test_note(&mut self) {
-        let note = notify::Note { id: 0, app: smooth_core::NAME.into(), aumid: String::new(), title: tr("Notification island").into(), body: tr("Notifications appear here").into(), at: util::now(), face: None, link: None };
+        let note = notify::Note { id: 0, app: smooth_core::NAME.into(), aumid: String::new(), title: tr("Notification island").into(), body: tr("Notifications appear here").into(), at: util::now(), face: None, click: None, source: None, tray: None, asks: false };
         self.tell(Toast { note, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
     }
     /// Let the pill say something.
@@ -2454,7 +2492,7 @@ impl App {
     }
     /// Utility: the same, with something changed about it, such as where a click leads.
     pub fn say_then(&mut self, title: &str, body: &str, change: impl FnOnce(&mut Toast)) {
-        let n = notify::Note { id: 0, app: smooth_core::NAME.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
+        let n = notify::Note { id: 0, app: smooth_core::NAME.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, click: None, source: None, tray: None, asks: false };
         let mut t = Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender };
         change(&mut t);
         self.tell(t);
@@ -2544,12 +2582,20 @@ impl App {
                     });
                 }
             }
-            tray::Event::Balloon { hwnd, title, body } => {
+            tray::Event::Badges(all) => {
+                self.st.badges = all.into_iter().map(|(w, p)| (w, Bitmap::new(p.w, p.h, p.bgra.clone()))).collect();
+                self.dirty |= topic::APPS;
+            }
+            tray::Event::Progress(all) => {
+                self.st.progress = all;
+                self.dirty |= topic::APPS;
+            }
+            tray::Event::Balloon { hwnd, title, body, .. } => {
                 let exe = self.st.tray.iter().find(|i| i.hwnd == hwnd).and_then(|i| util::process_path(tray::owner_pid(i))).unwrap_or_default();
                 let id = self.st.apps.iter().find(|a| a.target.eq_ignore_ascii_case(&exe)).map_or(exe, |a| a.id.clone());
                 if !self.st.cfg.alerts.muted.contains(&id) {
                     let app = self.st.app_name(&id);
-                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None });
+                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, click: None, source: None, tray: None, asks: false });
                 }
             }
         }
@@ -2755,7 +2801,15 @@ impl App {
             self.st.events.clear();
             self.later(Tick::Calendars, 0);
         }
+        if was.bar.badges != now.bar.badges {
+            if let Some(old) = self.to.badges.take() {
+                let _ = old.send(notify::Cmd::Stop);
+            }
+            self.to.badges = now.bar.badges.then(|| os::badges::start(self.link.post(Msg::Numbers)));
+            self.dirty |= topic::APPS;
+        }
         if now.reads_notifications() != self.to.notes.is_some() {
+            self.to.notes(notify::Cmd::Stop);
             self.to.notes = now.reads_notifications().then(|| notify::start(self.link.post(Msg::Notes)));
             self.st.notes.clear();
             self.st.notes_denied = false;

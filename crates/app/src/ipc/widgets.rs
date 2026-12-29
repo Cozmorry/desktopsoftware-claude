@@ -319,10 +319,21 @@ pub async fn widgets_configure(
 ) -> Result<Status, String> {
     let names: Vec<&str> = patch.keys().map(String::as_str).collect();
     let detail = format!("Changed widget settings: {}", names.join(", "));
-    change(app, "widgets.configure", detail, move |desktop| {
+    // The statistics and the keys on the screen wait just as long.
+    let waits = patch.contains_key("desktopIconsAfter");
+    let done = change(app.clone(), "widgets.configure", detail, move |desktop| {
         desktop.configure(&patch)
     })
-    .await
+    .await;
+    if waits {
+        crate::idle::sync(&app);
+    }
+    done
+}
+
+/// After how many seconds without input nobody is there. One time for all.
+pub fn idle_after() -> u32 {
+    desktop().map_or(30, |desktop| desktop.idle_after())
 }
 
 /// Starts the widgets with Windows, or no longer.

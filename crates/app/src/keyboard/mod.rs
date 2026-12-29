@@ -76,6 +76,8 @@ pub struct KeyboardSettings {
     pub monitors: Vec<String>,
     /// Draw on the monitor the pointer is on instead.
     pub follow_mouse: bool,
+    /// Fade out while nobody uses the PC (see `crate::idle`).
+    pub hide_idle: bool,
     /// A dot among the keys shows the microphone in a call (see `voice`).
     pub voice_dot: bool,
     /// Opacity of the glass, 0-100.
@@ -129,6 +131,7 @@ impl Default for KeyboardSettings {
             mouse_y: 96,
             monitors: Vec::new(),
             follow_mouse: false,
+            hide_idle: false,
             voice_dot: true,
             opacity: 55,
             style: "glass".to_owned(),

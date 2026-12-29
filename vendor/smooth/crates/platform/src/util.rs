@@ -1,5 +1,9 @@
 //! Small helpers shared by the other modules.
-use std::path::PathBuf;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use windows::Win32::Globalization::*;
+use windows::Win32::System::SystemInformation::{GetSystemDirectoryW, GetSystemWindowsDirectoryW};
 use std::time::{SystemTime, UNIX_EPOCH};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -97,12 +101,12 @@ pub fn reg_keys(root: HKEY, path: &str) -> Vec<String> {
     out
 }
 pub fn reg_text(root: HKEY, path: &str, name: &str) -> Option<String> {
-    let b = reg_bytes(root, path, name)?;
-    Some(text(&b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>()))
+    Some(utf16(&reg_bytes(root, path, name)?))
 }
+/// Which Windows this is.
 /// Live host backdrop blur requires Windows 11 (build 22000+).
 pub fn win11() -> bool {
-    reg_text(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber").and_then(|s| s.parse::<u32>().ok()).is_some_and(|b| b >= 22000)
+    build() >= 22000
 }
 pub fn reg_set_text(root: HKEY, path: &str, name: &str, value: &str) -> Result<()> {
     let v: Vec<u16> = value.encode_utf16().chain([0]).collect();
@@ -158,11 +162,11 @@ pub struct SystemLook {
 }
 /// The language Windows shows itself in, such as `pl-PL`. The region is set on its own there and says nothing about it.
 fn ui_language() -> String {
-    language_name(unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() })
+    language_name(unsafe { GetUserDefaultUILanguage() })
 }
 fn language_name(id: u16) -> String {
     let mut name = [0u16; 85];
-    unsafe { windows::Win32::Globalization::LCIDToLocaleName(id as u32, Some(&mut name), 0) };
+    unsafe { LCIDToLocaleName(id as u32, Some(&mut name), 0) };
     text(&name)
 }
 /// The languages of the keyboards the user can switch between.
@@ -411,6 +415,113 @@ pub fn user_name() -> String {
     std::env::var("USERNAME").unwrap_or_default()
 }
 
+/// A file that another program keeps. Nobody promises how long it is, and one that is far too long is as good as none.
+pub fn read(path: impl AsRef<Path>) -> Option<String> {
+    read_up_to(path.as_ref(), 8 << 20)
+}
+
+fn read_up_to(path: &Path, most: u64) -> Option<String> {
+    let mut b = vec![];
+    std::fs::File::open(path).ok()?.take(most + 1).read_to_end(&mut b).ok()?;
+    (b.len() as u64 <= most).then(|| String::from_utf8_lossy(&b).into_owned())
+}
+
+/// Text the way Windows keeps it, up to the first zero.
+pub fn utf16(b: &[u8]) -> String {
+    text(&b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>())
+}
+
+/// Which Windows this is.
+pub fn build() -> u32 {
+    static BUILD: OnceLock<u32> = OnceLock::new();
+    *BUILD.get_or_init(|| reg_text(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber").and_then(|s| s.parse().ok()).unwrap_or(0))
+}
+
+/// The full path of a program that comes with Windows. By its name alone Windows would look next to our own file first,
+/// and that may still be in the folder for downloads.
+pub fn system(name: &str) -> String {
+    let mut b = [0u16; 260];
+    unsafe { GetSystemDirectoryW(Some(&mut b)) };
+    format!("{}\\{name}", text(&b))
+}
+
+/// Explorer is the one that lies elsewhere.
+pub fn explorer() -> String {
+    let mut b = [0u16; 260];
+    unsafe { GetSystemWindowsDirectoryW(Some(&mut b)) };
+    format!("{}\\explorer.exe", text(&b))
+}
+
+/// What Win+E opens: Explorer, or the folder of the user where another program has put itself in charge of folders.
+pub fn files() -> String {
+    let taken = |class: &str| reg_text(HKEY_CLASSES_ROOT, &format!(r"{class}\shell\open\command"), "").is_some_and(|c| !by_explorer(&c));
+    let home = std::env::var("USERPROFILE").ok().filter(|p| Path::new(p).is_dir());
+    home.filter(|_| taken("Folder") || taken("Directory")).unwrap_or_else(explorer)
+}
+
+fn by_explorer(command: &str) -> bool {
+    let program = smooth_core::removal::split(command, |p| Path::new(p).is_file()).0.to_lowercase();
+    program.is_empty() || program.rsplit(['\\', '/']).next() == Some("explorer.exe")
+}
+
+/// Windows asks before it does this, and says so when it did not work. Blocks, as `recycle` does.
+pub fn empty_recycle_bin() {
+    for_dialogs();
+    unsafe {
+        let _ = SHEmptyRecycleBinW(None, None, 0);
+    }
+}
+
+/// Move files where they can be brought back from. Windows asks whatever it asks in Explorer, above all before they are
+/// gone for good, as on many a stick or network drive. `false` if they are still there.
+pub fn recycle(files: &[String]) -> bool {
+    if files.is_empty() || !files.iter().all(|f| can_go(f)) {
+        return false;
+    }
+    for_dialogs();
+    // An empty one ends the list.
+    let list: Vec<u16> = files.iter().flat_map(|f| f.encode_utf16().chain([0])).chain([0]).collect();
+    let flags = FOF_ALLOWUNDO | FOF_WANTNUKEWARNING;
+    let mut op = SHFILEOPSTRUCTW { wFunc: FO_DELETE, pFrom: PCWSTR(list.as_ptr()), fFlags: flags.0 as u16, ..Default::default() };
+    unsafe { SHFileOperationW(&mut op) == 0 && !op.fAnyOperationsAborted.as_bool() }
+}
+
+/// Not a whole drive, and nothing that would be looked for in the folder we happen to be in.
+fn can_go(file: &str) -> bool {
+    let p = Path::new(file);
+    p.is_absolute() && p.file_name().is_some()
+}
+
+/// The dialogs of Windows want a thread of the old kind.
+fn for_dialogs() {
+    unsafe {
+        CoUninitialize();
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    }
+}
+
+
+/// Ends the program, here and now, without the goodbyes of the libraries: after a panic nobody knows what state they are in.
+pub fn end_process(code: u32) -> ! {
+    unsafe {
+        let _ = TerminateProcess(GetCurrentProcess(), code);
+    }
+    std::process::abort()
+}
+
+/// Utility: switch the screens off, after Smooth 0.7.
+fn screens_off() {
+    // The hand is still on the mouse, and moving it would switch the screens on again.
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    unsafe {
+        // Any window that leaves the answer to Windows will do.
+        if let Ok(h) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None) {
+            SendMessageW(h, WM_SYSCOMMAND, Some(WPARAM(SC_MONITORPOWER as usize)), Some(LPARAM(2)));
+            let _ = DestroyWindow(h);
+        }
+    }
+}
+
 pub mod session {
     //! Lock, sleep, sign out, restart, shut down.
     use windows::core::*;
@@ -530,7 +641,12 @@ pub mod session {
     /// Comes back when the computer does.
     fn sleep() -> Result<()> {
         allow()?;
-        if unsafe { SetSuspendState(false, false, false) } {
+        // With Modern Standby the computer refuses to be suspended: it sleeps as soon as its screens are off.
+        let mut can = SYSTEM_POWER_CAPABILITIES::default();
+        if unsafe { GetPwrCapabilities(&mut can) && can.AoAc && !can.SystemS3 } {
+            super::screens_off();
+            Ok(())
+        } else if unsafe { SetSuspendState(false, false, false) } {
             Ok(())
         } else {
             Err(Error::from_thread())

@@ -4,6 +4,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_compose::Align;
+use smooth_platform::tray::Pace;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, DiskShows, Island, NoteSize};
@@ -694,7 +695,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     f.gap(5.0);
     f.add(SLOT, |ui, r| {
         let a = r.center(36.0, 32.0);
-        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true });
+        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, badge: None, magnify: true });
         let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
         s.alt = Act::Open(What::Menu(Menu::Power));
         s.pic = Some(START.into());
@@ -709,26 +710,46 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows")) };
             let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
             s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
-            s.tip = Some(name.clone());
+            let progress = st.progress(t);
+            let far = progress.map(|p| smooth_core::i18n::percent(p.percent));
+            s.tip = Some(far.as_ref().map_or(name.clone(), |p| format!("{name} · {p}")));
             s.drag = Some(t.id.clone());
             s.pic = s.drag.clone();
+            let badge = st.badge(t);
+            s.detail = match (far, &badge) {
+                (Some(p), _) => p,
+                (_, Some(Badge::Number(n))) => n.clone(),
+                _ => String::new(),
+            };
             let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
             let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
             let draw = match ui.st.icon(key) {
                 Some(b) => Drawn::Icon(b, 1.0),
                 None => Drawn::Letter(name),
             };
-            ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
+            ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, badge, magnify: true });
             // Utility: a file the browser is getting.
-            if let Some(load) = st.web_load(t) {
+            let load = st.web_load(t);
+            if let Some(load) = load {
                 let side = (icon.w + 11.0).min(38.0);
                 let (key, draw) = match load {
                     WebLoad::Part(share) => ("ring", Drawn::Ring(share, c.good)),
                     WebLoad::All => ("full", Drawn::Full(c.good, if c.good.r * 0.3 + c.good.g * 0.59 + c.good.b * 0.11 > 0.5 { Color::BLACK.alpha(0.86) } else { Color::WHITE })),
                 };
-                ui.out.sprites.push(Sprite { key: format!("{key}:{}", t.id), r: rect(icon.cx() - side / 2.0, icon.cy() - side / 2.0, side, side), draw, magnify: true });
+                ui.out.sprites.push(Sprite { key: format!("{key}:{}", t.id), r: rect(icon.cx() - side / 2.0, icon.cy() - side / 2.0, side, side), draw, badge: None, magnify: true });
             }
-            if !t.windows.is_empty() {
+            // The ring says it already.
+            if let Some(p) = progress.filter(|_| load.is_none()) {
+                // The dot grows along a line. It comes first, since each goes beneath the ones before.
+                let col = match p.pace {
+                    Pace::Going => c.accent,
+                    Pace::Paused => c.warn,
+                    Pace::Failed => c.bad,
+                };
+                let mut line = |key: String, w, col| ui.out.sprites.push(Sprite { key, r: rect(icon.x, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), badge: None, magnify: false });
+                line(format!("dot:{}", t.id), (icon.w * p.percent as f32 / 100.0).max(4.0), col);
+                line(format!("line:{}", t.id), icon.w, c.faint.alpha(c.faint.a * 0.6));
+            } else if !t.windows.is_empty() {
                 let w = if on {
                     16.0
                 } else if t.windows.len() > 1 {
@@ -743,7 +764,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 } else {
                     c.faint
                 };
-                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), magnify: false });
+                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), badge: None, magnify: false });
             }
         });
     }

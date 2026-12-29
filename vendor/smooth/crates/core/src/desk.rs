@@ -88,7 +88,9 @@ pub struct Desktop {
     pub icons: Icons,
     /// Utility: when the cards are there.
     pub shown: Shown,
-    /// With `Icons::Idle` or `Shown::Idle`: after so many seconds without a key or the mouse.
+    /// Utility: while nobody uses the computer, all but the cards and the bar is blurred.
+    pub blur: bool,
+    /// With `Icons::Idle`, `Shown::Idle` or `blur`: after so many seconds without a key or the mouse.
     pub icons_after: u32,
     #[serde(deserialize_with = "tolerant")]
     pub items: Vec<Item>,
@@ -127,7 +129,7 @@ pub fn photo(path: &str) -> bool {
 
 impl Default for Desktop {
     fn default() -> Self {
-        Self { on: false, lock: false, icons: Icons::Show, shown: Shown::Always, icons_after: 30, items: first() }
+        Self { on: false, lock: false, icons: Icons::Show, shown: Shown::Always, blur: false, icons_after: 30, items: first() }
     }
 }
 

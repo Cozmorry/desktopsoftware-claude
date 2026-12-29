@@ -349,7 +349,7 @@ struct Manifest {
 }
 impl Manifest {
     fn parse(t: &str) -> Option<Manifest> {
-        let one = |k| vdf(t, k).first().copied();
+        let one = |k| vdf(t, k).into_iter().next();
         let number = |k| one(k).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
         Some(Manifest { name: one("name")?.to_string(), flags: one("StateFlags")?.parse().ok()?, to_download: number("BytesToDownload"), downloaded: number("BytesDownloaded"), to_stage: number("BytesToStage") })
     }

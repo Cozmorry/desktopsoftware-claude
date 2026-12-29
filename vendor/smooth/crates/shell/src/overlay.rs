@@ -8,7 +8,7 @@ use crate::surface::{px, Cx, Place, Surface};
 use crate::ui::{Ctx, Spot};
 use crate::views;
 use crate::win;
-use smooth_compose::glass::{Glass, Home, Shape};
+use smooth_compose::glass::{fade, ui_color, Glass, Home, Shape};
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
@@ -25,6 +25,7 @@ use windows::core::*;
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::*;
+use windows_numerics::Vector2;
 
 /// Something open on a screen.
 #[derive(Clone, Debug, PartialEq)]
@@ -88,6 +89,12 @@ fn shelf_rect((w, h): (f32, f32), height: f32, edge: Edge) -> Rect {
         Edge::Bottom => rect(-2.0, h - height, w + 4.0, height + 2.0),
         Edge::Top => rect(-2.0, -2.0, w + 4.0, height + 2.0),
     }
+}
+/// Utility: what blurs a screen. `gone`: when it has faded.
+struct Mist {
+    root: ContainerVisual,
+    _wall: Option<Layer>,
+    gone: Option<Instant>,
 }
 /// Utility: a card that comes by itself while the pointer passes. It has less time.
 fn small(w: &What) -> bool {
@@ -189,6 +196,8 @@ pub struct Overlay {
     /// Utility: under all of that, and what lies there.
     under: ContainerVisual,
     shelf: Option<Glass>,
+    /// Utility: what blurs all of the screen below the bar while nobody uses the computer.
+    mist: Option<Mist>,
     /// How much of it can be seen; 0 while it is away.
     shelf_on: f32,
     /// Utility: the window beside the bar, its colour there, and when somebody looked last.
@@ -322,6 +331,7 @@ impl Overlay {
             joined: vec![],
             low: false,
             shelf: None,
+            mist: None,
             shelf_on: 0.0,
             beside: Beside::default(),
             ctx: Ctx { apps: 0, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
@@ -413,6 +423,53 @@ impl Overlay {
         if let Some(g) = &self.shelf {
             g.style(&self.style, &st.pal)?;
         }
+        Ok(())
+    }
+
+    /// Utility: blur the whole screen below the bar, or no longer. What is behind it stays to be guessed, and the wallpaper over that
+    /// makes sure that the cards can be read whatever it is. Comes slowly and goes quickly.
+    pub fn mist(&mut self, motion: Motion, on: bool, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<()> {
+        if on == self.mist.as_ref().is_some_and(|m| m.gone.is_none()) {
+            return Ok(());
+        }
+        let time = |ms| if motion.reduced { Duration::ZERO } else { Duration::from_millis(ms) };
+        if let Some(m) = self.mist.as_mut().filter(|_| !on) {
+            m.gone = Some(Instant::now() + time(260));
+            return fade(&m.root, None, 0.0, time(260), Duration::ZERO);
+        }
+        if let Some(old) = self.mist.take() {
+            self.under.Children()?.Remove(&old.root)?;
+        }
+        let c = &self.gfx.compositor;
+        let root = c.CreateContainerVisual()?;
+        let size = Vector2 { X: self.m.w as f32, Y: self.m.h as f32 };
+        let sheet = || -> Result<SpriteVisual> {
+            let v = c.CreateSpriteVisual()?;
+            v.SetSize(size)?;
+            root.Children()?.InsertAtTop(&v)?;
+            Ok(v)
+        };
+        if let Some(behind) = c.CreateHostBackdropBrush().ok().filter(|_| !solid) {
+            sheet()?.SetBrush(&behind)?;
+        }
+        let mut layer = None;
+        // The cards have chosen their colours by the wallpaper, so it goes with it: a little darker, or a little lighter.
+        let mut shade = Color::BLACK.alpha(if solid { 0.6 } else { 0.34 });
+        if let Some(b) = wall {
+            let l = self.gfx.layer()?;
+            l.paint(b.w as f32, b.h as f32, 1.0, |p| p.image(b, p.area(), 0.0, 1.0))?;
+            l.stretch()?;
+            let v = sheet()?;
+            v.SetBrush(l.brush())?;
+            v.SetOpacity(if solid { 1.0 } else { 0.7 })?;
+            layer = Some(l);
+            let light = crate::views::desk::light_behind(b, rect(0.0, 0.0, 1.0, 1.0)) >= crate::views::desk::LIGHT;
+            shade = if light { Color::WHITE.alpha(0.16) } else { Color::BLACK.alpha(0.24) };
+        }
+        sheet()?.SetBrush(&c.CreateColorBrushWithColor(ui_color(shade))?)?;
+        self.under.Children()?.InsertAtBottom(&root)?;
+        fade(&root, Some(0.0), 1.0, time(900), Duration::ZERO)?;
+        self.mist = Some(Mist { root, _wall: layer, gone: None });
         Ok(())
     }
 
@@ -1347,6 +1404,13 @@ impl Overlay {
             keep
         });
         soon(self.shelf.as_ref().and_then(|g| g.tick(now).ok().flatten()));
+        match self.mist.as_ref().and_then(|m| m.gone) {
+            Some(t) if now >= t => {
+                let old = self.mist.take().map(|m| m.root);
+                let _ = old.map(|r| self.under.Children().and_then(|k| k.Remove(&r)));
+            }
+            left => soon(left),
+        }
         self.joined.retain(|j| {
             soon(j.glass.tick(now).ok().flatten());
             let keep = !j.leaving || j.glass.leaving();
@@ -1703,6 +1767,79 @@ mod tests {
             step(&mut o, &st, &[120, 500]);
             st.web_full.clear();
             step(&mut o, &st, &[500]);
+        });
+    }
+
+    /// Badges come onto the icons, change and go, and a copy grows along its line.
+    #[test]
+    #[ignore = "makes windows on a desktop that is never shown"]
+    fn apps_wear_their_badges() {
+        crate::hidden::there(w!("SmoothBadgeTest"), || {
+            use crate::{hidden, render};
+            use smooth_platform::tray::{Pace, Progress};
+            let gfx = Gfx::new().unwrap();
+            let (m, motion) = (hidden::screen(), Motion::default());
+            let mut st = render::demo(true, None, None);
+            st.cfg.bar.order = vec![Island::Pill, Island::Apps, Island::Status];
+            let ids: Vec<String> = st.tasks.iter().map(|t| t.id.to_lowercase()).collect();
+            st.tasks[1].windows = vec![402];
+            let mut o = Overlay::new(&gfx, &st, &m).unwrap();
+            o.restyle(&st, motion, false, None).unwrap();
+            let mut shots = 0;
+            let mut step = |o: &mut Overlay, st: &State| {
+                o.refresh(st, motion, &Shown::default(), crate::views::topic::ALL).unwrap();
+                hidden::rest(Duration::from_millis(700), |now| o.tick(now));
+                hidden::picture(o.show, (m.w / 2 - 420, m.h - 90, 840, 90), &format!("badge-{shots:02}"));
+                shots += 1;
+            };
+            step(&mut o, &st);
+            st.numbers = [(ids[0].clone(), "3".into()), (ids[2].clone(), String::new()), (ids[4].clone(), "99+".into())].into();
+            step(&mut o, &st);
+            st.numbers.insert(ids[0].clone(), "12".into());
+            st.progress.insert(402, Progress { percent: 20, pace: Pace::Going });
+            step(&mut o, &st);
+            st.progress.insert(402, Progress { percent: 80, pace: Pace::Paused });
+            st.numbers.remove(&ids[2]);
+            step(&mut o, &st);
+            st.progress.clear();
+            st.numbers.clear();
+            step(&mut o, &st);
+        });
+    }
+
+    /// Utility: while nobody uses the computer all but the bar is blurred, and nothing is left of that afterwards.
+    #[test]
+    #[ignore = "makes windows on a desktop that is never shown"]
+    fn all_but_the_bar_is_blurred() {
+        crate::hidden::there(w!("SmoothMistTest"), || {
+            use crate::{hidden, render};
+            let gfx = Gfx::new().unwrap();
+            let (m, motion) = (hidden::screen(), Motion::default());
+            let st = render::demo(true, None, None);
+            // Blue on the left and red on the right.
+            let wall = Bitmap::new(16, 9, (0..144).flat_map(|i| [200 - (i % 16) as u8 * 12, 40, (i % 16) as u8 * 12, 255]).collect::<Vec<u8>>());
+            let mut o = Overlay::new(&gfx, &st, &m).unwrap();
+            o.restyle(&st, motion, false, None).unwrap();
+            o.refresh(&st, motion, &Shown::default(), crate::views::topic::ALL).unwrap();
+            let look = |o: &mut Overlay, ms, name: &str| {
+                hidden::rest(Duration::from_millis(ms), |now| o.tick(now));
+                hidden::picture(o.show, (0, 0, m.w, m.h), name);
+            };
+            look(&mut o, 500, "mist-0");
+            o.mist(motion, true, false, Some(&wall)).unwrap();
+            look(&mut o, 350, "mist-1");
+            // Asked again, as every few seconds: it goes on.
+            o.mist(motion, true, false, Some(&wall)).unwrap();
+            look(&mut o, 900, "mist-2");
+            o.mist(motion, false, false, Some(&wall)).unwrap();
+            // Somebody touches the mouse and lets go again before it has gone.
+            hidden::rest(Duration::from_millis(100), |now| o.tick(now));
+            o.mist(motion, true, false, Some(&wall)).unwrap();
+            hidden::rest(Duration::from_millis(1000), |now| o.tick(now));
+            assert_eq!(o.under.Children().unwrap().Count().unwrap(), 1);
+            o.mist(motion, false, false, None).unwrap();
+            look(&mut o, 500, "mist-3");
+            assert!(o.mist.is_none() && o.under.Children().unwrap().Count().unwrap() == 0, "nothing is left of it");
         });
     }
 }

@@ -178,6 +178,33 @@ pub fn maximised(h: isize) -> bool {
     unsafe { IsZoomed(hwnd(h)) }.as_bool()
 }
 
+/// Did somebody tell Windows that this is a presentation?
+pub fn presenting() -> bool {
+    unsafe { SHQueryUserNotificationState().is_ok_and(|s| s == QUNS_PRESENTATION_MODE) }
+}
+/// Every top-level window, seen or not.
+pub fn all() -> Vec<HWND> {
+    unsafe extern "system" fn add(h: HWND, l: LPARAM) -> BOOL {
+        unsafe { (*(l.0 as *mut Vec<HWND>)).push(h) };
+        true.into()
+    }
+    let mut all: Vec<HWND> = Vec::with_capacity(256);
+    unsafe {
+        let _ = EnumWindows(Some(add), LPARAM(&mut all as *mut _ as isize));
+    }
+    // Windows puts a Store app in full screen, such as a game, into a layer above the others and does not list it.
+    let mut above: Vec<HWND> = vec![];
+    while let Ok(h) = unsafe { FindWindowExW(None, above.last().copied(), w!("ApplicationFrameWindow"), None) } {
+        // The order can change while we walk through it.
+        if above.contains(&h) {
+            break;
+        }
+        above.push(h);
+    }
+    above.retain(|h| !all.contains(h));
+    above.append(&mut all);
+    above
+}
 pub fn foreground() -> isize {
     unsafe { id(GetForegroundWindow()) }
 }

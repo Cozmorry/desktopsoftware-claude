@@ -57,6 +57,16 @@ describe('WidgetsPage', () => {
     await waitFor(() => expect(started()).toHaveLength(1));
   });
 
+  it('offers everything for an idle PC in one place, also while the cards are off', () => {
+    open({ running: true, options: { ...WIDGET_DEFAULTS, desktopOn: false } });
+    const pick = screen.getByRole('radiogroup', { name: 'Widgets on your desktop' });
+    fireEvent.click(Array.from(pick.querySelectorAll('[role=radio]')).find((radio) => radio.textContent === 'Only when idle')!);
+    expect(useWidgetsStore.getState().pending).toEqual({ desktopOn: true, desktopShown: 'idle' });
+    fireEvent.click(screen.getByRole('switch', { name: 'Blur the background' }));
+    expect(useWidgetsStore.getState().pending.desktopBlur).toBe(true);
+    expect(screen.getByRole('slider', { name: 'Idle after' })).toBeEnabled();
+  });
+
   it('starts a trial without a question, since it replaces nothing', async () => {
     open();
     press('Try beside the taskbar');

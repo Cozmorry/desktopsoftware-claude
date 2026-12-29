@@ -131,6 +131,8 @@ pub struct Desk {
     watch: Option<smooth_platform::idle::Watch>,
     /// Utility: the cards are there, or on their way in.
     here: bool,
+    /// Utility: all but them and the bar is blurred, and they lie over it.
+    pub mist: bool,
 }
 impl Desk {
     pub fn is_empty(&self) -> bool {
@@ -344,6 +346,9 @@ impl App {
         if self.desk.is_empty() || self.st.desk.arranging || !self.desk.here {
             return;
         }
+        if self.desk.mist {
+            return self.desk_lift();
+        }
         let moved = cards::settle(&self.desk.windows());
         self.desk.laid = if moved { self.desk.laid.saturating_add(1) } else { 0 };
         if moved && self.desk.laid < PATIENCE {
@@ -358,7 +363,7 @@ impl App {
         }
         let awake = self.desk_awake();
         // While the desktop is being shown, the other windows are still there, but behind it.
-        let above: Vec<glassed::Place> = if awake && !self.st.desk.arranging {
+        let above: Vec<glassed::Place> = if awake && !self.st.desk.arranging && !self.desk.mist {
             let before = cards::before(self.desk.panes[0].win);
             glassed::on_top().into_iter().filter(|w| before.contains(&w.0)).map(|w| w.1).collect()
         } else {
@@ -673,7 +678,7 @@ impl App {
                 t.place(at, shift);
             }
             VK_V if ctrl => {
-                if let Some(clipboard::Clip::Text(s)) = clipboard::read(host) {
+                if let Some(s) = clipboard::read_text(host) {
                     t.insert_lines(&s);
                 }
             }
@@ -981,14 +986,30 @@ impl App {
     /// Utility: nobody uses the computer any more, or somebody does again.
     pub fn desk_idle(&mut self, on: bool) {
         self.desk.idle = on;
+        self.mist();
         self.desk_presence();
+    }
+    /// Utility: blur all but the cards and the bar while nobody uses the computer. Not while a film is running or something
+    /// fills a screen: then somebody may well be looking.
+    pub fn mist(&mut self) {
+        let waits = self.st.cfg.desktop.blur && self.desk.idle && !self.run.hands_off;
+        let on = waits && self.desk_awake() && !self.st.desk.arranging && !self.busy_screen() && !smooth_platform::idle::watching();
+        if waits {
+            self.later(Tick::Mist, 3000);
+        }
+        self.lay_mist(on);
+        if std::mem::replace(&mut self.desk.mist, on) != on {
+            self.desk_look();
+            self.desk_order();
+        }
     }
     /// Utility: whether anybody has to look for that.
     pub fn idle_wish(&mut self) {
         let d = &self.st.cfg.desktop;
         let (after, awake) = (d.icons_after, self.desk_awake());
-        if !d.on || d.shown == desk::Shown::Always || self.run.hands_off {
+        if !(d.blur || d.on && d.shown == desk::Shown::Idle) || self.run.hands_off {
             (self.desk.watch, self.desk.idle) = (None, false);
+            self.mist();
         } else if let Some(w) = &self.desk.watch {
             w.tell(after, awake);
         } else {
@@ -1012,10 +1033,10 @@ impl App {
     /// After the settings have changed.
     pub fn desk_changed(&mut self, was: &smooth_core::desk::Desktop) {
         let now = self.st.cfg.desktop.clone();
-        if (was.icons, was.icons_after, was.on, was.shown) != (now.icons, now.icons_after, now.on, now.shown) {
+        if (was.icons, was.icons_after, was.on, was.shown, was.blur) != (now.icons, now.icons_after, now.on, now.shown, now.blur) {
             self.icons_wish();
         }
-        if was.on != now.on || was.lock != now.lock {
+        if was.on != now.on || was.lock != now.lock || was.blur != now.blur {
             // The glass needs the blurred wallpaper.
             self.wallpaper();
         }

@@ -145,7 +145,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 i(if now == code { g::CHECK } else { NONE }, label, act)
             };
             let mut v = vec![line(smooth_core::i18n::AUTO, tr("Auto"))];
-            v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
+            v.extend(smooth_core::i18n::offered().map(|l| line(l.code, l.name())));
             v
         }
         Menu::Power => vec![
@@ -372,13 +372,24 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
     let v = items(st, ctx.monitor, m);
     let w = v.iter().flatten().map(|i| sh.measure(&i.label, 13.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 });
     let w = w.fold(120.0, f32::max).min(320.0);
+    if let Menu::Language = m {
+        return ((w.ceil() + 54.0) * COLUMNS as f32 + 14.0, v.len().div_ceil(COLUMNS) as f32 * ROW + 14.0);
+    }
     (w.ceil() + 68.0, v.iter().map(|i| if i.is_some() { ROW } else { GAP }).sum::<f32>() + 14.0)
 }
+/// The languages are read down one column after the other, so that all of them are seen at once.
+const COLUMNS: usize = 3;
 
 pub fn draw(ui: &mut Ui, m: &Menu) {
     let c = ui.c;
     let mut a = ui.p.area().inset(7.0, 7.0);
-    for i in items(ui.st, ui.ctx.monitor, m) {
+    let all = items(ui.st, ui.ctx.monitor, m);
+    let whole = a;
+    let (rows, wide) = if let Menu::Language = m { (all.len().div_ceil(COLUMNS), a.w / COLUMNS as f32) } else { (usize::MAX, a.w) };
+    for (n, i) in all.into_iter().enumerate() {
+        if n % rows == 0 {
+            a = rect(whole.x + (n / rows) as f32 * wide, whole.y, wide, whole.h);
+        }
         let Some(i) = i else {
             let r = a.cut_top(GAP);
             ui.p.fill(rect(r.x + 8.0, r.cy() - 0.5, r.w - 16.0, 1.0), 0.0, c.line);
