@@ -47,7 +47,7 @@ function Row({ program, busy, canUpdate, onUpdate, onIgnore }: { program: Progra
   );
 }
 
-/** Driver Booster: every installed program against the newest versions, and the software of the devices. */
+/** Driver Updater: every installed program against the newest versions, and the software of the devices. */
 export function ProgramsPage() {
   const { report, phase, updating, error, load, check, update, setIgnored } = useProgramStore();
   const progress = useJobProgress(['programCheck', 'programUpdate']);

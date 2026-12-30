@@ -103,21 +103,23 @@ fn updater_exe() -> Option<std::path::PathBuf> {
 pub fn updater_launch(app: AppHandle) -> Result<(), String> {
     let updater = updater_exe().ok_or_else(|| "Utility Updater is missing. Reinstall the app or download the new version from the release page.".to_owned())?;
     let beta = matches!(channel(&app), UpdateChannel::Beta);
-    let mut command = std::process::Command::new(updater);
-    command.args([
+    let mut arguments = vec![
         "--wait-pid".to_owned(),
         std::process::id().to_string(),
         "--current".to_owned(),
         env!("CARGO_PKG_VERSION").to_owned(),
         "--channel".to_owned(),
         if beta { "beta" } else { "stable" }.to_owned(),
-    ]);
+    ];
     // The elevated sign-in copy updates the installation it came from.
     if let Some(home) = crate::signin::home_dir() {
-        command.arg("--app-dir").arg(home);
+        arguments.push("--app-dir".to_owned());
+        arguments.push(home.to_string_lossy().into_owned());
     }
-    command
-        .spawn()
+    // Never as administrator: it lies in a folder that any program of the user
+    // can change, and what it installs is for this user only.
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    core_system::user_process::spawn(&updater, &arguments)
         .map_err(|error| format!("Couldn't start Utility Updater: {error}"))?;
     app.exit(0);
     Ok(())
@@ -333,16 +335,8 @@ pub fn updater_install(app: AppHandle, state: State<'_, UpdaterState>) -> Result
         .ok_or_else(|| "Download the update first.".to_owned())?;
     match staged {
         Staged::Installer(path) => {
-            let mut command = std::process::Command::new(&path);
-            command.args(["/S", "/RELAUNCH"]);
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                const DETACHED_PROCESS: u32 = 0x0000_0008;
-                command.creation_flags(DETACHED_PROCESS);
-            }
-            command
-                .spawn()
+            // For this user only, so it needs no more rights than the user has.
+            core_system::user_process::spawn(&path, &["/S", "/RELAUNCH"])
                 .map_err(|error| format!("Couldn't start the installer: {error}"))?;
             // The installer replaces files in use; get out of its way.
             app.exit(0);

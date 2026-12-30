@@ -14,7 +14,7 @@
 2. **Rust → Windows.** Operations are allowlisted. Every destructive action is
    planned (dry-run), shown to the user, confirmed at a level matching its risk, and
    recorded in the audit log.
-3. **Network → app.** The updater (when enabled), Driver Booster and what is set up in
+3. **Network → app.** The updater (when enabled), Driver Updater and what is set up in
    the widgets. Answers are data: versions, names and links. Links only open on the
    maker's own domain, and nothing downloaded is run except Windows packages that pass
    the checksum and the signature check.

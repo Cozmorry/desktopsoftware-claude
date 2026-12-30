@@ -235,11 +235,22 @@ pub fn has_reparse_point(root: &Path, path: &Path) -> bool {
 
 #[cfg(windows)]
 fn is_reparse_point(path: &Path) -> bool {
+    std::fs::symlink_metadata(path)
+        .map(|meta| is_marked(&meta))
+        .unwrap_or(false)
+}
+
+/// Whether Windows marks this entry as a reparse point.
+#[cfg(windows)]
+pub fn is_marked(meta: &std::fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-    std::fs::symlink_metadata(path)
-        .map(|meta| meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
-        .unwrap_or(false)
+    meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+}
+
+#[cfg(not(windows))]
+pub fn is_marked(meta: &std::fs::Metadata) -> bool {
+    meta.file_type().is_symlink()
 }
 
 #[cfg(not(windows))]

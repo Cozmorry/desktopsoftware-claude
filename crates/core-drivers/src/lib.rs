@@ -1,7 +1,7 @@
 // Copyright 2026 Tahsan Ahmed Rafat and contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Driver Booster domain crate.
+//! Driver Updater domain crate.
 //!
 //! - [`inventory`]: devices and their installed drivers (WMI).
 //! - [`wua`]: driver offers, download and install via Windows Update.
@@ -15,7 +15,7 @@
 //! - [`fixes`]: hot-fix tools for sound, network and device problems.
 //! - [`store`]: history, ignore list and the last scan on disk.
 //!
-//! See `docs/driver-booster.md` for the design.
+//! See `docs/driver-updater.md` for the design.
 
 pub mod backup;
 pub mod catalog;
@@ -201,7 +201,8 @@ pub struct CommandOutput {
 
 /// Runs a console tool without flashing a console window.
 pub fn run_hidden(program: &str, args: &[&str]) -> std::io::Result<CommandOutput> {
-    let mut command = std::process::Command::new(program);
+    // winget is no part of Windows and stays as it is.
+    let mut command = std::process::Command::new(core_system::os::windows_tool(program));
     command.args(args);
     #[cfg(windows)]
     {
