@@ -310,6 +310,7 @@ pub fn hide() {
         RETURNED.store(false, SeqCst);
         // Out of sight first: that needs no answer.
         cover();
+        stay_on_it(Duration::from_secs(12));
         listen();
         tell(wanted());
         cover();
@@ -344,6 +345,48 @@ pub fn cover() {
         }
     }
 }
+/// Utility: right after signing in, and after a restart of its own, Explorer shows its taskbar again and again while it sets
+/// itself up. Hearing of that and hiding it a moment later looks as if the two were fighting. So for this long nothing else is
+/// done than to see to it, many times a second, on a thread that has no other work.
+pub fn stay_on_it(time: Duration) {
+    static UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+    let end = Instant::now() + time;
+    let mut until = UNTIL.lock().unwrap_or_else(|e| e.into_inner());
+    let runs = until.is_some();
+    *until = Some(until.map_or(end, |u| u.max(end)));
+    drop(until);
+    if runs {
+        return;
+    }
+    crate::util::thread("cover", || loop {
+        cover();
+        std::thread::sleep(Duration::from_millis(12));
+        let mut until = UNTIL.lock().unwrap_or_else(|e| e.into_inner());
+        if RETURNED.load(SeqCst) || until.is_none_or(|u| Instant::now() > u) {
+            *until = None;
+            return;
+        }
+    });
+}
+
+/// Utility: this copy ends only for a newer one to take its place, which follows at once. The taskbar stays hidden for it.
+fn next_note() -> PathBuf {
+    data_dir().join("next.txt")
+}
+/// How long the next one may take to come.
+pub const NEXT: Duration = Duration::from_secs(25);
+pub fn next_comes() {
+    let _ = std::fs::write(next_note(), "");
+}
+pub fn next_expected() -> bool {
+    let age = std::fs::metadata(next_note()).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+    age.is_some_and(|a| a < NEXT)
+}
+/// It is there, or nobody waits for it any more.
+pub fn next_is_here() {
+    let _ = std::fs::remove_file(next_note());
+}
+
 /// After Explorer restarted: its new taskbar knows nothing of the old one, and what it says is not what the user wants.
 pub fn forget_told() {
     ask(|| *told() = None);
@@ -367,10 +410,18 @@ pub fn give_back(time: Duration) {
 }
 /// Put everything back. Safe to call at any time, from any process, but it waits for Explorer.
 pub fn restore() {
+    restore_unless(|| false);
+}
+/// Utility: `taken`: another copy is there and looks after the taskbar. Asked again and again, as that takes a moment and the
+/// other one may come in the middle of it. Then everything is left to it.
+pub fn restore_unless(taken: impl Fn() -> bool) {
     let Ok(t) = std::fs::read_to_string(note()) else { return };
     let bars = explorer_bars();
     if bars.is_empty() {
         // Explorer is not running; it will start with a visible taskbar and the note stays for later.
+        return;
+    }
+    if taken() {
         return;
     }
     RETURNED.store(true, SeqCst);
@@ -388,8 +439,11 @@ pub fn restore() {
         if n > 0 {
             std::thread::sleep(Duration::from_millis(100));
         }
-        tell(want)
+        taken() || tell(want)
     });
+    if taken() {
+        return;
+    }
     // It is as the user had it. What they change from now on is not against ours.
     *told() = None;
     if !done && !hides_itself(want) {
@@ -399,7 +453,9 @@ pub fn restore() {
     // Not before Explorer has answered. If it never does, there still is something for the guard to go by.
     let _ = std::fs::remove_file(note());
     // Another copy that is still running may have hidden it in the meantime.
-    show();
+    if !taken() {
+        show();
+    }
 }
 
 /// A taskbar that hides itself can come back stuck in view, until the pointer passes over it.
@@ -582,6 +638,11 @@ mod tests {
         // Something else is docked there as well.
         assert_eq!(strip_height(10, 58, 158, 48), 10);
         assert_eq!(strip_height(58, 58, 158, 0), 58);
+    }
+    #[test]
+    fn the_next_copy_is_not_waited_for_forever() {
+        assert!(!next_expected() || next_note().exists());
+        assert!(NEXT < Duration::from_secs(60), "somebody would sit there without any taskbar");
     }
     #[test]
     fn a_taskbar_out_of_sight_belongs_to_the_screen_with_its_edge() {

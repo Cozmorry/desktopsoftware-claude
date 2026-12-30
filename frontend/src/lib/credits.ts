@@ -22,6 +22,13 @@ export const CREDITS: Credit[] = [
     license: 'GPL-3.0',
   },
   {
+    project: 'RustyFiles',
+    by: 'gelenmedya',
+    url: 'https://github.com/gelenmedya/rustyfiles',
+    note: 'The fast way into the Recycle Bin is adapted from it. Thank you, Özer Güzel (gelenmedya).',
+    license: 'MIT',
+  },
+  {
     project: 'Win11Debloat',
     by: 'Raphire',
     url: 'https://github.com/Raphire/Win11Debloat',
@@ -33,6 +40,13 @@ export const CREDITS: Credit[] = [
     by: 'Microsoft',
     url: 'https://github.com/microsoft/winget-pkgs',
     note: 'The list of versions behind Program updates. Thank you to everyone who keeps it current.',
+    license: 'MIT',
+  },
+  {
+    project: 'LRCLIB',
+    by: 'tranxuanthang',
+    url: 'https://github.com/tranxuanthang/lrclib',
+    note: 'The free library the lyrics of songs come from, open to everyone and without an account. No code is used. Thank you, tranxuanthang, and everyone who adds lyrics.',
     license: 'MIT',
   },
   {

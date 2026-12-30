@@ -41,6 +41,16 @@ describe('home panel preview', () => {
     expect(homeBands(layers, { ...all, stash: false, todo: false, notifications: false })?.tabs).toBeNull();
   });
 
+  it('leaves the calendar and the notifications to the clock while both are on the bar', () => {
+    const both = { ...all, showPill: true, showClock: true };
+    const parts = homeBands(layers, both);
+    expect(parts?.bands.map((band) => [band.view, band.y])).toEqual([['home', 0], ['home', 80], ['home', 206], ['home', 304]]);
+    expect(parts?.tabs).toEqual({ labels: ['Stash', 'To do'], at: 3 });
+    for (const alone of [{ ...both, showClock: false }, { ...both, showPill: false }]) expect(homeBands(layers, alone)?.tabs).toBeNull();
+    // The pill would have nothing left to open.
+    expect(homeBands(layers, { ...both, music: false, timer: false, stash: false, todo: false })?.bands.map((band) => band.view)).toEqual(['home', 'notes', 'home']);
+  });
+
   it('gives up when the picture is not laid out as expected', () => {
     expect(homeBands({} as Rendering['layers'], all)).toBeNull();
   });

@@ -21,6 +21,7 @@ import { invoke, sampleDriverData, usingMockBridge } from './lib/bridge';
 import { messageOf } from './lib/errors';
 import { page, reducedMotionFor } from './lib/motion';
 import { SNAPSHOT_EVENT, WATCHED_EVENT, onBackendEvent } from './lib/events';
+import { useLetGo } from './lib/letGo';
 import { useRest } from './lib/motionless';
 import { useMetricsStore } from './stores/metricsStore';
 import { useSettingsStore } from './stores/settingsStore';
@@ -66,6 +67,7 @@ export function App() {
 
   useJobEvents();
   useRest();
+  useLetGo();
 
   // Dev-only hook for driving the UI from browser tooling.
   useEffect(() => {
@@ -149,6 +151,8 @@ export function App() {
     const keep = (fn: () => void) => (cancelled ? fn() : unlisten.push(fn));
     void onBackendEvent<SystemSnapshot>(SNAPSHOT_EVENT, pushSnapshot).then(keep);
     void onBackendEvent<boolean>(WATCHED_EVENT, setWatched).then(keep);
+    // What was measured before this page opened, so that no chart starts empty.
+    void invoke<SystemSnapshot[]>('metrics_recent').then(useMetricsStore.getState().begin).catch(() => {});
     return () => {
       cancelled = true;
       unlisten.forEach((fn) => fn());

@@ -272,7 +272,13 @@ fn item<'a>(st: &'a State, c: &Palette, a: Activity, says: bool) -> Option<Item<
         Activity::Timer => {
             let t = st.timer.as_ref()?;
             let left = t.left().as_secs_f32();
-            let what = if t.paused.is_some() { tr("Paused") } else if t.focus { tr("Focus") } else { tr("Timer") };
+            let what = if t.paused.is_some() {
+                tr("Paused")
+            } else if t.focus {
+                tr("Focus")
+            } else {
+                tr("Timer")
+            };
             let time = countdown(left.ceil() as i64);
             Item { word: Some(time.clone()), ..of(Pic::Ring(if t.focus { g::FOCUS } else { g::TIMER }, left / t.total.max(1) as f32, c.accent), time, what.into()) }
         }
@@ -308,6 +314,8 @@ fn item<'a>(st: &'a State, c: &Palette, a: Activity, says: bool) -> Option<Item<
         Activity::Music => {
             let t = track(st)?;
             let artist = if t.artist.is_empty() { st.app_name(&t.app) } else { t.artist.clone() };
+            // Utility: while it is sung, the line says what.
+            let artist = super::player::line(st).filter(|_| st.notch.sample.is_none()).map_or(artist, String::from);
             Item { sign: Sign::Wave(t.playing), ..of(Pic::Cover, t.title.clone(), artist) }
         }
         Activity::Events => {
@@ -353,7 +361,14 @@ fn item<'a>(st: &'a State, c: &Palette, a: Activity, says: bool) -> Option<Item<
             let (glyph, name) = if b.plugged { (g::BOLT, tr("Charging")) } else { (g::BATTERY[1], tr("Battery low")) };
             let line = b.minutes.filter(|_| !b.plugged).map_or_else(|| tr("Plugged in").to_string(), |m| tr("{} left").replace("{}", &span(m as i64 * 60)));
             let tone = level_tone(c, b.percent, b.plugged);
-            Item { sign: Sign::Ring(b.percent, tone), ..of(Pic::Glyph(glyph, tone), if b.plugged && b.percent >= 100 { tr("Fully charged") } else { name }.into(), if b.plugged || b.minutes.is_some() { line } else { tr("Plug it in soon").into() }) }
+            Item {
+                sign: Sign::Ring(b.percent, tone),
+                ..of(
+                    Pic::Glyph(glyph, tone),
+                    if b.plugged && b.percent >= 100 { tr("Fully charged") } else { name }.into(),
+                    if b.plugged || b.minutes.is_some() { line } else { tr("Plug it in soon").into() },
+                )
+            }
         }
     })
 }
@@ -462,7 +477,8 @@ fn tip(m: Option<Mark>) -> f32 {
 fn icons_width(st: &State, sh: &Shared, items: &[Item]) -> f32 {
     let alone = items.len() == 1;
     let all: f32 = items.iter().map(|i| icon_width(sh, i, alone)).sum();
-    let ends = items.first().map_or(0.0, |i| tip(marks(i, alone).into_iter().next())) + if hidden(st).is_some() { SPLIT * 2.0 + 1.0 + ARROW + TIP + 3.0 } else { items.last().map_or(0.0, |i| tip(marks(i, alone).into_iter().last())) };
+    let ends = items.first().map_or(0.0, |i| tip(marks(i, alone).into_iter().next()))
+        + if hidden(st).is_some() { SPLIT * 2.0 + 1.0 + ARROW + TIP + 3.0 } else { items.last().map_or(0.0, |i| tip(marks(i, alone).into_iter().last())) };
     all + items.len().saturating_sub(1) as f32 * (SPLIT * 2.0 + 1.0) + ends
 }
 fn split(ui: &Ui, x: &mut f32) {
@@ -470,6 +486,109 @@ fn split(ui: &Ui, x: &mut f32) {
     ui.p.fill(rect(*x + SPLIT, h / 2.0 - 8.0, 1.0, 16.0), 0.0, ui.c.text.alpha(0.2));
     *x += SPLIT * 2.0 + 1.0;
 }
+// Upright: the same, one below the other.
+
+pub fn upright(st: &State) -> bool {
+    st.cfg.notch.upright()
+}
+/// The ends of the upright pill.
+const TOP: f32 = 11.0;
+fn mark_high(m: &Mark) -> f32 {
+    match m {
+        Mark::Pic | Mark::Level(..) => DOT,
+        Mark::Wave => 14.0,
+        Mark::Pause => 11.0,
+        Mark::Mic(_) => 19.0,
+        Mark::Word(_) => 15.0,
+    }
+}
+fn icon_high(i: &Item, alone: bool) -> f32 {
+    let all = marks(i, alone);
+    all.iter().map(mark_high).sum::<f32>() + (all.len() - 1) as f32 * CLOSE
+}
+fn icons_high(st: &State, items: &[Item]) -> f32 {
+    let alone = items.len() == 1;
+    let all: f32 = items.iter().map(|i| icon_high(i, alone)).sum();
+    all + items.len().saturating_sub(1) as f32 * (SPLIT * 2.0 + 1.0) + 2.0 * TOP + if hidden(st).is_some() { SPLIT * 2.0 + 1.0 + ARROW } else { 0.0 }
+}
+/// The time in short lines: `2`, `21`, `PM`.
+fn stacked(time: &str) -> Vec<&str> {
+    time.split([':', ' ', '.']).filter(|p| !p.is_empty()).collect()
+}
+/// Text as large as it can be in the narrow pill.
+fn narrow(ui: &Ui, t: &str, r: Rect) {
+    let most = r.w - 5.0;
+    let w = ui.p.measure(t, NAME, 600);
+    ui.center(t, r.inset(-4.0, -2.0), if w > most { (NAME * most / w).max(7.5) } else { NAME }, 600, ui.c.text);
+}
+fn icons_up(ui: &mut Ui, items: &[Item]) {
+    let (st, c, w) = (ui.st, ui.c, ui.p.area().w);
+    let alone = items.len() == 1;
+    let mut y = TOP;
+    let split = |ui: &Ui, y: &mut f32| {
+        ui.p.fill(rect(w / 2.0 - 8.0, *y + SPLIT, 16.0, 1.0), 0.0, ui.c.text.alpha(0.2));
+        *y += SPLIT * 2.0 + 1.0;
+    };
+    for (n, i) in items.iter().enumerate() {
+        if n > 0 {
+            split(ui, &mut y);
+        }
+        let whole = rect(0.0, y, w, icon_high(i, alone));
+        let s = ui.spot(whole.inset(3.0, -5.0), &format!("{}: {}", name(i.what), i.name), 11.0, i.act.clone());
+        s.detail = match &i.sign {
+            Sign::Voice(mic) => mic.off().unwrap_or_default().into(),
+            _ => i.line.clone(),
+        };
+        s.alt = Act::Open(What::Settings(Page::Notch));
+        for m in marks(i, alone) {
+            let h = mark_high(&m);
+            let r = rect(0.0, y, w, h);
+            mark(ui, i, &m, r, &c, st);
+            y += h + CLOSE;
+        }
+        y -= CLOSE;
+    }
+    if let Some(tab) = hidden(st) {
+        split(ui, &mut y);
+        let r = rect(0.0, y, w, ARROW);
+        ui.p.icon(g::DOWN, r, 9.5, c.dim);
+        let more: Vec<&str> = st.notch.places.waiting.iter().map(|a| name(*a)).collect();
+        let s = ui.spot(r.inset(3.0, -6.0), tr("More"), 11.0, Act::Notch(Do::Open(tab)));
+        s.detail = more.join(", ");
+        s.alt = Act::Open(What::Settings(Page::Notch));
+    }
+}
+/// One sign in the middle of its place.
+fn mark(ui: &mut Ui, i: &Item, m: &Mark, r: Rect, c: &Palette, st: &State) {
+    match m {
+        Mark::Pic => {
+            let q = r.center(DOT, DOT);
+            match (&i.pic, cover(st)) {
+                (Pic::Cover, Some((b, _))) => ui.p.image(b, q, 6.0, 1.0),
+                (Pic::Glyph(gl, col), _) => ui.p.icon(*gl, q, 16.0, *col),
+                _ => picture(ui, &i.pic, q),
+            }
+            if i.what == Activity::Agents {
+                ui.p.circle(q.right() - 1.0, q.y + 4.0, 3.5, c.warn);
+            }
+        }
+        Mark::Level(p, col) => {
+            ui.p.ring(r.cx(), r.cy(), DOT / 2.0 - 1.2, 2.4, *p as f32 / 100.0, *col, col.alpha(0.22));
+            if let Pic::Glyph(gl, tone) = &i.pic {
+                ui.p.icon(*gl, r, 10.5, *tone);
+            }
+        }
+        Mark::Wave if st.look.animations => {
+            ui.out.wave = Some((r.center(20.0, 14.0), tune(st, c)));
+            ui.out.dance = true;
+        }
+        Mark::Wave => still(ui, r.center(20.0, 14.0), tune(st, c)),
+        Mark::Pause => ui.p.icon(g::PAUSE, r, 11.0, c.dim),
+        Mark::Mic(mic) => super::bar::voice_dot(ui, r.center(19.0, 19.0), *mic),
+        Mark::Word(s) => narrow(ui, s, r),
+    }
+}
+
 fn icons(ui: &mut Ui, items: &[Item]) {
     let (st, c, h) = (ui.st, ui.c, ui.p.area().h);
     let sh = ui.p.shared();
@@ -533,7 +652,12 @@ fn icons(ui: &mut Ui, items: &[Item]) {
 }
 /// The form the pill has now: with names while there is something new, if it has none otherwise.
 pub fn pill(st: &State, now: Instant) -> Face {
-    if st.cfg.notch.small == Small::Text || st.notch.told.is_some_and(|t| t > now) {
+    if upright(st) {
+        // Names have no room there.
+        return Face::Icons;
+    }
+    let sings = st.notch.sample.is_none() && st.notch.places.pill.contains(&Activity::Music) && super::player::line(st).is_some();
+    if sings || st.cfg.notch.small == Small::Text || st.notch.told.is_some_and(|t| t > now) {
         Face::Pill
     } else {
         Face::Icons
@@ -542,6 +666,7 @@ pub fn pill(st: &State, now: Instant) -> Face {
 /// How high the bubbles beside this are.
 pub fn beside(st: &State, f: &Face) -> f32 {
     match f {
+        _ if upright(st) => core::UPRIGHT,
         Face::Pill | Face::Moment => HIGH,
         _ => st.cfg.notch.small.high(),
     }
@@ -550,6 +675,13 @@ pub fn beside(st: &State, f: &Face) -> f32 {
 pub fn size(st: &State, sh: &Shared, f: &Face) -> (f32, f32) {
     let c = palette(st);
     match f {
+        Face::Rest if upright(st) => (core::UPRIGHT, 2.0 * TOP + stacked(&st.clock(minutes(st.now))).len() as f32 * 17.0),
+        Face::Icons if upright(st) => (core::UPRIGHT, icons_high(st, &in_pill(st, &c)).ceil()),
+        Face::Bubble(_) if upright(st) => (core::UPRIGHT, core::UPRIGHT),
+        Face::Open(tab @ (Tab::Day | Tab::One(Activity::Music | Activity::Events))) if upright(st) => {
+            let song = *tab == Tab::One(Activity::Music) && track(st).is_some();
+            (core::TALL.0, PAD * 2.0 + HEAD + 8.0 + if song { SONG } else { DAY_TALL })
+        }
         Face::Rest => (sh.measure(&steady(&st.clock(minutes(st.now))), NAME, 600, None).0.ceil() + 34.0, 26.0),
         Face::Bubble(_) => (HIGH, HIGH),
         Face::Icons => (icons_width(st, sh, &in_pill(st, &c)).ceil(), LITTLE),
@@ -572,6 +704,10 @@ pub fn size(st: &State, sh: &Shared, f: &Face) -> (f32, f32) {
         }
     }
 }
+/// How high the tall cards are below their first row.
+const SONG: f32 = 366.0;
+const DAY_TALL: f32 = 240.0;
+
 /// Of its lower corners.
 pub fn radius(f: &Face) -> f32 {
     match f {
@@ -697,12 +833,16 @@ fn one(ui: &mut Ui, i: &Item, x: f32, w: f32, h: f32) {
     let size = if h > HIGH { 30.0 } else { PIC };
     let shift = (size - PIC).max(0.0);
     let r = pic.center(size, size).offset(shift / 2.0, 0.0);
-    picture(ui, &i.pic, match i.pic {
-        // Icons have a rim of their own.
-        Pic::App(_) => r.inset(-1.0, -1.0),
-        Pic::Cover => r.inset(0.5, 0.5),
-        _ => r,
-    });
+    picture(
+        ui,
+        &i.pic,
+        match i.pic {
+            // Icons have a rim of their own.
+            Pic::App(_) => r.inset(-1.0, -1.0),
+            Pic::Cover => r.inset(0.5, 0.5),
+            _ => r,
+        },
+    );
     a.cut_left(NEXT + shift);
     match &i.sign {
         Sign::None => {}
@@ -807,6 +947,23 @@ fn volume(ui: &mut Ui) {
 pub fn draw(ui: &mut Ui, f: &Face) {
     let (st, c) = (ui.st, ui.c);
     match f {
+        Face::Rest if upright(st) => {
+            let mut a = ui.p.area();
+            ui.spot(a, tr("Motion island"), 12.0, Act::Notch(Do::Open(Tab::Day))).alt = Act::Open(What::Settings(Page::Notch));
+            a.cut_top(TOP);
+            for (n, part) in stacked(&st.clock(minutes(st.now))).into_iter().enumerate() {
+                let r = a.cut_top(17.0);
+                if n < 2 {
+                    ui.center(part, r, 15.0, 600, c.text);
+                } else {
+                    ui.center(part, r, 9.5, 600, c.dim);
+                }
+            }
+        }
+        Face::Icons if upright(st) => {
+            let items = in_pill(st, &c);
+            icons_up(ui, &items)
+        }
         Face::Rest => {
             let a = ui.p.area();
             ui.center(&st.clock(minutes(st.now)), rect(a.x, a.y - 1.0, a.w, a.h), NAME, 600, c.text);
@@ -890,17 +1047,21 @@ fn head(ui: &mut Ui, mut a: Rect, open: Tab) {
         tabs.insert(0, open);
     }
     tabs.push(Tab::Day);
+    // With many of them there is no room for a name in a narrow card.
+    let named = !upright(st) || tabs.len() <= 3;
     for t in tabs {
         let on = t == open || t == Tab::Day && open == Tab::One(Activity::Events);
         let (gl, label) = match t {
             Tab::Day => (g::CALENDAR, tr("Today")),
             Tab::One(a) => (glyph(a), name(a)),
         };
-        let w = if on { ui.p.measure(label, 11.5, 600).ceil().min(150.0) + 36.0 } else { 28.0 };
+        let w = if on && named { ui.p.measure(label, 11.5, 600).ceil().min(150.0) + 36.0 } else { 28.0 };
         let r = a.cut_left(w);
         a.cut_left(4.0);
         if on {
             ui.p.fill(r, r.h / 2.0, c.track);
+        }
+        if on && named {
             ui.text(label, rect(r.x + 27.0, r.y, r.w - 34.0, r.h), 11.5, 600, c.text);
         }
         ui.p.icon(gl, rect(r.x + if on { 7.0 } else { 6.0 }, r.y, 16.0, r.h), 12.5, if on { c.text } else { c.dim });
@@ -921,6 +1082,8 @@ fn card(ui: &mut Ui, tab: Tab) {
         _ => a.inset(4.0, 0.0),
     };
     match tab {
+        Tab::One(Activity::Music) if upright(ui.st) && track(ui.st).is_some() => music_tall(ui, a),
+        Tab::Day | Tab::One(Activity::Music | Activity::Events) if upright(ui.st) => day_tall(ui, a),
         Tab::Day | Tab::One(Activity::Events) => day(ui, a),
         Tab::One(what) => match what {
             Activity::Music => music(ui, a),
@@ -996,7 +1159,110 @@ fn music(ui: &mut Ui, mut a: Rect) {
     if t.can_next {
         round_key(ui, at(2.0), g::NEXT, tr("Next"), false, Act::Media(Cmd::Next));
     }
-    week(ui, a, 5, 1);
+    // Utility: the words of the song, in place of the days.
+    let mut bar = a.cut_top(26.0);
+    let on = st.cfg.home.lyrics;
+    let act = [(super::player::LYRICS, tr("Lyrics"), Act::Set(Rc::new(|c| c.home.lyrics ^= true)), on), ('\u{E740}', tr("Large player with lyrics"), Act::Open(What::Player), false)];
+    for (gl, label, act, lit) in act.into_iter().rev() {
+        let r = bar.cut_right(28.0).center(26.0, 26.0);
+        if lit {
+            ui.p.fill(r, 8.0, c.text.alpha(0.16));
+        }
+        ui.p.icon(gl, r, 13.0, if lit { c.text } else { c.dim });
+        ui.spot(r, label, 8.0, act);
+    }
+    if on && st.notch.sample.is_none() {
+        ui.text(tr("Lyrics"), bar, 11.5, 600, c.dim);
+        return super::player::three(ui, a);
+    }
+    ui.text(&capital(&smooth_core::i18n::long_date(st.today())), bar, 12.0, 600, c.dim);
+    next_events(ui, a, 2);
+}
+
+/// Utility: the song in a tall card: its cover, or its words, and everything else below.
+fn music_tall(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let Some(t) = track(st) else { return };
+    let tint = tune(st, &c);
+    let on = st.cfg.home.lyrics && st.notch.sample.is_none();
+    let top = a.cut_top(a.w);
+    if on {
+        ui.p.fill_gradient(top, 16.0, &[(0.0, tint.alpha(0.30)), (1.0, tint.alpha(0.08))], false);
+        super::player::three(ui, top.inset(12.0, 10.0));
+    } else {
+        match cover(st) {
+            Some((b, _)) => ui.p.image(b, top, 16.0, 1.0),
+            None => {
+                ui.p.fill(top, 16.0, tint.alpha(0.28));
+                ui.p.icon(glyph(Activity::Music), top, 64.0, tint);
+            }
+        }
+    }
+    a.cut_top(9.0);
+    let mut names = a.cut_top(36.0);
+    let keys = [(super::player::LYRICS, tr("Lyrics"), Act::Set(Rc::new(|c| c.home.lyrics ^= true)), on), ('\u{E740}', tr("Large player with lyrics"), Act::Open(What::Player), false)];
+    for (gl, label, act, lit) in keys.into_iter().rev() {
+        let r = names.cut_right(27.0).center(26.0, 26.0);
+        if lit {
+            ui.p.fill(r, 8.0, c.text.alpha(0.16));
+        }
+        ui.p.icon(gl, r, 13.0, if lit { c.text } else { c.dim });
+        ui.spot(r, label, 8.0, act);
+    }
+    names.cut_right(5.0);
+    let artist = if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist };
+    ui.text(&t.title, rect(names.x, names.y, names.w, 19.0), 14.0, 600, c.text);
+    ui.text(artist, rect(names.x, names.y + 18.0, names.w, 17.0), 12.0, 400, c.dim);
+    a.cut_top(5.0);
+    let hit = a.cut_top(14.0);
+    let times = a.cut_top(15.0);
+    if t.duration > 0.0 {
+        let now = t.now();
+        let v = (now / t.duration) as f32;
+        let bar = hit.center(hit.w, 4.0);
+        ui.p.fill(bar, 2.0, c.text.alpha(0.18));
+        ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), 2.0, tint.mix(c.text, 0.35));
+        if t.can_seek {
+            ui.p.circle(bar.x + bar.w * v, bar.cy(), 4.5, c.text);
+            let s = ui.spot(hit, tr("Position"), 0.0, Act::Slide(Slide::Seek));
+            (s.role, s.glow, s.value) = (Role::Slider, None, v);
+        }
+        ui.text(&countdown(now as i64), times, 10.5, 400, c.dim);
+        ui.right(&countdown(t.duration as i64), times, 10.5, 400, c.dim);
+    }
+    let m = a.cut_top(36.0).center(124.0, 34.0);
+    let at = |n: f32| rect(m.x + n * 45.0, m.y, 34.0, 34.0);
+    if t.can_prev {
+        round_key(ui, at(0.0), g::PREV, tr("Previous"), false, Act::Media(Cmd::Prev));
+    }
+    let (gl, label) = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
+    round_key(ui, at(1.0), gl, label, true, Act::Media(Cmd::Toggle));
+    if t.can_next {
+        round_key(ui, at(2.0), g::NEXT, tr("Next"), false, Act::Media(Cmd::Next));
+    }
+    let app = t.app.clone();
+    loud(ui, a.cut_top(LOUD + 4.0), &app, tint);
+}
+/// Utility: the day in a tall card.
+fn day_tall(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let top = a.cut_top(90.0);
+    let time = st.clock(minutes(st.now));
+    ui.text(&time, rect(top.x + 2.0, top.y, top.w, 44.0), 36.0, 600, c.text);
+    ui.text(&capital(&long_date(st.today())), rect(top.x + 2.0, top.y + 45.0, top.w, 18.0), 12.5, 400, c.dim);
+    if let Some(w) = &st.weather {
+        ui.text(&format!("{} {}", super::bar::sky_glyph(w.sky, w.day), super::bar::degrees(st, w.temp)), rect(top.x + 2.0, top.y + 65.0, top.w, 20.0), 13.0, 600, c.text);
+    }
+    ui.spot(top, tr("Home"), 14.0, Act::Open(st.day())).detail = time;
+    ui.p.fill(rect(a.x, a.y + 2.0, a.w, 1.0), 0.0, c.line);
+    a.cut_top(8.0);
+    if let Some((title, url)) = next_event(st).filter(|e| minutes_to(st, e.0) <= core::SOON).and_then(|e| Some((e.1, e.2?))) {
+        let r = a.cut_bottom(28.0);
+        ui.button(r, None, tr("Join"), Kind::Primary, Act::Url(url.to_string())).detail = title.to_string();
+        a.cut_bottom(6.0);
+        return week(ui, a, 5, 2);
+    }
+    week(ui, a, 5, 3);
 }
 
 /// Utility: what the player is allowed to be as loud as. Without a sound of its own to be found it is that of the PC.
@@ -1005,7 +1271,7 @@ fn sound_of<'a>(st: &'a State, app: &str) -> Option<&'a smooth_platform::audio::
     own.clone().find(|s| s.playing).or_else(|| own.next())
 }
 /// How loud the player is, with a button to mute it.
-fn loud(ui: &mut Ui, a: Rect, app: &str, tint: Color) {
+pub fn loud(ui: &mut Ui, a: Rect, app: &str, tint: Color) {
     let (st, c) = (ui.st, ui.c);
     let own = sound_of(st, app);
     let (volume, muted) = own.map_or((st.sound.volume, st.sound.muted), |s| (s.volume, s.muted));
@@ -1059,6 +1325,10 @@ fn week(ui: &mut Ui, mut a: Rect, days: i64, events: usize) {
         }
     }
     a.cut_top(8.0);
+    next_events(ui, a, events);
+}
+fn next_events(ui: &mut Ui, mut a: Rect, events: usize) {
+    let (st, c) = (ui.st, ui.c);
     let day = Date::of(st.now);
     let list: Vec<_> = st.agenda(day).into_iter().filter(|e| e.1.max(e.0) >= st.now - 300).collect();
     let r = |a: &mut Rect| {
@@ -1106,7 +1376,7 @@ fn day(ui: &mut Ui, mut a: Rect) {
     if let Some(w) = &st.weather {
         ui.text(&format!("{} {}", super::bar::sky_glyph(w.sky, w.day), super::bar::degrees(st, w.temp)), rect(l.x, l.y + 76.0, l.w, 20.0), 13.0, 600, c.text);
     }
-    ui.spot(rect(all.x, all.y, 196.0, all.h), tr("Home"), 14.0, Act::Open(What::Home)).detail = time;
+    ui.spot(rect(all.x, all.y, 196.0, all.h), tr("Home"), 14.0, Act::Open(st.day())).detail = time;
     ui.p.fill(rect(a.x - 9.0, a.y + 6.0, 1.0, a.h - 12.0), 0.0, c.line);
     a.cut_left(8.0);
     let link = next_event(st).filter(|e| minutes_to(st, e.0) <= core::SOON).and_then(|e| Some((e.1, e.2?)));
@@ -1154,7 +1424,11 @@ fn voice(ui: &mut Ui, mut a: Rect) {
     }
     a.cut_top(10.0);
     let (gl, label) = if v.muted { (g::MIC, tr("Unmute")) } else { (g::MIC_OFF, tr("Mute")) };
-    keys(ui, a.cut_top(32.0), vec![(Some(gl), label.into(), if v.muted { Kind::Primary } else { Kind::Normal }, Act::VoiceMute(!v.muted)), (None, tr("Open {}").replace("{}", v.name), Kind::Normal, Act::VoiceOpen)]);
+    keys(
+        ui,
+        a.cut_top(32.0),
+        vec![(Some(gl), label.into(), if v.muted { Kind::Primary } else { Kind::Normal }, Act::VoiceMute(!v.muted)), (None, tr("Open {}").replace("{}", v.name), Kind::Normal, Act::VoiceOpen)],
+    );
 }
 fn timer(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
@@ -1171,7 +1445,13 @@ fn timer(ui: &mut Ui, mut a: Rect) {
     round_key(ui, stop, g::CLOSE, tr("End"), false, Act::TimerStop);
     let (gl, label) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
     round_key(ui, go, gl, label, true, Act::TimerPause);
-    let what = if t.paused.is_some() { tr("Paused") } else if t.focus { tr("Focus: alerts are quiet") } else { tr("Timer") };
+    let what = if t.paused.is_some() {
+        tr("Paused")
+    } else if t.focus {
+        tr("Focus: alerts are quiet")
+    } else {
+        tr("Timer")
+    };
     ui.text(&countdown(left.ceil() as i64), rect(a.x, a.cy() - 24.0, a.w, 32.0), 27.0, 600, c.text);
     ui.text(what, rect(a.x, a.cy() + 8.0, a.w - 6.0, 16.0), 12.0, 400, c.dim);
 }
@@ -1324,11 +1604,16 @@ fn letter(ui: &mut Ui, mut a: Rect) {
         let b = row.cut_right(32.0);
         row.cut_right(6.0);
         let (id, sound) = (n.aumid.clone(), g::MUTE);
-        ui.icon_button(b, sound, &tr("Mute {}").replace("{}", &n.app), Act::Set(Rc::new(move |cfg| {
-            if !cfg.alerts.muted.contains(&id) {
-                cfg.alerts.muted.push(id.clone());
-            }
-        })));
+        ui.icon_button(
+            b,
+            sound,
+            &tr("Mute {}").replace("{}", &n.app),
+            Act::Set(Rc::new(move |cfg| {
+                if !cfg.alerts.muted.contains(&id) {
+                    cfg.alerts.muted.push(id.clone());
+                }
+            })),
+        );
     }
     let mut all = vec![(None, tr("Dismiss").to_string(), Kind::Normal, Act::NoteDismiss(n.id))];
     if !own {
@@ -1378,13 +1663,38 @@ pub fn facts(st: &State, f: &Face) -> String {
             Some(a) => line(a, true),
             None => {}
         },
-        Face::Ringing => out += &format!("{:?}", st.notch.ringing().map(|r| (r.call.id, &r.call.name, &r.call.app, r.call.answer, r.call.decline, r.face.is_some(), st.icons.borrow().get(&r.call.source).is_some_and(|i| i.is_some())))),
+        Face::Ringing => {
+            out += &format!(
+                "{:?}",
+                st.notch.ringing().map(|r| (r.call.id, &r.call.name, &r.call.app, r.call.answer, r.call.decline, r.face.is_some(), st.icons.borrow().get(&r.call.source).is_some_and(|i| i.is_some())))
+            )
+        }
         // An open one is looked at, and there is only one of it.
         Face::Grown | Face::Open(_) => {
             st.notch.places.all().chain([Activity::Messages]).for_each(|a| line(a, false));
-            out += &format!("{:?}", (minutes(st.now), track(st).map(|t| (&t.title, t.now() as i64, t.playing, t.can_next, t.can_prev)), st.voice.as_ref().map(|v| (v.level, v.muted, v.since.elapsed().as_secs())), message(st).map(|m| (&m.0.body, m.1))));
+            out += &format!(
+                "{:?}",
+                (
+                    minutes(st.now),
+                    track(st).map(|t| (&t.title, t.now() as i64, t.playing, t.can_next, t.can_prev)),
+                    st.voice.as_ref().map(|v| (v.level, v.muted, v.since.elapsed().as_secs())),
+                    message(st).map(|m| (&m.0.body, m.1))
+                )
+            );
+            if *f == Face::Open(Tab::One(Activity::Music)) {
+                out += &format!("{:?}", (st.cfg.home.lyrics, super::player::step(st), st.lyrics.as_ref().map(|l| (l.timed, l.lines.len()))));
+            }
             out += &format!("{:?}", track(st).map(|t| sound_of(st, &t.app).map_or((st.sound.volume, st.sound.muted), |s| (s.volume, s.muted))));
-            out += &format!("{:?}", (&st.devices, st.battery, downloads(st).iter().map(|d| (d.done, d.speed as i64, d.state)).collect::<Vec<_>>(), st.weather.as_ref().map(|w| w.temp as i32), st.icons.borrow().values().filter(|i| i.is_some()).count()));
+            out += &format!(
+                "{:?}",
+                (
+                    &st.devices,
+                    st.battery,
+                    downloads(st).iter().map(|d| (d.done, d.speed as i64, d.state)).collect::<Vec<_>>(),
+                    st.weather.as_ref().map(|w| w.temp as i32),
+                    st.icons.borrow().values().filter(|i| i.is_some()).count()
+                )
+            );
         }
     }
     out
@@ -1457,11 +1767,36 @@ pub fn sample(what: Try) -> Sample {
         Try::Download => {
             const MB: u64 = 1 << 20;
             let source = smooth_core::config::DownloadSource::Browsers;
-            s.downloads = vec![Download { key: "sample".into(), name: "trip-photos.zip".into(), source, from: "Edge", done: 744 * MB, total: Some(1200 * MB), speed: 24.0 * MB as f64, state: Doing::Running, picture: None, can_pause: false, disk: false, history: vec![24.0 * MB as f32; 10] }];
+            s.downloads = vec![Download {
+                key: "sample".into(),
+                name: "trip-photos.zip".into(),
+                source,
+                from: "Edge",
+                done: 744 * MB,
+                total: Some(1200 * MB),
+                speed: 24.0 * MB as f64,
+                state: Doing::Running,
+                picture: None,
+                can_pause: false,
+                disk: false,
+                history: vec![24.0 * MB as f32; 10],
+            }];
         }
         Try::Message => {
             let body = tr("Are we still on for tomorrow? I can bring the prints.").into();
-            let note = Note { id: 0, app: tr("Sample").into(), aumid: String::new(), title: "Olek Kowal".into(), body, at: smooth_platform::util::now(), face: None, click: None, source: None, tray: None, asks: false };
+            let note = Note {
+                id: 0,
+                app: tr("Sample").into(),
+                aumid: String::new(),
+                title: "Olek Kowal".into(),
+                body,
+                at: smooth_platform::util::now(),
+                face: None,
+                click: None,
+                source: None,
+                tray: None,
+                asks: false,
+            };
             s.toast = Some(Toast { note, until: Instant::now() + Duration::from_secs(60), to: To::Sender });
         }
     }

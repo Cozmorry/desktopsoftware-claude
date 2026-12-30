@@ -10,6 +10,7 @@ pub mod play;
 pub mod space;
 pub mod stage;
 pub mod thumbs;
+pub mod wall;
 
 pub use gfx::{Gfx, Layer};
 pub use glass::{Backdrop, Glass, GlassStyle, Shape};

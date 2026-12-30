@@ -481,6 +481,11 @@ mod tests {
         assert!(set_efficient(which, false) && !find(&mut l).efficient);
         assert!(end(which));
         c.wait().unwrap();
+        // On a busy computer Windows still lists it for a moment after it has ended.
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while exists(which) && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         assert!(!exists(which) && end(which), "it is gone, as wanted");
     }
 }

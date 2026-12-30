@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 use crate::keyboard::KeyboardStore;
 use crate::overlay::OverlayStore;
@@ -30,12 +30,38 @@ const BACK: Duration = Duration::from_millis(100);
 const FILLED: Duration = Duration::from_secs(2);
 
 static AWAY: AtomicBool = AtomicBool::new(false);
+/// Keys of the monitors that stay as they are, chosen with the widgets.
+static AWAKE: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static WATCH: Mutex<Option<Sender<Duration>>> = Mutex::new(None);
 
-/// Whether nobody is there, for a HUD window that opens now.
+/// Whether the HUD window that asks should draw nothing: nobody is there, and
+/// its monitor goes idle. Each asks when it opens and when it hears [`EVENT`].
 #[tauri::command]
-pub fn overlay_idle() -> bool {
+pub async fn overlay_idle(window: WebviewWindow) -> bool {
     AWAY.load(Ordering::Relaxed)
+        && rests(
+            crate::overlay::monitor_of(window.label()).as_deref(),
+            &AWAKE.lock().unwrap(),
+        )
+}
+
+/// Does this monitor go idle? The main one has no key of its own there.
+fn rests(monitor: Option<&str>, awake: &[String]) -> bool {
+    let Some(monitor) = monitor.filter(|_| !awake.is_empty()) else {
+        return true;
+    };
+    let main = || {
+        core_system::displays::list()
+            .into_iter()
+            .find(|d| d.primary)
+            .map(|d| d.key)
+    };
+    let key = if monitor.is_empty() {
+        main()
+    } else {
+        Some(monitor.to_owned())
+    };
+    key.is_none_or(|key| !awake.contains(&key))
 }
 
 /// Starts, tells or stops the thread to match the settings.
@@ -55,6 +81,7 @@ pub fn sync(app: &AppHandle) {
         return;
     }
     let after = Duration::from_secs(crate::ipc::widgets::idle_after().into());
+    *AWAKE.lock().unwrap() = crate::ipc::widgets::idle_screens_off();
     if watch.as_ref().is_some_and(|to| to.send(after).is_ok()) {
         return;
     }
@@ -183,6 +210,13 @@ mod tests {
         assert_eq!(left(29_000), (false, Duration::from_millis(1_015)));
         assert_eq!(left(30_000), (true, BACK));
         assert_eq!(left(99_000), (true, BACK));
+    }
+
+    #[test]
+    fn a_monitor_can_keep_its_statistics() {
+        let awake = ["DISPLAY#B".to_owned()];
+        assert!(!rests(Some("DISPLAY#B"), &awake) && rests(Some("DISPLAY#A"), &awake));
+        assert!(rests(Some("DISPLAY#B"), &[]) && rests(None, &awake));
     }
 
     #[test]

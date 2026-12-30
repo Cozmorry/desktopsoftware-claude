@@ -136,6 +136,17 @@ function CardOptions({ item, town, clock, onClock, onChange, onRemove }: { item:
           <input className="field" value={item.text} maxLength={40} placeholder="The day of the week" onChange={(event) => onChange({ text: cleanText(event.target.value) })} />
         </label>
       )}
+      {item.kind === 'folder' && (
+        <>
+          <label className="flex flex-col gap-1.5 text-[12.5px] font-medium text-text">
+            Name
+            <input className="field" value={item.text} maxLength={40} placeholder="New folder" onChange={(event) => onChange({ text: cleanText(event.target.value) })} />
+          </label>
+          <p className="text-[11.5px] leading-snug text-muted">
+            {item.apps.length === 0 ? 'Nothing in it yet.' : item.apps.length === 1 ? '1 app in it.' : `${item.apps.length} apps in it.`} Click the folder on the desktop to open it, and right-click an app in it to take it out.
+          </p>
+        </>
+      )}
       {item.kind === 'note' && (
         <label className="flex flex-col gap-1.5 text-[12.5px] font-medium text-text">
           Text

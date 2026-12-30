@@ -9,6 +9,12 @@ export function withoutBar(options: ScreenOptions, screens: WidgetScreen[]): str
   return off.length === screens.length ? off.slice(1) : off;
 }
 
+/** The keys of the connected screens that stay as they are while nobody uses the PC. One goes idle in any case: the main one. */
+export const staysAwake = (off: string[], screens: WidgetScreen[]) => withoutBar({ allScreens: true, screensOff: off }, screens);
+
+/** The same list after one screen is switched. */
+export const toggleIdle = (off: string[], screens: WidgetScreen[], key: string) => toggleScreen({ allScreens: true, screensOff: off }, screens, key).screensOff;
+
 /** What changes when one screen is switched. Screens that are not connected now keep their choice. */
 export function toggleScreen(options: ScreenOptions, screens: WidgetScreen[], key: string): ScreenOptions {
   const off = withoutBar(options, screens);

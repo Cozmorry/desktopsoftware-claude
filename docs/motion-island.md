@@ -1,6 +1,6 @@
 # Motion island
 
-A small pill at the top of the screen that shows what goes on right now, opens when you
+A small pill at an edge of the screen, the upper one at first, that shows what goes on right now, opens when you
 want more, and is gone when there is nothing to show. It is part of the widgets program
 (`vendor/smooth`) and off until it is switched on: *Motion island* in Minimal control, or
 its own page under Widgets.
@@ -66,6 +66,9 @@ Calls still ring.
 | `small` | `icons`, `text` | what the pill shows. With `icons` it has text for `seconds` when something is new, for a song at most five |
 | `look` | `black`, `glass` | |
 | `size` | 0.8 to 1.4 | |
+| `side` | `top`, `bottom`, `left`, `right` | the edge of the screen it is at |
+| `form` | `auto`, `wide`, `tall` | tall: everything one below the other, 40 units wide, with bubbles below it at the left and the right edge. Names have no room there, so what is new is said in a wide form for a moment. Music and the day open as a tall card; the other cards are as before. `auto` is tall at the left and the right |
+| `along` | 0 to 1, 0.5 | where along that edge, from the left or from above |
 
 `utility-widgets.exe --notch` opens or closes it with the keyboard: Tab and the arrows move,
 Enter presses, Esc closes. `--notch-test call|music|download|message` shows a sample for eight
@@ -99,8 +102,15 @@ before anything can be clicked, looks a third of a second later whether the poin
 there and nothing was clicked, and comes back once it has left. The tabs of a browser below it work
 up to the edge.
 
-**With the bar at the top** it floats just below the bar and is not called by the edge, which
+**With the bar at the same edge** it floats just beside the bar and is not called by the edge, which
 belongs to the bar. While a panel of the bar is open there, it is away.
+
+**Somewhere else.** Drag it with the mouse or a finger, anywhere on it: it goes along, and when it is
+let go it slides to the nearest edge of that screen and stays there (`nearest` in `core/src/notch.rs`).
+It never stays in the middle of the screen. Close to the middle of an edge means the middle. Only at
+the upper edge it hangs from the edge; at the others it floats six units away from it, and its card
+opens away from the edge. `Berth` works all of that out for a screen, so nothing sticks out of it. The
+line of one pixel that listens for the pointer is at the same place.
 
 **Full screen.** It is away over anything in full screen. Only the volume shows over a video, as
 the pill does it, and calls if *Calls over full screen* is on.

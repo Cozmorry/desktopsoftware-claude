@@ -29,14 +29,19 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let mut wanted = st.cfg.bar.order.clone();
     let open = grown.map(|g| g.0);
     wanted.retain(|i| match i {
+        // Switched off, the pill is there only while it says something.
+        Island::Pill => !st.cfg.bar.hides(*i) || st.pill() != crate::state::Pill::Idle || open == Some(*i),
+        Island::Status => !st.cfg.bar.hides(*i) || open == Some(*i),
         // What the island at the top shows has left the bar.
         Island::Downloads => !st.downloads.is_empty() && !st.cfg.notch.takes(Activity::Downloads) || open == Some(*i),
         Island::Steam => st.steam.is_some(),
         Island::Voice => st.voice.is_some() && !st.cfg.notch.takes(Activity::Voice),
+        // This one stays: who has put it on the bar wants it there, whatever the island at the top shows.
+        Island::Music => st.music_here(),
         _ => true,
     });
     let order = &if centred { balanced(&wanted, st.cfg.bar.tray_room(), ctx.w, &|a, b| st.cfg.bar.together(a, b)) } else { wanted };
-    let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
+    let mid = order.iter().position(|i| *i == Island::Pill).or_else(|| order.iter().position(|i| *i == Island::Apps)).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| !matches!(i.kind, Island::Tray | Island::Voice) || i.w > 0.0);
@@ -204,6 +209,14 @@ pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
     }
     let top = if y + s.1 > ctx.h - MARGIN { y - s.1 } else { y };
     rect(x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)), top.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
+}
+/// Utility: a small window over what it belongs to, never off the screen and never over the bar. The square at its lower end
+/// has its middle there.
+pub fn over(st: &State, ctx: Ctx, from: Rect, s: (f32, f32)) -> Rect {
+    let (top, bottom) = if st.cfg.bar.edge == Edge::Bottom { (MARGIN, STRIP) } else { (STRIP, MARGIN) };
+    let x = (from.cx() - s.0 / 2.0).clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN));
+    let y = (from.cy() - s.1 + s.0 / 2.0).clamp(top, (ctx.h - s.1 - bottom).max(top));
+    rect(x.round(), y.round(), s.0, s.1)
 }
 pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
     rect(((ctx.w - s.0) / 2.0).round(), ((ctx.h - s.1) / 2.0 - 12.0).max(MARGIN).round(), s.0, s.1)
@@ -408,6 +421,39 @@ mod tests {
         assert!(middle(&islands(&st, &sh, &mut ctx, None)) < 950.0, "as it was before");
     }
     #[test]
+    fn the_pill_and_the_right_side_can_be_switched_off() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        let kinds = |st: &State, ctx: &mut Ctx| islands(st, &sh, ctx, None).into_iter().map(|i| i.0).collect::<Vec<_>>();
+        assert!(kinds(&st, &mut ctx).contains(&Island::Pill));
+        let wide = bar::size(&st, &sh, ctx, Island::Status).0;
+        st.cfg.bar.show_pill = false;
+        st.cfg.bar.show_quick = false;
+        assert!(!kinds(&st, &mut ctx).contains(&Island::Pill) && kinds(&st, &mut ctx).contains(&Island::Status));
+        assert!(bar::size(&st, &sh, ctx, Island::Status).0 < wide, "the rest moves together");
+        // What it has to say still comes.
+        st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(5));
+        assert!(kinds(&st, &mut ctx).contains(&Island::Pill));
+        st.volume_until = None;
+        (st.cfg.bar.show_weather, st.cfg.bar.show_clock) = (false, false);
+        let left = kinds(&st, &mut ctx);
+        assert!(!left.contains(&Island::Pill) && !left.contains(&Island::Status) && left.contains(&Island::Apps), "{left:?}");
+    }
+    #[test]
+    fn a_folder_opens_where_it_is_and_stays_on_the_screen() {
+        let (ctx, mut st) = screen(1920.0, 1080.0);
+        let size = (330.0, 380.0);
+        assert_eq!(over(&st, ctx, rect(900.0, 500.0, 56.0, 56.0), size), rect(763.0, 313.0, 330.0, 380.0));
+        for edge in [Edge::Bottom, Edge::Top] {
+            st.cfg.bar.edge = edge;
+            for (x, y) in [(0.0, 0.0), (1900.0, 0.0), (0.0, 1070.0), (1900.0, 1070.0)] {
+                let r = over(&st, ctx, rect(x, y, 20.0, 10.0), size);
+                let (top, bottom) = if edge == Edge::Bottom { (MARGIN, 1080.0 - STRIP) } else { (STRIP, 1080.0 - MARGIN) };
+                assert!(r.x >= MARGIN && r.right() <= 1920.0 - MARGIN && r.y >= top.floor() && r.bottom() <= bottom.ceil(), "{edge:?}: {r:?}");
+            }
+        }
+    }
+    #[test]
     fn start_can_open_at_the_left_in_the_middle_and_at_the_right() {
         let (ctx, st) = screen(1920.0, 1080.0);
         let at = |x: f32| popover(&st, ctx, rect(x, 0.0, 0.0, 0.0), (640.0, 615.0));
@@ -429,7 +475,9 @@ mod tests {
             }
             // Utility: without downloads, which are only there now and then and are not made room for.
             st.cfg.bar.order = Island::ALL.iter().copied().filter(|i| !matches!(i, Island::Downloads | Island::Steam)).collect();
-            // Utility: the voice chat takes room only while there is one.
+            // Utility: music and the voice chat take room only while there are any.
+            let (at, text) = (std::time::Instant::now(), String::new);
+            st.track = Some(smooth_platform::media::Track { app: text(), title: text(), artist: text(), cover: None, playing: true, position: 0.0, duration: 0.0, at, can_next: false, can_prev: false, can_seek: false, source: None, sources: 1 });
             st.voice = Some(smooth_platform::voice::Call { name: "Discord", exe: String::new(), muted: false, talking: false, level: 0, volume: None, since: std::time::Instant::now() });
             let fit = smooth_core::layout::bar_fit(&st.cfg.bar.order, 6, true, w, &|_, _| false);
             assert!(fit < 1.0);

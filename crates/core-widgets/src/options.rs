@@ -23,6 +23,8 @@ enum Kind {
     Accent,
     /// `#rrggbb`, `app`, or empty.
     BarColour,
+    /// `windows`, `dots`, the path of a picture, or empty.
+    StartIcon,
     IconSize,
     Islands,
     /// Lists of islands, each in one of them at most.
@@ -160,6 +162,10 @@ const FIELDS: &[Field] = &[
     ),
     // Ours: empty for the wallpaper, `app` for the window beside the bar.
     field("barColour", "bar", "shelf_colour", Kind::BarColour),
+    // Ours: on the Start button.
+    field("startIcon", "bar", "start_icon", Kind::StartIcon),
+    // Ours: the Start button and the Windows key open the menu of Windows.
+    field("windowsStart", "bar", "windows_start", Kind::Switch(false)),
     field(
         "barColourStrength",
         "bar",
@@ -185,10 +191,16 @@ const FIELDS: &[Field] = &[
     ),
     field("magnify", "bar", "magnify", Kind::Switch(true)),
     field("islands", "bar", "order", Kind::Islands),
+    // Ours: what always was on the bar, each with a switch.
+    field("showPill", "bar", "show_pill", Kind::Switch(true)),
+    field("showWeather", "bar", "show_weather", Kind::Switch(true)),
+    field("showQuick", "bar", "show_quick", Kind::Switch(true)),
+    field("showClock", "bar", "show_clock", Kind::Switch(true)),
     // Ours: several islands in one.
     field("combine", "bar", "combine", Kind::Switch(false)),
     field("groups", "bar", "groups", Kind::Groups),
     field("music", "home", "media", Kind::Switch(true)),
+    field("lyrics", "home", "lyrics", Kind::Switch(false)),
     field("timer", "home", "timer", Kind::Switch(true)),
     field("stash", "home", "stash", Kind::Switch(true)),
     field("todo", "home", "todo", Kind::Switch(true)),
@@ -315,6 +327,7 @@ const FIELDS: &[Field] = &[
     ),
     field("findFiles", "search", "files", Kind::Switch(true)),
     field("recentFiles", "search", "recent", Kind::Switch(true)),
+    field("recentApps", "search", "recent_apps", Kind::Switch(true)),
     field("allApps", "search", "all_apps", Kind::Switch(true)),
     field(
         "doNotDisturb",
@@ -431,6 +444,19 @@ const FIELDS: &[Field] = &[
         Kind::Choice(&["black", "glass"]),
     ),
     field("notchSize", "notch", "size", Kind::Share(1.0, 0.8, 1.4)),
+    field(
+        "notchSide",
+        "notch",
+        "side",
+        Kind::Choice(&["top", "bottom", "left", "right"]),
+    ),
+    field(
+        "notchForm",
+        "notch",
+        "form",
+        Kind::Choice(&["auto", "wide", "tall"]),
+    ),
+    field("notchAlong", "notch", "along", Kind::Share(0.5, 0.0, 1.0)),
     // Ours: cards on the wallpaper and on the picture of the lock screen.
     field("desktopOn", "desktop", "on", Kind::Switch(false)),
     field("lockOn", "desktop", "lock", Kind::Switch(false)),
@@ -453,6 +479,13 @@ const FIELDS: &[Field] = &[
         "desktop",
         "icons_after",
         Kind::Whole(30, 3, 3600),
+    ),
+    // Ours: of all screens, those that stay as they are while nobody is there.
+    field(
+        "idleScreensOff",
+        "desktop",
+        "idle_off",
+        Kind::List(crate::screens::is_key),
     ),
     field("desktopItems", "desktop", "items", Kind::Cards),
 ];
@@ -484,6 +517,7 @@ const ISLANDS: &[&str] = &[
     "search",
     "downloads",
     "steam",
+    "music",
 ];
 /// What the motion island can show.
 const ACTIVITIES: &[&str] = &[
@@ -553,6 +587,10 @@ fn is_accent(text: &str) -> bool {
         })
 }
 
+fn is_start_icon(text: &str) -> bool {
+    matches!(text, "windows" | "dots") || crate::cards::is_picture(text)
+}
+
 fn is_bar_colour(text: &str) -> bool {
     text == "app" || (text != "windows" && is_accent(text))
 }
@@ -564,6 +602,7 @@ impl Kind {
             Kind::Choice(choices) => json!(choices[0]),
             Kind::Accent => json!(""),
             Kind::BarColour => json!("app"),
+            Kind::StartIcon => json!(""),
             Kind::IconSize => json!(DEFAULT_ICON_SIZE),
             Kind::Islands => json!(DEFAULT_ISLANDS),
             Kind::Groups => json!([DEFAULT_GROUP]),
@@ -588,6 +627,10 @@ impl Kind {
                 .filter(|text| choices.contains(text))
                 .map(Json::from),
             Kind::Accent => item.as_str().filter(|text| is_accent(text)).map(Json::from),
+            Kind::StartIcon => item
+                .as_str()
+                .filter(|text| is_start_icon(text))
+                .map(Json::from),
             Kind::BarColour => item
                 .as_str()
                 .filter(|text| is_bar_colour(text))
@@ -652,6 +695,7 @@ impl Kind {
             Kind::Switch(_) => value(new.as_bool()?),
             Kind::Choice(choices) => value(new.as_str().filter(|text| choices.contains(text))?),
             Kind::Accent => value(new.as_str().filter(|text| is_accent(text))?),
+            Kind::StartIcon => value(new.as_str().filter(|text| is_start_icon(text))?),
             Kind::BarColour => value(new.as_str().filter(|text| is_bar_colour(text))?),
             Kind::IconSize => value(
                 new.as_f64()

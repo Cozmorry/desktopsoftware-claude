@@ -6,7 +6,7 @@ import { springSoft } from '../../lib/motion';
 import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions } from '../../types/widgets';
 import { IslandPicture, RealGlass, RealPanel } from './RealWidgets';
-import { islandInfo } from './catalog';
+import { islandInfo, isShown } from './catalog';
 import { appsInMiddle, balanced, SIZE } from './fit';
 import { gathered, runs, together } from './groups';
 import { css, islandLayer, realBarWidth, u, useRendering } from './rendering';
@@ -31,7 +31,7 @@ function pixelSize(rendering: Rendering, options: WidgetOptions, order: string[]
 function useOrder(options: WidgetOptions): string[] {
   const tray = useWidgetsStore((s) => s.status?.trayIcons ?? 0);
   // Without icons the tray takes no room. Downloads and a voice chat are shown as they are while there is one.
-  const islands = gathered(options.islands, options).filter((id) => id !== 'tray' || tray > 0);
+  const islands = gathered(options.islands, options).filter((id) => (id !== 'tray' || tray > 0) && isShown(id, options));
   return options.appsInMiddle ? balanced(islands, tray, window.screen.width / SIZE[options.size], together(options)) : islands;
 }
 

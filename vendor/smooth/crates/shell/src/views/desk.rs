@@ -31,6 +31,15 @@ const NOTE: Color = rgb(0xf0bf3c);
 pub const NOTE_TEXT: f32 = 13.0;
 
 impl Card {
+    /// Utility: a folder that is as large as an icon of Windows.
+    pub fn small_folder(&self) -> bool {
+        self.item.kind == Kind::Folder && self.item.size == CardSize::Small
+    }
+    /// What is painted for a card at `r`: such a folder has room around it, to swell into.
+    pub fn frame(&self, r: Rect) -> Rect {
+        let m = if self.small_folder() { r.w * FRINGE } else { 0.0 };
+        r.inset(-m, -m)
+    }
     pub fn radius(&self) -> f32 {
         RADIUS
     }
@@ -124,16 +133,16 @@ pub fn light_behind(wall: &Bitmap, r: Rect) -> f32 {
 pub const LIGHT: f32 = 0.52;
 
 /// The glass of a card. `wall`: the blurred wallpaper and where all of it lies, seen from the card.
-pub fn ground(p: &Painter, c: &Palette, style: CardStyle, r: Rect, wall: Option<(&Bitmap, Rect)>) {
-    if style == CardStyle::Plain {
+pub fn ground(p: &Painter, c: &Palette, style: CardStyle, (r, round): (Rect, f32), wall: Option<(&Bitmap, Rect)>) {
+    if style == CardStyle::Plain || r.w <= 0.0 {
         return;
     }
     match wall {
-        Some((b, whole)) => p.image_part(b, whole, r, RADIUS, 1.0),
-        None => p.fill(r, RADIUS, c.solid),
+        Some((b, whole)) => p.image_part(b, whole, r, round, 1.0),
+        None => p.fill(r, round, c.solid),
     }
-    p.fill_gradient(r, RADIUS, &[(0.0, c.tint.0), (1.0, c.tint.1)], false);
-    p.stroke(r, RADIUS, 1.0, c.rim);
+    p.fill_gradient(r, round, &[(0.0, c.tint.0), (1.0, c.tint.1)], false);
+    p.stroke(r, round, 1.0, c.rim);
 }
 
 pub fn draw(ui: &mut Ui, card: &Card) {
@@ -150,6 +159,9 @@ pub fn draw(ui: &mut Ui, card: &Card) {
         Kind::Batteries => batteries(ui, card),
         Kind::Power => power(ui, card),
         Kind::Picture => picture(ui, card),
+        Kind::Folder if card.small_folder() => small_folder(ui, card),
+        Kind::Folder => folder(ui, card),
+        Kind::Lyrics => super::player::on_desk(ui, card),
     }
 }
 
@@ -231,14 +243,20 @@ fn calendar(ui: &mut Ui, card: &Card) {
             if d == today {
                 ui.p.circle(r.cx(), r.cy(), (row * 0.5).min(r.w * 0.5) + 0.4 * k, c.accent);
             }
-            let ink = if d == today { c.on_accent } else if weekend(d) { c.faint } else { c.text };
+            let ink = if d == today {
+                c.on_accent
+            } else if weekend(d) {
+                c.faint
+            } else {
+                c.text
+            };
             ui.center(&d.d.to_string(), rect(r.x - 4.0, r.y, r.w + 8.0, r.h), text, 600, ink);
             if d != today && !card.small() && !st.agenda(d).is_empty() {
                 ui.p.circle(r.cx(), r.bottom() - 1.4 * k, 1.1 * k, c.accent);
             }
         }
     }
-    open(ui, area, tr("Calendar"), What::Home);
+    open(ui, area, tr("Calendar"), ui.st.day());
 }
 
 /// The whole card is a button, below whatever else is on it.
@@ -507,7 +525,21 @@ fn batteries(ui: &mut Ui, card: &Card) {
     let area = ui.p.area();
     open(ui, area, tr("Device batteries"), What::Widget(smooth_core::config::Island::Batteries));
     // This computer first, if it has one.
-    let own = st.battery.map(|b| (g::BATTERY[(b.percent as usize / 10).min(10)], tr("This computer").to_string(), percent(b.percent as f32 / 100.0), b.percent, if b.charging { c.good } else if b.percent <= 15 { c.bad } else { c.text }));
+    let own = st.battery.map(|b| {
+        (
+            g::BATTERY[(b.percent as usize / 10).min(10)],
+            tr("This computer").to_string(),
+            percent(b.percent as f32 / 100.0),
+            b.percent,
+            if b.charging {
+                c.good
+            } else if b.percent <= 15 {
+                c.bad
+            } else {
+                c.text
+            },
+        )
+    });
     let others = st.devices.iter().map(|d| (device_glyph(d.kind), st.device_name(d).to_string(), device_level(d), d.percent.unwrap_or(0), device_color(&c, d)));
     let all: Vec<_> = own.into_iter().chain(others).collect();
     let mut a = area.inset(15.0, 12.0);
@@ -578,6 +610,142 @@ fn picture(ui: &mut Ui, card: &Card) {
     }
 }
 
+/// Utility: a folder like an icon has this much room around its cell, in widths of that, to swell into.
+pub const FRINGE: f32 = 0.14;
+/// How much larger than an icon it is, and how much it swells while something is held over it.
+const SQUARE: f32 = 1.06;
+const SWELL: f32 = 0.22;
+/// Where the first small picture is, how far the next one is from it, and how large they are, in sides of the glass. The window
+/// it opens into has its apps in the same places (`start::desk_body`), so that one grows out of the other.
+const FIRST: f32 = 0.2147;
+const NEXT: f32 = 0.2853;
+const MINI: f32 = 0.215;
+/// The cell in all of its window, and the glass in that. `grow`: how far it has swollen.
+fn square(st: &State, all: Rect, grow: f32) -> (Rect, Rect) {
+    let w = all.w / (1.0 + 2.0 * FRINGE);
+    let cell = all.inset((all.w - w) / 2.0, (all.w - w) / 2.0);
+    let icon = w * if st.desk.icon > 0.0 { st.desk.icon } else { 48.0 / 76.0 };
+    let (rest, side) = (icon * SQUARE, icon * SQUARE * (1.0 + SWELL * grow));
+    // In the first row the cell begins at the edge of the screen: the glass keeps clear of it, and swells downwards there.
+    let top = (cell.y + w * CLEAR + rest / 2.0 - side / 2.0).max(cell.y + w * CLEAR * 0.5);
+    (cell, rect(cell.cx() - side / 2.0, top, side, side))
+}
+/// How far the glass is from the upper edge of its cell, in widths of that.
+const CLEAR: f32 = 0.053;
+/// How far it has swollen. Without animations it is large at once.
+fn swollen(st: &State, n: usize) -> f32 {
+    st.desk.play.iter().find(|p| p.n == n).map_or(if st.desk.over == Some(n) { 1.0 } else { 0.0 }, |p| p.grow)
+}
+fn small_folder(ui: &mut Ui, card: &Card) {
+    let (st, c) = (ui.st, ui.c);
+    let play = st.desk.play.iter().find(|p| p.n == card.n);
+    let grow = swollen(st, card.n);
+    let (cell, q) = square(st, ui.p.area(), grow);
+    let i = &card.item;
+    let name = crate::views::start::desk_name(i);
+    // Windows gives clicks on what is not there at all to the desktop. The least there is, one step of 255, nobody can see.
+    ui.p.fill(cell, 0.0, Color::BLACK.alpha(1.2 / 255.0));
+    ui.spot(cell, name, q.w * 0.235, Act::Open(What::Folder(card.n)));
+    // Its name, like those of the icons around it.
+    let k = cell.w / 76.0;
+    let below = rect(cell.x - 5.0 * k, cell.y + cell.w * CLEAR + q.h / (1.0 + SWELL * grow) + 2.0 * k, cell.w + 10.0 * k, 18.0 * k);
+    let there = 1.0 - grow;
+    for (dy, dark) in [(1.2, 0.75), (0.6, 0.5), (0.0, 0.0)] {
+        let ink = if dark > 0.0 { Color::BLACK.alpha(dark * there) } else { Color::WHITE.alpha(there) };
+        ui.center(name, below.offset(0.0, dy * k), 12.0 * k, 400, ink);
+    }
+    if st.desk.open == Some(card.n) {
+        return;
+    }
+    let light = if c.dark { 0.10 } else { 0.22 };
+    ui.p.fill_gradient(q, q.w * 0.235, &[(0.0, Color::WHITE.alpha(light + 0.06 + 0.08 * grow)), (1.0, Color::WHITE.alpha(light + 0.08 * grow))], false);
+    ui.p.stroke(q, q.w * 0.235, 0.8 * k, Color::WHITE.alpha(0.24));
+    let slot = |n: usize, size: f32| {
+        let at = |n: usize| (FIRST + NEXT * n as f32) * q.w;
+        rect(q.x + at(n % 3) - size / 2.0, q.y + at(n / 3) - size / 2.0, size, size)
+    };
+    let land = play.and_then(|p| p.land).map(|l| 1.0 - (1.0 - l.clamp(0.0, 1.0)).powi(3));
+    let last = i.apps.len().saturating_sub(1);
+    for (n, id) in i.apps.iter().enumerate().take(9).filter(|(n, _)| land.is_none() || *n != last) {
+        ui.picture(&crate::state::IconRef::App(st.cfg.bar.icons.get(id).unwrap_or(id).clone()), slot(n, q.w * MINI));
+    }
+    // The newest one comes from where it was dropped, as large as it was there.
+    if let (Some(t), Some(id)) = (land, i.apps.last()) {
+        let (from, to) = (q.center(q.w * 0.84, q.w * 0.84), slot(last.min(8), q.w * MINI));
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        let r = rect(mix(from.x, to.x), mix(from.y, to.y), mix(from.w, to.w), mix(from.h, to.h));
+        ui.picture(&crate::state::IconRef::App(st.cfg.bar.icons.get(id).unwrap_or(id).clone()), r);
+    }
+}
+
+/// The glass of a folder is rounder than that of other cards, and its name stands below it.
+const FOLDER: f32 = 34.0;
+/// What of a card has glass behind it, and how round that is.
+pub fn glass_of(st: &State, card: &Card, a: Rect) -> (Rect, f32) {
+    if card.small_folder() && st.desk.open == Some(card.n) {
+        // It has become the window.
+        return (rect(a.x, a.y, 0.0, 0.0), 0.0);
+    }
+    glass_at(st, card, a)
+}
+/// The same while the folder is open: where it goes back to.
+pub fn glass_at(st: &State, card: &Card, a: Rect) -> (Rect, f32) {
+    if card.small_folder() {
+        let q = square(st, a, swollen(st, card.n)).1;
+        return (q, q.w * 0.235);
+    }
+    if card.item.kind == Kind::Lyrics && !super::player::to_show(st) {
+        // Nothing of it is there while nothing is sung.
+        return (rect(a.x, a.y, 0.0, 0.0), 0.0);
+    }
+    if card.item.kind == Kind::Folder {
+        (rect(a.x, a.y, a.w, a.h - desk::NAME), FOLDER)
+    } else {
+        (a, RADIUS)
+    }
+}
+/// Utility: apps in a folder, as phones have it. What does not fit is in the last place, in small, and that opens all of them.
+fn folder(ui: &mut Ui, card: &Card) {
+    let (st, c) = (ui.st, ui.c);
+    let (a, _) = glass_of(st, card, ui.p.area());
+    let i = &card.item;
+    let name = crate::views::start::desk_name(i);
+    // All that is not an app opens the folder, too.
+    ui.spot(ui.p.area(), name, FOLDER, Act::Open(What::Folder(card.n)));
+    if st.desk.over == Some(card.n) {
+        ui.p.fill(a, FOLDER, c.accent.alpha(0.16));
+        ui.p.stroke(a.inset(1.0, 1.0), FOLDER - 1.0, 2.5, c.accent);
+    }
+    // On the wallpaper, whatever that is like.
+    let below = rect(a.x, a.bottom() + 4.0, a.w, desk::NAME - 4.0);
+    for (dx, dy, dark) in [(0.0, 1.0, 0.55), (0.0, 0.0, 0.0)] {
+        let ink = if dark > 0.0 { Color::BLACK.alpha(dark) } else { Color::WHITE };
+        ui.center(name, below.offset(dx, dy), 13.0, 600, ink);
+    }
+    if i.apps.is_empty() {
+        ui.p.icon(g::APPS, rect(a.x, a.cy() - 30.0, a.w, 28.0), 24.0, c.dim);
+        return ui.center(tr("Drop apps here"), rect(a.x + 8.0, a.cy() + 4.0, a.w - 16.0, 20.0), 12.5, 400, c.dim);
+    }
+    let (cols, rows) = desk::cells(i.size);
+    let (large, small) = desk::shown(i.size, i.apps.len());
+    let inside = a.inset(15.0, 15.0);
+    let (w, h) = (inside.w / cols as f32, inside.h / rows as f32);
+    let one = w.min(h) * 0.84;
+    let at = |n: usize| rect(inside.x + (n % cols) as f32 * w, inside.y + (n / cols) as f32 * h, w, h).center(one, one);
+    for (n, id) in i.apps[..large].iter().enumerate() {
+        let r = at(n);
+        ui.picture(&crate::state::IconRef::App(st.cfg.bar.icons.get(id).unwrap_or(id).clone()), r.inset(one * 0.04, one * 0.04));
+        let s = ui.spot(r, &st.app_name(id), one * 0.24, Act::Launch(id.clone()));
+        s.alt = Act::Open(What::Menu(Menu::DeskApp(card.n, id.clone())));
+    }
+    if small > 0 {
+        let r = at(large);
+        ui.p.fill(r, one * 0.24, c.text.alpha(0.07));
+        crate::views::start::minis(ui, r.inset(one * 0.12, one * 0.12), i.apps[large..].iter().map(String::as_str));
+        ui.spot(r, &tr("Open {}").replacen("{}", name, 1), one * 0.24, Act::Open(What::Folder(card.n)));
+    }
+}
+
 // Arranging.
 
 /// Where the button that takes a card away is, and the corner that changes its size.
@@ -609,6 +777,8 @@ pub fn kind_name(k: Kind) -> &'static str {
         Kind::Batteries => tr("Batteries"),
         Kind::Power => tr("Power"),
         Kind::Picture => tr("Picture"),
+        Kind::Folder => tr("App folder"),
+        Kind::Lyrics => tr("Lyrics"),
     }
 }
 fn kind_glyph(k: Kind) -> char {
@@ -624,11 +794,13 @@ fn kind_glyph(k: Kind) -> char {
         Kind::Batteries => g::BATTERY[8],
         Kind::Power => g::POWER,
         Kind::Picture => g::PICTURE,
+        Kind::Folder => g::APPS,
+        Kind::Lyrics => super::player::LYRICS,
     }
 }
 
 /// What can be added, and the way out.
-pub const TOOLS: (f32, f32) = (980.0, 118.0);
+pub const TOOLS: (f32, f32) = (1140.0, 118.0);
 pub fn tools(ui: &mut Ui) {
     let c = ui.c;
     let mut a = ui.p.area().inset(16.0, 12.0);
@@ -642,5 +814,27 @@ pub fn tools(ui: &mut Ui) {
         ui.p.icon(kind_glyph(*k), rect(r.x, r.y + 5.0, r.w, 24.0), 16.0, c.text);
         ui.center(kind_name(*k), rect(r.x + 3.0, r.y + 31.0, r.w - 6.0, 16.0), 11.0, 400, c.dim);
         ui.spot(r, kind_name(*k), 11.0, Act::Desk(Do::Add(*k)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Utility: nothing of a folder is cut off in the first row, at rest or swollen, on any size of icons.
+    #[test]
+    fn a_folder_keeps_clear_of_the_edge_of_the_screen() {
+        let mut st = crate::render::demo(true, None, None);
+        for (icon, cell) in [(48.0, (76.0, 99.0)), (32.0, (76.0, 85.0)), (96.0, (116.0, 150.0))] {
+            st.desk.icon = icon / cell.0;
+            let all = rect(0.0, 0.0, cell.0 * (1.0 + 2.0 * FRINGE), cell.1 + 2.0 * cell.0 * FRINGE);
+            for grow in [0.0, 0.5, 1.0] {
+                let (c, q) = square(&st, all, grow);
+                assert!(q.y >= c.y + 1.9, "{icon} {grow}: {} above", q.y - c.y);
+                assert!(q.x >= 0.0 && q.right() <= all.w && q.bottom() <= all.h, "{icon} {grow}");
+            }
+            let (c, q) = square(&st, all, 0.0);
+            assert!(q.y >= c.y + 3.9 && (q.w - icon).abs() < icon * 0.07, "as large as an icon");
+        }
     }
 }

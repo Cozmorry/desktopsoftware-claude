@@ -7,6 +7,7 @@ pub mod home;
 pub mod letters;
 pub mod menu;
 pub mod notch;
+pub mod player;
 pub mod quick;
 pub mod settings;
 pub mod start;
@@ -51,6 +52,8 @@ pub mod topic {
     pub const PLAYERS: u32 = 1 << 24;
     pub const VOICE: u32 = 1 << 25;
     pub const DOWNLOADS: u32 = 1 << 26;
+    /// Utility: the next word of a song.
+    pub const WORDS: u32 = 1 << 27;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -59,6 +62,7 @@ pub fn title(st: &State, w: &What) -> String {
     use smooth_core::i18n::tr;
     match w {
         What::Home => tr("Home").into(),
+        What::Day => tr("Calendar").into(),
         What::Start => tr("Start").into(),
         What::Code => tr("Login code").into(),
         What::Clips => tr("Clipboard").into(),
@@ -76,6 +80,8 @@ pub fn title(st: &State, w: &What) -> String {
         What::Tip(t) => t.clone(),
         What::Note => tr("Notification island").into(),
         What::Card(c) => desk::kind_name(c.item.kind).into(),
+        What::Player => tr("Now playing").into(),
+        What::Folder(n) => st.desk_folder(*n).map_or(String::new(), |i| start::desk_name(i).into()),
         What::Notch(f) => notch::title(st, f),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
     }
@@ -99,6 +105,8 @@ pub fn topics(w: &What) -> u32 {
         // It knows by itself when it would look different.
         What::Notch(_) => ALL,
         What::Island(I::Voice) => VOICE,
+        What::Island(I::Music) => MEDIA | ICONS,
+        What::Player | What::Widget(I::Music) => MEDIA | WORDS | SOUND | ICONS | VIEW,
         What::Widget(I::Voice) => VOICE | ICONS | VIEW,
         What::Island(I::Find) => 0,
         What::Widget(I::Find) => VIEW | EDIT | ICONS | SEARCH | APPS,
@@ -111,7 +119,9 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
         What::Widget(_) => VIEW,
         What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
+        What::Day => NOTES | ICONS | AGENDA | CLOCK | EDIT | VIEW | WEATHER,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
+        What::Folder(_) => ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
         What::Shot => PILL | LISTS | ICONS | VIEW,
@@ -171,7 +181,11 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Home => ("home".into(), format!("{:?}", st.tab)),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
-        What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
+        What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), format!("{:?}", st.start_folder)),
+        // Another song fades in, and so do its words.
+        What::Player | What::Widget(I::Music) => {
+            (format!("player{}{}", st.cfg.home.lyrics, st.track.as_ref().map_or("", |t| t.title.as_str())), st.lyrics.as_ref().map_or("?".into(), |l| format!("{}{}", l.timed, l.lines.len())))
+        }
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Settings(_) if !st.draft(Field::Setting).trim().is_empty() => ("settings".into(), "find".into()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
@@ -191,10 +205,13 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
         What::Island(i) => bar::size(st, sh, ctx, *i),
         What::Home => home::size(st, ctx),
+        What::Day => home::day_size(st, ctx),
         What::Start => start::size(st, ctx),
         What::Code => bar::CODE_SIZE,
         What::Note => bar::note_size(st, sh),
         What::Card(c) => desk::size(st, sh, c),
+        What::Folder(n) => start::desk_size(st, ctx, *n),
+        What::Player | What::Widget(smooth_core::config::Island::Music) => (player::SIZE.0, player::SIZE.1.min(ctx.h - 90.0)),
         What::Notch(f) => notch::size(st, sh, f),
         What::Clips => clips::size(ctx),
         What::Shot => clips::shot_size(st),
@@ -221,7 +238,13 @@ pub fn slide(st: &State, a: &What, b: &What) -> f32 {
         Some((st.cfg.bar.group_of(i)?, st.cfg.bar.order.iter().position(|o| *o == i)?))
     };
     match (at(a), at(b)) {
-        (Some(a), Some(b)) if a.0 == b.0 && a.1 != b.1 => if b.1 > a.1 { 1.0 } else { -1.0 },
+        (Some(a), Some(b)) if a.0 == b.0 && a.1 != b.1 => {
+            if b.1 > a.1 {
+                1.0
+            } else {
+                -1.0
+            }
+        }
         _ => 0.0,
     }
 }
@@ -241,6 +264,7 @@ pub fn radius(w: &What, h: f32) -> f32 {
         What::Card(c) => c.radius(),
         What::Notch(f) => notch::radius(f),
         What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
+        What::Folder(_) => 50.0,
         _ => 28.0,
     }
 }
@@ -249,10 +273,13 @@ pub fn draw(ui: &mut Ui, w: &What) {
     match w {
         What::Island(i) => bar::draw(ui, *i),
         What::Home => home::draw(ui),
+        What::Day => home::day_draw(ui),
         What::Start => start::draw(ui),
         What::Code => bar::code(ui),
         What::Note => bar::note(ui),
         What::Card(c) => desk::draw(ui, c),
+        What::Folder(n) => start::desk_draw(ui, *n),
+        What::Player | What::Widget(smooth_core::config::Island::Music) => player::draw(ui),
         What::Notch(f) => notch::draw(ui, f),
         What::Clips => clips::draw(ui),
         What::Shot => clips::shot(ui),
@@ -278,8 +305,11 @@ pub fn draw(ui: &mut Ui, w: &What) {
 pub fn body(ui: &mut Ui, w: &What) {
     match w {
         What::Home => home::body(ui),
+        What::Day => home::day_body(ui),
         What::Start => start::body(ui),
         What::Clips => clips::body(ui),
+        What::Folder(n) => start::desk_body(ui, *n),
+        What::Player | What::Widget(smooth_core::config::Island::Music) => player::body(ui),
         What::Quick(q) => quick::body(ui, *q),
         What::Settings(p) => settings::body(ui, *p),
         What::Update => update::body(ui),

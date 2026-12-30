@@ -155,6 +155,8 @@ pub enum Island {
     Downloads,
     /// Utility: the games of Steam. Only there where Steam is installed.
     Steam,
+    /// Utility: the cover of what is playing, as a round button. Without music it takes no room.
+    Music,
 }
 
 impl Island {
@@ -178,6 +180,7 @@ impl Island {
         Island::Find,
         Island::Downloads,
         Island::Steam,
+        Island::Music,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
@@ -221,16 +224,8 @@ pub enum DownloadSource {
     Browsers,
 }
 impl DownloadSource {
-    pub const ALL: &'static [DownloadSource] = &[
-        DownloadSource::Steam,
-        DownloadSource::Epic,
-        DownloadSource::Ea,
-        DownloadSource::Ubisoft,
-        DownloadSource::BattleNet,
-        DownloadSource::Gog,
-        DownloadSource::Store,
-        DownloadSource::Browsers,
-    ];
+    pub const ALL: &'static [DownloadSource] =
+        &[DownloadSource::Steam, DownloadSource::Epic, DownloadSource::Ea, DownloadSource::Ubisoft, DownloadSource::BattleNet, DownloadSource::Gog, DownloadSource::Store, DownloadSource::Browsers];
 }
 
 /// Utility.
@@ -307,6 +302,12 @@ pub struct Look {
 pub struct Bar {
     pub edge: Edge,
     pub order: Vec<Island>,
+    /// Utility: the parts of the bar that cannot be taken out of `order`, each with a switch. Without the first, the pill comes
+    /// only for what it has to say, and goes again.
+    pub show_pill: bool,
+    pub show_weather: bool,
+    pub show_quick: bool,
+    pub show_clock: bool,
     /// Utility: islands that came later were put on the bar once: this many times so far. Whoever takes them off again keeps them off.
     pub offered: u32,
     /// Utility: several islands share one glass, as sections of it.
@@ -347,7 +348,13 @@ pub struct Bar {
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
     pub icons: BTreeMap<String, String>,
-    pub start_pins: Option<Vec<String>>,
+    pub start_pins: Option<crate::start::StartPins>,
+    /// Utility: the folders among all apps in Start.
+    pub all_folders: crate::start::StartPins,
+    /// Utility: what is on the Start button: empty for the drops of Smooth, `windows`, `dots`, or the path of a picture.
+    pub start_icon: String,
+    /// Utility: the Start button and the Windows key open the Start menu of Windows.
+    pub windows_start: bool,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
     /// Utility: tray icons come to the bar by themselves.
@@ -446,6 +453,14 @@ fn same_tray_icon(a: &str, b: &str) -> bool {
 }
 
 impl Bar {
+    /// Utility: has the user taken this one off, although its place is kept?
+    pub fn hides(&self, i: Island) -> bool {
+        match i {
+            Island::Pill => !self.show_pill,
+            Island::Status => !(self.show_weather || self.show_quick || self.show_clock),
+            _ => false,
+        }
+    }
     /// Utility: the group this island is a section of.
     pub fn group_of(&self, i: Island) -> Option<usize> {
         self.groups.iter().position(|g| self.combine && g.contains(&i))
@@ -518,6 +533,9 @@ pub struct Home {
     pub notifications: bool,
     pub calendar: bool,
     pub focus_minutes: i64,
+    /// Utility: the words of what is playing. They come from lrclib.net, which gets title and artist, so this is off until
+    /// somebody switches it on.
+    pub lyrics: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -533,6 +551,8 @@ pub struct SearchCfg {
     pub engine: Engine,
     pub files: bool,
     pub recent: bool,
+    /// Utility: the apps that were used last, before everything else.
+    pub recent_apps: bool,
     /// Every app below the pins in Start; without it the search still finds them.
     pub all_apps: bool,
     /// Utility: the browser of the search button, by `browsers::Kind::id`. Empty: it asks.
@@ -666,7 +686,11 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             order: vec![Disk, Memory, Find, Pill, Apps, Cpu, Downloads, Voice, Tray, Status, Ai, Steam, ShowDesktop],
-            offered: 2,
+            show_pill: true,
+            show_weather: true,
+            show_quick: true,
+            show_clock: true,
+            offered: 3,
             combine: false,
             groups: vec![vec![Disk, Memory, Cpu]],
             all_screens: true,
@@ -692,6 +716,9 @@ impl Default for Bar {
             hidden_apps: vec![],
             icons: BTreeMap::new(),
             start_pins: None,
+            all_folders: Default::default(),
+            start_icon: String::new(),
+            windows_start: false,
             tray_pins: vec![],
             tray_auto: true,
             tray_off: vec![],
@@ -701,7 +728,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
+        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25, lyrics: false }
     }
 }
 impl Default for WeatherCfg {
@@ -711,12 +738,24 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, browser: String::new(), window: WebSize::Medium }
+        Self { engine: Engine::Google, files: true, recent: true, recent_apps: true, all_apps: true, browser: String::new(), window: WebSize::Medium }
     }
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![], island: false, island_size: NoteSize::Auto, island_on: NoteOn::Active, island_speed: NoteSpeed::Smooth }
+        Self {
+            do_not_disturb: false,
+            in_pill: true,
+            codes: true,
+            seconds: 6,
+            agents: Agents::Off,
+            shots: true,
+            muted: vec![],
+            island: false,
+            island_size: NoteSize::Auto,
+            island_on: NoteOn::Active,
+            island_speed: NoteSpeed::Smooth,
+        }
     }
 }
 impl Default for Games {
@@ -818,6 +857,14 @@ impl Config {
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
         self.desktop.repair();
         self.notch.repair();
+        if !matches!(self.bar.start_icon.as_str(), "" | "windows" | "dots") && (!crate::desk::photo(&self.bar.start_icon)) {
+            self.bar.start_icon.clear();
+        }
+        if let Some(p) = &mut self.bar.start_pins {
+            p.repair();
+        }
+        self.bar.all_folders.repair();
+        self.bar.all_folders = std::mem::take(&mut self.bar.all_folders).only_folders();
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
@@ -868,6 +915,11 @@ impl Config {
                     self.bar.put(i);
                 }
             }
+            // Whoever has the music at the top of the screen has none on the bar. Everybody else has it in the pill already.
+            if Config::offered(text) < 3 && self.notch.takes(crate::notch::Activity::Music) && !self.bar.order.contains(&Island::Music) {
+                self.bar.put(Island::Music);
+            }
+            self.bar.gather();
             self.bar.offered = Bar::default().offered;
         }
         self
@@ -973,9 +1025,16 @@ mod tests {
         assert_eq!(Config::parse(&text).offer(&text).bar.order, c.bar.order);
         assert_eq!(Config::parse("").offer("").bar.order, Bar::default().order);
         // Whoever has had some of them already gets only what is new since then.
-        let some = text.replace("offered = 2", "offered = 1").replace("\n    \"steam\",", "");
+        let some = text.replace("offered = 3", "offered = 1").replace("\n    \"steam\",", "");
         let order = Config::parse(&some).offer(&some).bar.order;
         assert!(order.contains(&Steam) && !order.contains(&Find) && !order.contains(&Voice), "{order:?}");
+        // The button of the music comes by itself only where the island at the top has taken the music from the bar.
+        assert!(!order.contains(&Music));
+        let top = "[bar]\noffered = 2\ncombine = true\norder = [\"pill\", \"apps\", \"status\", \"steam\", \"show-desktop\"]\ngroups = [[\"pill\", \"apps\", \"status\", \"steam\", \"show-desktop\"]]\n[notch]\non = true";
+        let c = Config::parse(top).offer(top);
+        assert!(c.bar.order.contains(&Music) && c.bar.group_of(Music).is_none(), "on its own, beside the others");
+        let at = c.bar.order.iter().position(|i| *i == Music).unwrap();
+        assert!(at == 0 || at == c.bar.order.len() - 1, "it does not part the others: {:?}", c.bar.order);
     }
 
     #[test]
@@ -1134,5 +1193,23 @@ mod tests {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+
+    /// Utility: folders among all apps are still there after a start, next to what comes after them in the file.
+    #[test]
+    fn folders_among_all_apps_are_kept() {
+        use crate::start::{Folder, Pin, StartPins, AMONG_ALL};
+        let folder = |id, name: &str, apps: [&str; 2]| Pin::Folder(Folder { id, name: name.into(), apps: apps.map(String::from).to_vec() });
+        let mut c = Config::default();
+        c.bar.start_pins = Some(StartPins(vec![Pin::App("a".into()), folder(1, "Office", ["b", "c"])]));
+        c.bar.all_folders = StartPins(vec![folder(AMONG_ALL, "Work", ["a", "b"]), folder(AMONG_ALL + 1, "Pr\"ace\n", ["c", "d"])]);
+        c.bar.start_icon = "windows".into();
+        c.bar.tray_pins = vec!["x".into()];
+        let back = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert_eq!((&back.bar.all_folders, &back.bar.start_pins, &back.bar.start_icon, &back.bar.tray_pins), (&c.bar.all_folders, &c.bar.start_pins, &c.bar.start_icon, &c.bar.tray_pins));
+        // One made by hand with a number of the pins gets one of its own, and an app alone is no folder.
+        let odd = Config::parse("[bar]\nall_folders = [\"x\", { id = 1, name = \"n\", apps = [\"a\", \"b\"] }]\n");
+        assert_eq!(odd.bar.all_folders.folders().map(|f| f.id).collect::<Vec<_>>(), [AMONG_ALL]);
+        assert_eq!(odd.bar.all_folders.0.len(), 1);
     }
 }

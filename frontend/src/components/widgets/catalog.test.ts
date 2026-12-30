@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cleanCalendar, cleanGithub, cleanPath, ISLANDS, islandInfo, moveIsland, partsFor, toggleIsland } from './catalog';
+import { WIDGET_DEFAULTS } from '../../lib/widgetDefaults';
+import { cleanCalendar, cleanGithub, cleanPath, ISLANDS, isShown, islandInfo, moveIsland, partsFor, toggleIsland } from './catalog';
 
 describe('widget catalog', () => {
   it('adds and removes islands without touching the rest', () => {
@@ -31,6 +32,15 @@ describe('widget catalog', () => {
   it('has the three fixed islands and copes with unknown ones', () => {
     expect(ISLANDS.filter((island) => island.fixed).map((island) => island.id)).toEqual(['status', 'pill', 'apps']);
     expect(islandInfo('moon').label).toBe('moon');
+  });
+
+  it('tells what is seen of the parts that keep their place', () => {
+    expect(isShown('pill', WIDGET_DEFAULTS)).toBe(true);
+    expect(isShown('pill', { ...WIDGET_DEFAULTS, showPill: false })).toBe(false);
+    expect(isShown('status', { ...WIDGET_DEFAULTS, showWeather: false, showQuick: false })).toBe(true);
+    expect(isShown('status', { ...WIDGET_DEFAULTS, showWeather: false, showQuick: false, showClock: false })).toBe(false);
+    expect(isShown('apps', WIDGET_DEFAULTS)).toBe(true);
+    expect(isShown('github', WIDGET_DEFAULTS)).toBe(false);
   });
 
   it('mentions battery and power saving on laptops only', () => {

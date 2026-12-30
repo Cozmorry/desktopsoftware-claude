@@ -147,8 +147,7 @@ fn notify_if_backgrounded(app: &AppHandle, title: &str, body: &str) {
     }
     let focused = app
         .get_webview_window("main")
-        .and_then(|window| window.is_focused().ok())
-        .unwrap_or(true);
+        .is_some_and(|window| window.is_focused().unwrap_or(true));
     if focused {
         return;
     }

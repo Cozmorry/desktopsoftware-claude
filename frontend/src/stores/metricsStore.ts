@@ -14,6 +14,8 @@ interface MetricsState {
   diskReadHistory: number[];
   diskWriteHistory: number[];
   push: (snapshot: SystemSnapshot) => void;
+  /** Samples from before the page opened. They count only while there are none yet. */
+  begin: (samples: SystemSnapshot[]) => void;
   /** Whether the window can be seen. While it can't, samples wait and nothing is painted. */
   setWatched: (watched: boolean) => void;
 }
@@ -39,18 +41,17 @@ function added(state: MetricsState, samples: SystemSnapshot[]): Partial<MetricsS
   };
 }
 
+const EMPTY = { cpuHistory: [], ramHistory: [], rxHistory: [], txHistory: [], diskReadHistory: [], diskWriteHistory: [] };
+
 export const useMetricsStore = create<MetricsState>((set) => ({
   latest: null,
-  cpuHistory: [],
-  ramHistory: [],
-  rxHistory: [],
-  txHistory: [],
-  diskReadHistory: [],
-  diskWriteHistory: [],
+  ...EMPTY,
   push: (snapshot) => {
     if (watched) set((state) => added(state, [snapshot]));
     else waiting = [...waiting, snapshot].slice(-HISTORY_CAPACITY);
   },
+  // One that came live before this answer is the newest of these, too.
+  begin: (samples) => set((state) => (state.cpuHistory.length > 1 ? state : { ...state, ...added({ ...state, ...EMPTY }, samples) })),
   setWatched: (now) => {
     watched = now;
     if (!now || waiting.length === 0) return;

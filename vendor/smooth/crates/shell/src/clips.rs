@@ -39,6 +39,8 @@ pub struct Taking {
     /// The picture itself, if it is one.
     face: Option<Rc<Bitmap>>,
     pub at: (i32, i32),
+    /// Utility: an app on its way out of this folder.
+    app: Option<(usize, String)>,
     when: Instant,
     /// How fast it goes to the right, in pixels a second, and how far it leans for that.
     speed: f32,
@@ -435,7 +437,28 @@ impl App {
             self.stop_flight();
             self.dirty |= topic::PILL;
         }
-        self.taking = Some(Taking { id, look: Bitmap::new(pw, ph, bgra), size: (w, h), face, at: self.pointer(), when: Instant::now(), speed: 0.0, lean: 0.0 });
+        self.taking = Some(Taking { id, look: Bitmap::new(pw, ph, bgra), size: (w, h), face, at: self.pointer(), app: None, when: Instant::now(), speed: 0.0, lean: 0.0 });
+        self.aside();
+        self.hang();
+        if self.run.hands_off || !take::start(&self.link, load) {
+            self.taken(false);
+        }
+    }
+    /// Utility: an app is dragged out of a folder of the desktop. The folder closes, and the desktop takes the app.
+    pub fn take_app(&mut self, n: usize, id: String, scale: f32) {
+        let load = if smooth_platform::deskfolders::kept(&id) { Load::Shortcut(id.clone()) } else { Load::App(id.clone()) };
+        let side = 54.0;
+        let px = (side * scale).ceil() as u32;
+        let (st, monitor) = (&self.st, self.st.monitor);
+        let drawn = self.gfx.offscreen(px, px, scale, |p| {
+            let a = p.area();
+            let ui = Ui::new(p, st, crate::ui::Ctx { apps: 0, monitor, w: side, h: side });
+            ui.picture(&IconRef::App(st.cfg.bar.icons.get(&id).unwrap_or(&id).clone()), a.inset(2.0, 2.0));
+        });
+        let Ok(bgra) = drawn else { return };
+        win::capture(None);
+        self.close(false);
+        self.taking = Some(Taking { id: u64::MAX, look: Bitmap::new(px, px, bgra), size: (side, side), face: None, at: self.pointer(), app: Some((n, id)), when: Instant::now(), speed: 0.0, lean: 0.0 });
         self.aside();
         self.hang();
         if self.run.hands_off || !take::start(&self.link, load) {
@@ -479,6 +502,9 @@ impl App {
     pub fn taken(&mut self, yes: bool) {
         let Some(t) = self.taking.take() else { return };
         self.cancel(Tick::Level);
+        if let Some((n, id)) = t.app.clone().filter(|_| yes) {
+            self.desk_do(crate::desk::Do::Take(n, id));
+        }
         let shot = self.st.shot.filter(|s| s.id == t.id);
         // A screenshot nobody wanted returns to the pill.
         let back = t.face.filter(|_| shot.is_some() && !yes && !self.motion.flight().is_zero());

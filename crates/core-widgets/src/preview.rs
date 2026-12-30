@@ -20,6 +20,7 @@ use crate::WidgetError;
 const VIEWS: &[&str] = &[
     "bar",
     "home",
+    "day",
     "notes",
     "month",
     "start",
@@ -33,6 +34,7 @@ const VIEWS: &[&str] = &[
     "widget-taskmanager",
     "widget-batteries",
     "widget-voice",
+    "widget-music",
     "widget-search",
     "widget-downloads",
     "widget-downloads-many",

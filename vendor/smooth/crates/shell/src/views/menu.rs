@@ -7,6 +7,7 @@ use smooth_compose::painter::Shared;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
 use smooth_core::removal::{self, Remove};
+use smooth_core::start::Tile;
 use smooth_core::stash::StashKind;
 
 struct Item {
@@ -94,17 +95,46 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 ),
             ]
         }
-        Menu::StartApp(id) => {
+        Menu::StartApp(id) | Menu::AllApp(id) => {
+            let all = matches!(m, Menu::AllApp(_));
             let [run, pins, gone] = search::with_app(st, id);
             let mut v = vec![i(g::WINDOW, tr("Open"), Act::Launch(id.clone()))];
             v.extend(private(st, id).map(Some));
             v.extend(run.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
+            v.push(None);
+            // Utility: what dragging does, for the keyboard and for fingers, and the folders on the desktop.
+            let start = st.tiles_of(all);
+            let into = |to: Tile| if all { Act::AllGroup(id.clone(), to) } else { Act::Group(id.clone(), to) };
+            if let Some(f) = st.start_folder().filter(|f| f.apps.contains(id)) {
+                v.push(i(g::BACK, tr("Move out of the folder"), Act::MoveOut(f.id, id.clone())));
+            } else {
+                v.extend(start.folders().take(4).map(|f| i(g::FOLDER, &tr("Move to {}").replacen("{}", &f.name, 1), into(Tile::Folder(f.id)))));
+                if let Some(next) = start.neighbour(id) {
+                    v.push(i(g::ADD, &tr("New folder with {}").replacen("{}", &st.app_name(next), 1), into(Tile::App(next.into()))));
+                }
+            }
+            v.extend(desk_folders(st, id));
             v.push(None);
             v.extend(pins.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
             if !gone.is_empty() {
                 v.push(None);
                 v.extend(gone.into_iter().map(|(glyph, label, act)| bad(glyph, label, act)));
             }
+            v
+        }
+        Menu::StartFolder(id) => vec![
+            i(g::FOLDER, tr("Open"), Act::StartTile(Tile::Folder(*id))),
+            i(g::EDIT, tr("Rename"), Act::EditFolder(*id)),
+            i(g::SCREEN, tr("Put it on the desktop"), Act::FolderToDesk(*id)),
+            None,
+            i(g::APPS, tr("Take it apart"), Act::Ungroup(*id)),
+        ],
+        Menu::DeskApp(n, id) => {
+            use crate::desk::Do;
+            let mut v = vec![i(g::WINDOW, tr("Open"), Act::Launch(id.clone()))];
+            v.extend(search::place(st, id).map(|(glyph, label, act)| i(glyph, label, act)));
+            v.push(i(g::BACK, tr("Move to the front"), Act::Desk(Do::First(*n, id.clone()))));
+            v.extend([None, i(g::UNPIN, tr("Take out of the folder"), Act::Desk(Do::Take(*n, id.clone())))]);
             v
         }
         Menu::Uninstall(id) => {
@@ -124,6 +154,8 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
                 i(g::APPS, tr("What is on the bar"), Act::Open(What::Settings(Page::Bar))),
                 i(g::BRUSH, tr("Glass behind the whole bar"), Act::Open(What::Menu(Menu::Shelf))),
+                i(g::APPS, tr("Icon of the Start button"), Act::Open(What::Menu(Menu::StartIcon))),
+                i(g::ADD, tr("New app folder on the desktop"), Act::Desk(crate::desk::Do::NewFolder(String::new(), vec![]))),
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Open(What::Widget(smooth_core::config::Island::TaskManager))),
                 i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
@@ -136,6 +168,12 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             use smooth_core::config::Shelf;
             let line = |s: Shelf, label: &str| i(if st.cfg.bar.shelf == s { g::CHECK } else { NONE }, label, Act::Set(std::rc::Rc::new(move |c| c.bar.shelf = s)));
             vec![line(Shelf::Maximised, tr("Maximised")), line(Shelf::Open, tr("Window open")), line(Shelf::Always, tr("Always")), line(Shelf::Never, tr("Never"))]
+        }
+        Menu::StartIcon => {
+            let now = st.cfg.bar.start_icon.as_str();
+            let line = |is: &'static str, label: &str| i(if now == is { g::CHECK } else { NONE }, label, Act::Set(std::rc::Rc::new(move |c| c.bar.start_icon = is.into())));
+            let own = !matches!(now, "" | "windows" | "dots");
+            vec![line("", "Smooth"), line("windows", "Windows"), line("dots", tr("Dots")), i(if own { g::CHECK } else { g::PICTURE }, tr("Choose a picture"), Act::StartPicture)]
         }
         Menu::Language => {
             let now = st.cfg.general.language.as_str();
@@ -193,6 +231,10 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend(styles.map(|(s, name)| one(card.style == s, name, Do::Style(*n, s))));
             match card.kind {
                 Kind::Clock => v.extend([None, one(card.seconds, tr("Show seconds"), Do::Seconds(*n))]),
+                Kind::Folder => {
+                    let open = [i(g::FOLDER, tr("Open"), Act::Open(What::Folder(*n))), i(g::EDIT, tr("Rename"), Act::Desk(Do::Rename(*n))), None];
+                    v.splice(0..0, open);
+                }
                 Kind::Picture => v.extend([None, i(g::PICTURE, tr("Choose a picture"), Act::Desk(Do::Choose(*n)))]),
                 _ => {}
             }
@@ -261,6 +303,16 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
 }
 
 /// Utility: a private window, for apps that are browsers.
+/// Utility: into which folders on the desktop an app can go, and a new one there.
+fn desk_folders(st: &State, id: &str) -> Vec<Option<Item>> {
+    use crate::desk::Do;
+    use smooth_core::desk::Kind;
+    let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
+    let all = st.cfg.desktop.items.iter().enumerate().filter(|(_, x)| st.cfg.desktop.on && x.kind == Kind::Folder && !x.apps.iter().any(|a| a == id));
+    let mut v: Vec<_> = all.take(4).map(|(n, x)| i(g::SCREEN, &tr("To {} on the desktop").replacen("{}", crate::views::start::desk_name(x), 1), Act::Desk(Do::Put(n, vec![id.into()])))).collect();
+    v.push(i(g::ADD, tr("New folder on the desktop"), Act::Desk(Do::NewFolder(String::new(), vec![id.into()]))));
+    v
+}
 fn private(st: &State, id: &str) -> Option<Item> {
     let (kind, exe) = crate::web::browser_of(st, id)?;
     smooth_platform::browsers::private_switch(kind.family)?;
@@ -409,5 +461,30 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
         }
         q.cut_left(12.0);
         ui.text(&i.label, q, 13.0, 400, col);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What dragging does can also be chosen: each list has its own folders.
+    #[test]
+    fn an_app_goes_into_a_folder_of_its_own_list() {
+        let mut st = crate::render::demo(true, None, None);
+        let ids: Vec<String> = st.apps.iter().map(|a| a.id.clone()).collect();
+        let mut all = st.all_tiles();
+        all.new_folder("Tools", ids[..2].to_vec());
+        st.cfg.bar.all_folders = all.only_folders();
+        let folder = st.cfg.bar.all_folders.folders().next().unwrap().id;
+        let acts = |st: &State, m: Menu| items(st, 1, &m).into_iter().flatten().map(|i| i.act).collect::<Vec<_>>();
+        let of_all = acts(&st, Menu::AllApp(ids[3].clone()));
+        assert!(of_all.iter().any(|a| matches!(a, Act::AllGroup(id, Tile::Folder(f)) if *id == ids[3] && *f == folder)));
+        assert!(of_all.iter().any(|a| matches!(a, Act::AllGroup(_, Tile::App(_)))), "and a new one with the next app");
+        assert!(!of_all.iter().any(|a| matches!(a, Act::Group(..))));
+        assert!(!acts(&st, Menu::StartApp(ids[3].clone())).iter().any(|a| matches!(a, Act::AllGroup(..))));
+        // In the open folder there is the way out of it.
+        st.start_folder = Some(folder);
+        assert!(acts(&st, Menu::AllApp(ids[0].clone())).iter().any(|a| matches!(a, Act::MoveOut(f, id) if *f == folder && *id == ids[0])));
     }
 }

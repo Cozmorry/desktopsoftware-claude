@@ -90,11 +90,22 @@ const TABS = [
 ] as const;
 
 /**
+ * What the pill opens: without the calendar and the notifications while the
+ * clock has those. The same rule as in the widgets (`State::day`).
+ */
+export function behindThePill<T extends WidgetOptions>(options: T): T {
+  const { showPill, showClock, music, timer, stash, todo, calendar, notifications } = options;
+  const shared = showPill && showClock && (music || timer || stash || todo) && (calendar || notifications);
+  return shared ? { ...options, calendar: false, notifications: false } : options;
+}
+
+/**
  * The parts of the home panel that are switched on, cut out of the painted
  * one at the places its buttons give away. `tabs` is set when not all three
  * lists are on, so the strip above them has to be drawn, before band `at`.
  */
-export function homeBands(layers: Rendering['layers'], options: WidgetOptions): { bands: Band[]; tabs: { labels: string[]; at: number } | null } | null {
+export function homeBands(layers: Rendering['layers'], all: WidgetOptions): { bands: Band[]; tabs: { labels: string[]; at: number } | null } | null {
+  const options = behindThePill(all);
   const home = layers.home;
   const spot = (name: string) => home?.spots.find((item) => item.name.startsWith(name))?.at;
   const [player, timer, stash, week] = [spot('Another player'), spot('Set a timer'), spot('Stash'), spot('Later')];

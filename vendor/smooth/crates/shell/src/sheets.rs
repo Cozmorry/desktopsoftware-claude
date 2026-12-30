@@ -44,15 +44,21 @@ pub struct Look {
 impl Look {
     /// How much of a window itself stays, 0–255. A menu is always the one that is read.
     fn cover(&self, h: isize, used: isize) -> u8 {
-        glassed::cover(self.tint, self.text, h == used || glassed::is_menu(h))
+        let cover = glassed::cover(self.tint, self.text, h == used || glassed::is_menu(h));
+        // Whoever wants more glass than anything else gets it everywhere.
+        if self.text != GlassText::Glass && glassed::is_own_style(h) {
+            glassed::cover_quiet(cover)
+        } else {
+            cover
+        }
     }
-    fn tone(&self, dark: Option<bool>) -> Tone {
+    fn tone(&self, dark: Option<bool>, quiet: bool) -> Tone {
         let glow = match self.text {
             GlassText::Glass => 0.9,
             GlassText::Balanced => 0.2,
             GlassText::Clear => -0.4,
         };
-        Tone { dark: dark.unwrap_or(self.dark), glow }
+        Tone { dark: dark.unwrap_or(self.dark), glow, quiet }
     }
 }
 
@@ -104,8 +110,9 @@ impl Sheet {
     /// Fit the glass to what has been seen.
     fn fit(&mut self, gfx: &Gfx, look: &Look, walls: &[Wall], anew: bool) {
         let dark = Some(self.seen.load(Relaxed)).filter(|s| *s != UNSEEN).map(|s| s == 1);
-        let tone = Some(look.tone(dark));
-        if (anew || tone != self.tone) && self.pane.style(gfx, look.tone(dark), walls).is_ok() {
+        let new = look.tone(dark, look.text != GlassText::Glass && glassed::is_own_style(self.front));
+        let tone = Some(new);
+        if (anew || tone != self.tone) && self.pane.style(gfx, new, walls).is_ok() {
             self.tone = tone;
             if let Some(p) = self.place {
                 let _ = self.pane.place(p.x, p.y);

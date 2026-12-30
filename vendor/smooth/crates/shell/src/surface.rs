@@ -4,11 +4,12 @@ use crate::state::{Field, State, What};
 use crate::ui::{draw_sprite, Countdown, Ctx, Drawn, Out, ScrollBar, Spot, Sprite, Ui, LANE};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
-use smooth_compose::parts::{glide, soft_edges, Arc, Caret, Frame, Lens, Marquee, Wave};
+use smooth_compose::parts::{glide, push, soft_edges, Arc, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
 use smooth_core::config::Edge;
+use smooth_core::start::{Target, Tile, Zone};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Spring};
 use std::collections::{BTreeMap, HashMap};
@@ -55,6 +56,40 @@ pub enum Place {
     Body(usize),
 }
 
+/// How long a list goes on after a finger has pushed it, in seconds: by then it has lost two thirds of its speed.
+const PUSHED: f32 = 0.3;
+/// What a finger does to a list.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pull {
+    /// It has come down.
+    Stop,
+    By(f32),
+    /// Lifted while it was moving this fast.
+    Push(f32),
+}
+
+/// Leave some room around the picture for the shadow of a folder.
+const DRAG_SIZE: f32 = views::start::ICON_SIZE + 8.0;
+/// Utility, from Smooth 0.7.0: one small layer follows the pointer without repainting the grid. Losing the mouse drops it, too.
+pub struct DragIcon {
+    host: ContainerVisual,
+    layer: Layer,
+}
+impl DragIcon {
+    pub fn grouping(&self, on: bool, motion: Motion) {
+        let _ = fade(&self.layer.visual, None, if on { 0.0 } else { 0.85 }, motion.content_in(), Duration::ZERO);
+    }
+    pub fn move_to(&self, x: f32, y: f32, scale: f32) {
+        let half = DRAG_SIZE / 2.0;
+        let _ = self.layer.visual.SetOffset(Vector3 { X: ((x - half) * scale).round(), Y: ((y - half - 10.0) * scale).round(), Z: 0.0 });
+    }
+}
+impl Drop for DragIcon {
+    fn drop(&mut self) {
+        let _ = self.host.Children().and_then(|c| c.Remove(&self.layer.visual));
+    }
+}
+
 /// The scrolled part. It is painted in strips, and only the ones near the view exist.
 struct Body {
     clip: ContainerVisual,
@@ -71,6 +106,12 @@ struct Body {
     area: Rect,
     total: f32,
     scroll: f32,
+    /// A finger has pushed it: when, from where, how fast, and how it comes to rest.
+    pushed: Option<(Instant, f32, f32, Spring)>,
+    /// Utility: the pins of Start while one of them is dragged: each on its own, so that they can make room.
+    pins: HashMap<Tile, (Layer, Rect, bool)>,
+    /// Utility: what was brought into the middle last.
+    centre: Option<Rect>,
     out: Out,
 }
 
@@ -100,7 +141,25 @@ impl Body {
             None => None,
         };
         host.Children()?.InsertAtTop(&clip)?;
-        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, bar, held: false, area, total, scroll: 0.0, out: Out::default() })
+        Ok(Body {
+            clip,
+            scroller,
+            strips: BTreeMap::new(),
+            hover,
+            ring: None,
+            focus: None,
+            caret: None,
+            thumb,
+            bar,
+            held: false,
+            area,
+            total,
+            scroll: 0.0,
+            pushed: None,
+            pins: HashMap::new(),
+            centre: None,
+            out: Out::default(),
+        })
     }
     fn paint(&mut self, cx: &Cx, w: &What, again: bool) -> Result<()> {
         let k = cx.scale;
@@ -143,6 +202,9 @@ impl Body {
                 kids.InsertAtBottom(&l.visual)?;
             }
         }
+        if !self.pins.is_empty() || !self.out.pin_cells.is_empty() && cx.st.pin_drag.is_some() {
+            self.moving_pins(cx)?;
+        }
         match self.out.ring {
             Some((r, q)) => {
                 if self.ring.is_none() {
@@ -171,6 +233,66 @@ impl Body {
                     kids.Remove(&c.visual)?;
                 }
             }
+        }
+        Ok(())
+    }
+    /// Utility: keep in the middle what belongs there. A list that has only just come begins with it.
+    fn middle(&mut self, cx: &Cx, w: &What) -> Result<()> {
+        let before = std::mem::replace(&mut self.centre, self.out.centre);
+        let Some(r) = self.centre.filter(|_| before != self.centre) else { return Ok(()) };
+        let to = (r.cy() - self.area.h * 0.44).clamp(0.0, self.limit());
+        if to == self.scroll {
+            return Ok(());
+        }
+        (self.scroll, self.pushed) = (to, None);
+        self.paint(cx, w, false)?;
+        let spring = cx.motion.follow().filter(|_| before.is_some()).map(|s| Spring::new(s.omega * 0.55, 1.0));
+        glide(&self.scroller, 0.0, -(to * cx.scale).round(), spring)
+    }
+    fn moving_pins(&mut self, cx: &Cx) -> Result<()> {
+        let kids = self.scroller.Children()?;
+        let mut old = std::mem::take(&mut self.pins);
+        if let Some(d) = cx.st.pin_drag.as_ref().filter(|d| !self.out.pin_cells.is_empty() && self.out.pins_of_all == d.all) {
+            for (i, tile) in d.tiles.iter().enumerate() {
+                if i == d.from {
+                    continue;
+                }
+                let Some(&cell) = self.out.pin_cells.get(d.position(i)) else { continue };
+                if cell.bottom() < self.scroll - cell.h || cell.y > self.scroll + self.area.h + cell.h {
+                    continue;
+                }
+                let r = px(cell, cx.scale);
+                let group = d.target == Target::Group(i);
+                let previous = old.remove(tile);
+                let fresh = previous.is_none();
+                let (layer, prev, was_group) = match previous {
+                    Some(l) => l,
+                    None => {
+                        let l = cx.gfx.layer()?;
+                        kids.InsertAtTop(&l.visual)?;
+                        let start = px(self.out.pin_cells.get(i).copied().unwrap_or(cell), cx.scale);
+                        glide(&l.visual, start.x, start.y, None)?;
+                        l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: r.h / 2.0, Z: 0.0 })?;
+                        (l, start, false)
+                    }
+                };
+                if fresh || was_group != group || layer.stale() || prev.w != r.w || prev.h != r.h {
+                    layer.paint(cell.w, cell.h, cx.scale, |p| {
+                        let ui = Ui::new(p, cx.st, cx.ctx);
+                        views::start::paint_tile(&ui, ui.p.area(), tile, d.preview(i));
+                    })?;
+                }
+                if prev != r {
+                    glide(&layer.visual, r.x, r.y, cx.motion.follow())?;
+                }
+                if group && !was_group {
+                    scale(&layer.visual, Some(0.7), 1.0, cx.motion.bounce(), Duration::ZERO)?;
+                }
+                self.pins.insert(tile.clone(), (layer, r, group));
+            }
+        }
+        for (layer, ..) in old.into_values() {
+            kids.Remove(&layer.visual)?;
         }
         Ok(())
     }
@@ -208,11 +330,39 @@ impl Body {
         if to == self.scroll {
             return Ok(());
         }
-        self.scroll = to;
+        (self.scroll, self.pushed) = (to, None);
         self.paint(cx, w, false)?;
         glide(&self.scroller, 0.0, -(to * cx.scale).round(), spring)?;
-        // Show for a moment where we are.
         self.mark(cx.scale, spring)?;
+        self.glimpse(cx)
+    }
+    /// Go on as fast as a finger has pushed it, slower and slower, and no further than there is.
+    fn push(&mut self, cx: &Cx, w: &What, speed: f32) -> Result<()> {
+        let (was, to) = (self.scroll, (self.scroll + speed * PUSHED).clamp(0.0, self.limit()));
+        if (to - was).abs() < 1.0 || cx.motion.reduced {
+            return Ok(());
+        }
+        // With this one it neither jerks when the finger lifts nor runs over the end.
+        let spring = Spring::new(speed / (to - was), 1.0);
+        (self.scroll, self.pushed) = (to, Some((Instant::now(), was, speed, spring)));
+        self.paint(cx, w, false)?;
+        push(&self.scroller, -(to * cx.scale).round(), -speed * cx.scale, spring)?;
+        self.mark(cx.scale, Some(spring))?;
+        self.glimpse(cx)
+    }
+    /// A finger has come down on it. If it is still on its way, it stays where it is.
+    fn stop(&mut self, cx: &Cx, w: &What) -> Result<bool> {
+        let Some((since, from, speed, spring)) = self.pushed else { return Ok(false) };
+        let at = spring.sample(from, speed, self.scroll, since.elapsed().as_secs_f32()).0;
+        let far = (at - self.scroll).abs() > 2.0;
+        if far {
+            self.go(cx, w, at, None)?;
+        }
+        self.pushed = None;
+        Ok(far)
+    }
+    /// Show for a moment where we are.
+    fn glimpse(&self, cx: &Cx) -> Result<()> {
         if self.bar.is_some() {
             return Ok(());
         }
@@ -401,7 +551,9 @@ impl Page {
                     b.mark(k, None)?;
                     self.body = Some(b);
                 }
-                self.body.as_mut().unwrap().paint(cx, w, true)?;
+                let b = self.body.as_mut().unwrap();
+                b.paint(cx, w, true)?;
+                b.middle(cx, w)?;
             }
             None => {
                 if let Some(b) = self.body.take() {
@@ -582,7 +734,7 @@ impl Page {
                     }
                     if fresh {
                         // It stands on the edge of the screen; the mark turns around its middle.
-                        let ground = if matches!(s.draw, Drawn::Mark | Drawn::Ring(..) | Drawn::Full(..)) { r.h / 2.0 } else { self.ground(cx, r.h) };
+                        let ground = if matches!(s.draw, Drawn::Mark(_) | Drawn::Ring(..) | Drawn::Full(..)) { r.h / 2.0 } else { self.ground(cx, r.h) };
                         l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
                     }
                     if fresh && s.magnify {
@@ -671,7 +823,7 @@ impl Page {
         if std::mem::replace(&mut self.turned, on) == on {
             return Ok(());
         }
-        match self.sprites.values().find(|l| l.sprite.draw == Drawn::Mark).and_then(|l| l.pic.as_ref()) {
+        match self.sprites.get(views::bar::START).and_then(|l| l.pic.as_ref()) {
             Some((_, l)) => scale(&l.visual, None, if on { 0.86 } else { 1.0 }, cx.motion.panel(), Duration::ZERO),
             None => Ok(()),
         }
@@ -848,6 +1000,35 @@ impl Page {
         match self.body.as_mut().filter(|b| b.limit() > 0.0) {
             Some(b) => b.go(cx, w, b.scroll + by, spring).map(|_| true),
             None => Ok(false),
+        }
+    }
+
+    /// Utility: something of Start that hangs on the pointer.
+    pub fn drag_icon(&self, cx: &Cx, tile: &Tile) -> Result<DragIcon> {
+        let layer = cx.gfx.layer()?;
+        layer.paint(DRAG_SIZE, DRAG_SIZE, cx.scale, |p| views::start::drag_icon(&Ui::new(p, cx.st, cx.ctx), tile))?;
+        layer.visual.SetOpacity(0.85)?;
+        self.above.Children()?.InsertAtTop(&layer.visual)?;
+        Ok(DragIcon { host: self.above.clone(), layer })
+    }
+    /// Utility: are the places those of all apps?
+    pub fn pins_of_all(&self) -> bool {
+        self.body.as_ref().is_some_and(|b| b.out.pins_of_all)
+    }
+    /// Utility: which place of the grid of pins is there, and which part of it.
+    pub fn pin_cell(&self, x: f32, y: f32) -> Option<Zone> {
+        let b = self.body.as_ref().filter(|b| b.area.contains(x, y))?;
+        let (x, y) = (x - b.area.x, y - b.area.y + b.scroll);
+        let (i, r) = b.out.pin_cells.iter().enumerate().find(|(_, r)| r.contains(x, y))?;
+        Some(Zone::at(i, (x - r.x) / r.w, (y - r.y) / r.h))
+    }
+    /// The same with a finger.
+    pub fn finger(&mut self, cx: &Cx, w: &What, does: Pull) -> Result<bool> {
+        match (self.body.as_mut().filter(|b| b.limit() > 0.0), does) {
+            (None, _) => Ok(false),
+            (Some(b), Pull::Stop) => b.stop(cx, w),
+            (Some(b), Pull::By(d)) => b.go(cx, w, b.scroll + d, None).map(|_| true),
+            (Some(b), Pull::Push(speed)) => b.push(cx, w, speed).map(|_| true),
         }
     }
 

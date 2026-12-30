@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WIDGET_DEFAULTS } from '../../lib/widgetDefaults';
 import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions, WidgetScreen, WidgetStatus } from '../../types/widgets';
-import { ScreenPicker } from './ScreenPicker';
+import { IdleScreenPicker, LockScreenPlace, ScreenPicker } from './ScreenPicker';
 
 vi.mock('../../lib/bridge', () => ({ invoke: vi.fn(async () => ({})), insideTauri: false, bridgeAvailable: true }));
 
@@ -14,6 +14,35 @@ function open(screens: WidgetScreen[], options: Partial<WidgetOptions> = {}) {
   useWidgetsStore.setState({ status: { screens } as WidgetStatus, pending: {}, busy: null, error: null, steps: [] });
   render(<ScreenPicker options={{ ...WIDGET_DEFAULTS, ...options }} />);
 }
+
+describe('IdleScreenPicker', () => {
+  const show = (screens: WidgetScreen[], options: Partial<WidgetOptions> = {}) => {
+    useWidgetsStore.setState({ status: { screens } as WidgetStatus, pending: {}, busy: null, error: null, steps: [] });
+    render(<IdleScreenPicker options={{ ...WIDGET_DEFAULTS, ...options }} />);
+  };
+
+  it('has all of them on and switches one off', () => {
+    show([one, two]);
+    expect(screen.getAllByText('Goes idle')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('switch', { name: 'Idle on display 2: LM22-B201SW' }));
+    expect(useWidgetsStore.getState().pending).toEqual({ idleScreensOff: ['DISPLAY#B'] });
+  });
+
+  it('keeps the last one, and says what the icons do', () => {
+    show([one, two], { idleScreensOff: ['DISPLAY#B'], desktopIcons: 'idle' });
+    fireEvent.click(screen.getByRole('switch', { name: /EK220Q/ }));
+    expect(useWidgetsStore.getState().pending).toEqual({});
+    expect(screen.getByText('Stays as it is')).toBeInTheDocument();
+    expect(screen.getByText(/what the main screen does/)).toBeInTheDocument();
+  });
+
+  it('says where Windows shows the lock screen', () => {
+    useWidgetsStore.setState({ status: { screens: [one, two] } as WidgetStatus });
+    render(<LockScreenPlace />);
+    expect(screen.getByText(/Display 1: EK220Q H3\. Windows shows/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Display settings' })).toBeInTheDocument();
+  });
+});
 
 describe('ScreenPicker', () => {
   beforeEach(() => vi.clearAllMocks());

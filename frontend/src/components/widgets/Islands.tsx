@@ -6,7 +6,8 @@ import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions } from '../../types/widgets';
 import { Button, IconButton } from '../ui/Button';
 import { Switch } from '../ui/Switch';
-import { ISLANDS, islandInfo } from './catalog';
+import { BAR_PARTS, ISLANDS, islandInfo, isShown } from './catalog';
+import { cn } from '../../lib/cn';
 import { smaller } from './fit';
 import { gathered, moveInBar } from './groups';
 import { useIslandSwitch } from './useIslandSwitch';
@@ -56,14 +57,16 @@ export function Islands({ options }: { options: WidgetOptions }) {
           const { label, fixed } = islandInfo(id);
           const [left, right] = [moveInBar(order, index, -1, options), moveInBar(order, index, 1, options)];
           return (
-            <Item key={id} id={id} on>
+            <Item key={id} id={id} on={isShown(id, options)}>
               <span className="flex">
                 <IconButton icon={ArrowLeft} label={`Move ${label} left`} size={14} disabled={left === order} onClick={() => set('islands', left)} />
                 <IconButton icon={ArrowRight} label={`Move ${label} right`} size={14} disabled={right === order} onClick={() => set('islands', right)} />
               </span>
-              {fixed ? (
-                <span className="grid w-[38px] place-items-center text-faint" title="Always on the bar">
-                  <Lock size={14} aria-label="Always on the bar" />
+              {id === 'pill' ? (
+                <Switch label={`Show ${label}`} checked={options.showPill} onChange={() => set('showPill', !options.showPill)} />
+              ) : fixed ? (
+                <span className="grid w-[38px] place-items-center text-faint" title={id === 'status' ? 'Switches below' : 'Always on the bar'}>
+                  <Lock size={14} aria-label={id === 'status' ? 'Switches below' : 'Always on the bar'} />
                 </span>
               ) : (
                 <Switch label={`Show ${label}`} checked onChange={() => change(id)} />
@@ -72,6 +75,19 @@ export function Islands({ options }: { options: WidgetOptions }) {
           );
         })}
       </ol>
+      <p className="mt-5 text-[12.5px] font-semibold text-muted">Weather, sound and time</p>
+      <ul className={LIST} aria-label="Weather, sound and time">
+        {BAR_PARTS.filter(({ island }) => island === 'status').map(({ option, label, hint, icon: Icon }) => (
+          <li key={option} className="flex items-center gap-3 border-b border-[var(--border)] py-2">
+            <Icon size={17} className={cn('shrink-0', options[option] ? 'text-accent' : 'text-faint')} aria-hidden />
+            <div className="min-w-0 flex-1">
+              <p className={cn('text-[13px] font-medium', options[option] ? 'text-text' : 'text-muted')}>{label}</p>
+              <p className="truncate text-[11.5px] text-muted" title={hint}>{hint}</p>
+            </div>
+            <Switch label={`Show ${label}`} checked={options[option]} onChange={() => set(option, !options[option])} />
+          </li>
+        ))}
+      </ul>
       {off.length > 0 && (
         <>
           <p className="mt-5 text-[12.5px] font-semibold text-muted">Not on the bar</p>

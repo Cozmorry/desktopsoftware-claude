@@ -225,6 +225,10 @@ impl Bitmap {
         assert_eq!(bgra.len(), (w * h * 4) as usize);
         Rc::new(Bitmap { w, h, bgra, gpu: RefCell::new(None) })
     }
+    /// Utility: let go of the copy the painter has. Painted again, it gets a new one.
+    pub fn unload(&self) {
+        self.gpu.borrow_mut().take();
+    }
 }
 
 pub struct Painter<'a> {

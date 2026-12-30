@@ -188,6 +188,25 @@ impl Badge {
 /// The red that programs use for theirs, dark enough for white letters.
 const BADGE: Color = smooth_core::color::rgb(0xd92d3a);
 
+/// Utility: the marks of Start there are. A picture of the user is an icon like any other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mark {
+    #[default]
+    Smooth,
+    Windows,
+    Dots,
+}
+/// What the Start button has on it.
+pub fn start_mark(st: &State) -> Drawn {
+    match st.cfg.bar.start_icon.as_str() {
+        "" => Drawn::Mark(Mark::Smooth),
+        "windows" => Drawn::Mark(Mark::Windows),
+        "dots" => Drawn::Mark(Mark::Dots),
+        // While it is being read, and if it is gone.
+        own => st.icon(own).map_or(Drawn::Mark(Mark::Smooth), |b| Drawn::Icon(b, 1.0)),
+    }
+}
+
 #[derive(Clone)]
 pub enum Drawn {
     Icon(Rc<Bitmap>, f32),
@@ -195,7 +214,7 @@ pub enum Drawn {
     Letter(String),
     Dot(Color),
     /// The mark of Start.
-    Mark,
+    Mark(Mark),
     /// Utility: so much of a download is there; `None`: nobody knows how much it will be.
     Ring(Option<f32>, Color),
     /// Utility: all of it, over the whole icon.
@@ -207,7 +226,7 @@ impl PartialEq for Drawn {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
-            (Drawn::Mark, Drawn::Mark) => true,
+            (Drawn::Mark(a), Drawn::Mark(b)) => a == b,
             (Drawn::Ring(a, x), Drawn::Ring(b, y)) => a == b && x == y,
             (Drawn::Full(a, x), Drawn::Full(b, y)) => a == b && x == y,
             _ => false,
@@ -265,7 +284,11 @@ pub struct Countdown {
 impl Countdown {
     /// How much of it is left.
     pub fn left(&self, now: Instant) -> f32 {
-        if self.still { 1.0 } else { (self.until.saturating_duration_since(now).as_secs_f32() / self.total.as_secs_f32().max(0.1)).min(1.0) }
+        if self.still {
+            1.0
+        } else {
+            (self.until.saturating_duration_since(now).as_secs_f32() / self.total.as_secs_f32().max(0.1)).min(1.0)
+        }
     }
 }
 
@@ -291,6 +314,12 @@ pub struct Out {
     pub marquee: Option<(Rect, String, TextStyle)>,
     /// Text fields: where the text starts, how wide it is, its size.
     pub edits: Vec<(Field, Rect, f32)>,
+    /// Utility: the places of the pins in Start, also those without one.
+    pub pin_cells: Vec<Rect>,
+    /// Utility: they are those of all apps.
+    pub pins_of_all: bool,
+    /// Utility: what belongs into the middle of the list, such as the line that is sung.
+    pub centre: Option<Rect>,
 }
 
 pub struct Ui<'a, 'p> {
@@ -411,6 +440,24 @@ impl<'a, 'p> Ui<'a, 'p> {
         s.role = Role::Slider;
         s.glow = None;
         s.value = v;
+    }
+    /// Utility: the same with how much it is in numbers, at its right end. What lies on the filled part is as dark as the sign.
+    pub fn slider_percent(&mut self, r: Rect, value: f32, glyph: Option<char>, label: &str, slide: Slide) {
+        self.slider(r, value, glyph, label, slide);
+        let v = value.clamp(0.0, 1.0);
+        let says = crate::views::bar::percent(v);
+        let at = rect(r.right() - 66.0, r.y, 52.0, r.h);
+        let edge = r.x + (r.h + (r.w - r.h) * v).max(r.h);
+        for (part, ink) in [(rect(r.x, r.y, edge - r.x, r.h), self.c.on_accent), (rect(edge, r.y, r.right() - edge, r.h), self.c.text)] {
+            if part.w > 0.5 && part.right() > at.x {
+                self.p.clip(part);
+                self.right(&says, at, 13.0, 600, ink);
+                self.p.unclip();
+            }
+        }
+        if let Some(s) = self.out.spots.last_mut() {
+            s.detail = says;
+        }
     }
     pub fn segments(&mut self, r: Rect, items: &[(String, bool, Act)]) {
         self.p.fill(r, 12.0, self.c.well);
@@ -537,13 +584,22 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
             let w = p.measure(all, size, 700);
             p.text(all, rect(r.cx() - w / 2.0, r.cy() - size, w + 6.0, size * 2.0), Ui::style(size, 700, *ink, smooth_compose::Align::Left));
         }
-        Drawn::Mark => {
-            // Never freed: that would be at the very end of the program, when the graphics card is no longer there to take
-            // its part of the picture back, and Windows calls that a crash.
-            thread_local!(static LOGO: std::mem::ManuallyDrop<Option<Rc<Bitmap>>> = std::mem::ManuallyDrop::new(smooth_platform::image::decode(include_bytes!("../res/logo.png"), 0).ok().map(|p| Bitmap::new(p.w, p.h, p.bgra))));
-            if let Some(b) = LOGO.with(|b| Option::clone(b)) {
-                return p.image_fit(&b, r, 1.0);
+        // The four panes, and three rows of dots, as many know them from their phone.
+        Drawn::Mark(Mark::Windows) => {
+            let (gap, s) = (r.h * 0.07, r.h * 0.375);
+            for (dx, dy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+                let q = rect(r.cx() - s - gap / 2.0 + dx * (s + gap), r.cy() - s - gap / 2.0 + dy * (s + gap), s, s);
+                p.fill(q, r.h * 0.03, c.accent);
             }
+        }
+        Drawn::Mark(Mark::Dots) => {
+            let (step, q) = (r.h * 0.29, r.h * 0.095);
+            for n in 0..9 {
+                let (x, y) = ((n % 3) as f32 - 1.0, (n / 3) as f32 - 1.0);
+                p.circle(r.cx() + x * step, r.cy() + y * step, q, if n % 2 == 0 { c.accent } else { c.accent.mix(c.text, 0.55) });
+            }
+        }
+        Drawn::Mark(Mark::Smooth) => {
             // Four drops around a point.
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
                 let s = r.h * 0.285;

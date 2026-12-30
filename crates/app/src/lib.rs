@@ -196,6 +196,7 @@ pub fn run() {
             app.manage(settings::SettingsStore::load(&handle)?);
             app.manage(audit::AuditService::open(&data)?);
             app.manage(jobs::Jobs::new());
+            app.manage(telemetry::Recent::default());
             app.manage(ipc::monitor::ProcessState::new());
             app.manage(ipc::maintenance::CleanerState::new());
             app.manage(ipc::maintenance::RemovedStartup::default());
@@ -235,23 +236,13 @@ pub fn run() {
             }
             signin::reconcile(&handle);
             // Launched at sign-in with "Start minimized": stay out of the way.
-            if autostarted
-                && store.get().start_minimized
-                && let Some(window) = app.get_webview_window("main")
-            {
-                // With the tray available, start out of sight entirely.
-                if store.get().close_to_tray {
-                    let _ = window.hide();
-                } else {
+            // In the tray there is no window at all until it is asked for.
+            let quiet = autostarted && store.get().start_minimized;
+            if !(quiet && store.get().close_to_tray) {
+                let window = tray::open_main_window(&handle)?;
+                if quiet {
                     let _ = window.minimize();
                 }
-            }
-
-            // Paint the native backdrop before the page loads so the
-            // transparent window never flashes empty.
-            if let Some(window) = app.get_webview_window("main") {
-                let saved = store.get();
-                ipc::window::apply_backdrop(&window, &saved.backdrop, &saved.mode);
             }
 
             // Quarantined files older than the 30-day retention are deleted
@@ -311,6 +302,8 @@ pub fn run() {
             ipc::color::display_color_preset_delete,
             ipc::window::window_apply_backdrop,
             ipc::window::window_wallpaper,
+            tray::window_let_go,
+            telemetry::metrics_recent,
             overlay::overlay_get,
             overlay::overlay_set,
             overlay::overlay_hotkeys,
@@ -442,12 +435,18 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("failed to build the Tauri application")
-        .run(|app, event| {
-            if let tauri::RunEvent::Exit = event {
+        .run(|app, event| match event {
+            // Without a code: the last window is gone. The app lives on in the
+            // tray; whoever ends it says so with a code.
+            tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } => api.prevent_exit(),
+            tauri::RunEvent::Exit => {
                 app.state::<AppState>().shutdown();
                 app.state::<ipc::color::ColorState>().shutdown();
                 core_metrics::providers::frames::stop_session();
             }
+            _ => {}
         });
 
     drop(guard);

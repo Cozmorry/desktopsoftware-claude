@@ -75,7 +75,7 @@ pub fn with_app(st: &State, id: &str) -> [Vec<(char, &'static str, Act)>; 3] {
         run.push((g::SETTINGS, tr("App settings"), Act::Url(format!("ms-settings:appsfeatures-app?{family}"))));
     }
     let mut v = vec![];
-    let start = crate::views::start::pinned(st).iter().any(|p| p == id);
+    let start = st.start_pins().contains(id);
     v.push(if start { (g::UNPIN, tr("Unpin from Start"), Act::StartPin(id.into(), false)) } else { (g::PIN, tr("Pin to Start"), Act::StartPin(id.into(), true)) });
     let bar = st.pins().iter().any(|p| p == id);
     v.push(if bar { (g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.into())) } else { (g::PIN, tr("Pin to the bar"), Act::Pin(id.into())) });
@@ -98,7 +98,14 @@ pub fn pins_changed(st: &mut State) {
 /// What begins with the words that were typed comes before settings that only have to do with them.
 pub fn file_hit(q: &str, f: &smooth_platform::files::Hit) -> Hit {
     let dir = std::path::Path::new(&f.path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-    let mut h = hit(&f.name, &dir, IconRef::File(f.path.clone()), if f.folder { tr("Folder") } else { tr("File") }, Act::Url(f.path.clone()), if search::score(q, &f.name).is_some_and(|s| s >= 550) { 340 } else { 60 });
+    let mut h = hit(
+        &f.name,
+        &dir,
+        IconRef::File(f.path.clone()),
+        if f.folder { tr("Folder") } else { tr("File") },
+        Act::Url(f.path.clone()),
+        if search::score(q, &f.name).is_some_and(|s| s >= 550) { 340 } else { 60 },
+    );
     h.more = vec![(g::FOLDER, tr("Show in folder"), Act::Reveal(f.path.clone())), (g::COPY, tr("Copy the path"), Act::Copy(f.path.clone()))];
     h
 }
@@ -127,11 +134,11 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         let file = || a.target.rsplit(['\\', '/']).next().and_then(|f| f.rsplit_once('.')).filter(|f| q.len() >= 3 && f.0.eq_ignore_ascii_case(q)).map(|_| 820);
         if let Some(s) = search::score(q, &a.name).max(file()) {
             // Something already open or pinned is more likely to be meant.
-            let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;
+            let known = (st.tasks.iter().any(|t| t.id == a.id) as i32 * 25).max(st.used.worth(&a.id));
             v.push(app_hit(st, &a.id, s + known));
         }
     }
-    let commands: [(&'static str, char, Act); 13] = [
+    let commands: [(&'static str, char, Act); 14] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
@@ -145,6 +152,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Colour picker", g::PICKER, Act::ColorPicker),
         ("Task Manager", g::SPEED, Act::Open(What::Widget(Island::TaskManager))),
         ("Weather", g::SUN, Act::Open(What::Weather)),
+        ("Now playing", crate::views::player::LYRICS, Act::Open(What::Player)),
     ];
     for (name, glyph, act) in commands {
         if name == "Weather" && st.weather.is_none() {
@@ -169,7 +177,10 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     v.extend(found);
     if let Some((path, folder)) = smooth_platform::tasks::place(q) {
         v.push(hit(q, &path, IconRef::App(path.clone()), if folder { tr("Folder") } else { tr("File") }, Act::Url(path.clone()), 960));
-    } else if let Some(path) = smooth_platform::tasks::program(q).filter(|_| q.contains('.') || !v.iter().any(|h| h.score > 900)).filter(|p| !st.apps.iter().any(|a| a.target.eq_ignore_ascii_case(p) && v.iter().any(|h| matches!(&h.act, Act::Launch(id) if *id == a.id)))) {
+    } else if let Some(path) = smooth_platform::tasks::program(q)
+        .filter(|_| q.contains('.') || !v.iter().any(|h| h.score > 900))
+        .filter(|p| !st.apps.iter().any(|a| a.target.eq_ignore_ascii_case(p) && v.iter().any(|h| matches!(&h.act, Act::Launch(id) if *id == a.id))))
+    {
         // What the Run box knows.
         let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let mut h = hit(&name, &path, IconRef::App(path.clone()), tr("App"), Act::Launch(path.clone()), 780);
@@ -212,7 +223,14 @@ fn tasks(st: &State, q: &str, there: &[Hit]) -> Vec<Hit> {
         let page = !t.open.starts_with("::");
         // The tasks of the control panel have no picture of their own, its items do.
         let icon = if page || t.open.contains(r"\0\::{ED7BA470") { IconRef::Glyph(t.icon.unwrap_or(g::SETTINGS)) } else { IconRef::App(t.open.clone()) };
-        out.push(hit(&t.name, if page || t.area.is_empty() { tr("Windows settings") } else { &t.area }, icon, tr("Settings"), if page { Act::Url(t.open.clone()) } else { Act::Setting(t.open.clone()) }, s - 45));
+        out.push(hit(
+            &t.name,
+            if page || t.area.is_empty() { tr("Windows settings") } else { &t.area },
+            icon,
+            tr("Settings"),
+            if page { Act::Url(t.open.clone()) } else { Act::Setting(t.open.clone()) },
+            s - 45,
+        ));
     }
     out
 }
@@ -309,7 +327,7 @@ mod tests {
         st.results = results(&st, "notep");
         let can = |st: &State, on: bool| st.results[0].more.iter().any(|m| matches!(&m.2, Act::StartPin(id, x) if id == "notepad" && *x == on));
         assert!(can(&st, true) && !can(&st, false));
-        st.cfg.bar.start_pins = Some(vec!["notepad".into()]);
+        st.cfg.bar.start_pins = Some(smooth_core::start::StartPins::from_bar(&["notepad".into()]));
         pins_changed(&mut st);
         assert!(can(&st, false) && !can(&st, true));
         assert!(st.results.iter().filter(|h| !matches!(h.act, Act::Launch(_))).all(|h| h.more.is_empty()));

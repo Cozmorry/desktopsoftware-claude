@@ -266,19 +266,121 @@ are kept.
 
 Other programs can keep the keys from the widgets, and Windows stops asking a program that
 was slow, without telling it. So the widgets and the helper start watching the keys anew
-whenever another window comes to the front, once more 1.5 seconds later, and then every 3
-seconds while somebody uses the PC, as a program can also do that while you are in it. If the
+whenever another window comes to the front, once more 1.5 seconds later, and then every
+second while somebody uses the PC, as a program can also do that while you are in it. If the
 switcher of Windows opens nevertheless while Alt + Tab is switched on for the widgets,
-they do so at once, so that the next Alt + Tab is theirs, and write a line to
+they do so at once, close that switcher with Esc while you still hold Alt, open theirs in its
+place, and write a line to
 `switcher.txt`: the time, whether the program in front ran as administrator and whether the
-app was there to help. That one switcher stays with Windows: it could only be closed by
-pressing keys for you.
+app was there to help. Only over a program that runs as administrator, without the app to help,
+that one stays with Windows: the widgets could not see when you let go of Alt.
+
+## Lyrics
+
+With *Lyrics of the song* on (`home.lyrics`, off at first), the widgets ask
+[lrclib.net](https://lrclib.net) for the words of what is playing, 0.9 seconds after it has begun
+and once for each song (`core/src/lyrics.rs`). It gets title and artist, nothing else. Everything
+that tells Windows what it plays works, so all browsers and players. A browser only knows the title
+of a page and the name of a channel; so up to four questions are asked, with the artist from the
+title, too. A recording counts if it is as long as what is playing, within three seconds. Of another
+one the words are shown without times. When each word is sung nobody says: the words of a line share
+its time.
+
+A card of the kind `lyrics` shows them on the desktop, and shows nothing at all while nothing is sung. The switch
+*Lyrics of the song* under *When you are away* adds that card or takes it away.
+
+Videos have no words there. For them the player has a button for the live captions of Windows 11,
+a program of Windows that listens to the sound of the PC and writes on the PC itself.
+
+## Idle, screen by screen
+
+`desktop.idle_off` has the keys of the screens that stay as they are; empty means that all go idle, and one always does
+(`Desktop::awake_here`, the main one if all are listed). Blur, cards, folders and open windows of the widgets go by the
+screen they are on. A film, a game or a full screen counts only on screens that go idle. The icons of Windows are one
+window over all screens, so they follow the main one. The overlays of the app follow the same list (`crates/app/src/idle.rs`).
+The lock screen cannot be chosen: Windows shows it on the main display only and keeps the others dark.
+
+## The Start menu of Windows
+
+With `bar.windows_start` the key hook leaves the Windows key alone when nothing else is pressed with it, so Windows opens its
+own menu, and the Start button presses that key. Over programs that run as administrator all Windows shortcuts belong to
+Windows then.
+
+## Memory
+
+The painter works on the processor, so everything it keeps is ordinary memory. `App::give_back` lets go of its caches, of its
+copies of the icons, and hands free pieces of the heaps back: 12 seconds after something was painted, at most every four
+minutes, and sooner after a panel, the motion island or idle. To measure: start a copy with `SMOOTH_HOME` (a folder of its own),
+`SMOOTH_TEST=1` and `--try` on a desktop of its own, and compare the private working set.
+
+## App folders
+
+In Start (`bar.start_pins`): an app is a text, a folder a table with `id`, `name` and `apps`. The folders among
+all apps are in `bar.all_folders`, with ids from 2^20 on, so that an id alone says which list it belongs to. That list
+is sorted: folders first, then the apps that are in none; an app can be dropped onto another one or a folder there, but not
+moved to another place. On the
+desktop a folder is a card of the kind `folder` with `apps`: ids, or paths of programs, shortcuts and
+files. Paths of the network are refused.
+
+A shortcut (`.lnk`, `.url`) dropped from the desktop of the user moves into `desktop-shortcuts` in the
+widgets' folder (`platform/src/deskfolders.rs`), so that it is in one place only. It moves back to the
+desktop when it is taken out, when its folder is removed, when the cards are switched off, and when the
+widgets are uninstalled. Shortcuts on the desktop of all users, apps from Start, files and folders are never moved:
+the card only points at them. Folders stay visible while you work, also with *Only while idle*, and leave
+with the icons of Windows when nobody uses the PC (`Desk::there`, `folders_presence`). With the icons always shown they
+stay, blurred like those. An open window of the widgets closes then, too; the settings open again (`put_away`).
+
+A small folder is an icon among those of Windows. `platform/src/deskgrid.rs` asks Explorer (`IFolderView2`) how large
+its icons are, how far apart, and where each one is; `core/src/lattice.rs` has the grid. The folder made from an app
+lies in the cell of that app, and one that is moved goes to the nearest free cell. Every 20 seconds, while such a folder
+can be seen, the icons are looked at again (0.03 s, on a thread): if Windows has put a new one below a folder, that
+one is moved to the nearest free cell. With *Auto arrange icons* on, Windows would only put it back, so nothing is moved
+then. Medium and large folders are cards like the others.
+
+The three by three places are the same in the icon and in the window (`views/desk.rs`, `views/start.rs`), so scaling one
+into the other is all the opening needs (`Glass::burst`, `Glass::tuck`). An app dragged out is a real file for a shortcut
+that waited here, moved by Explorer to where it is dropped, and a link for everything else (`take.rs`).
+
+In the menu Windows has for a shortcut is *Create a folder with this app* (`platform/src/deskmenu.rs`), because dropping
+one shortcut onto another opens the one with the other there. It is an entry under `lnkfile\shell` and
+`InternetShortcut\shell` of the current user, written when the widgets start and removed when they end or are
+uninstalled. `NeverDefault` keeps it from becoming what a double click does; an ignored test asks Windows for that. It
+runs `utility-widgets.exe --folder <shortcut>`, once for each that is selected: each leaves a note in `folder-wishes`,
+and 0.4 seconds after the last one the running copy makes one folder of all of them.
+
+## The pill, the clock and the buttons beside it
+
+`bar.show_pill`, `show_weather`, `show_quick` and `show_clock` take them off the bar; their place in `bar.order` is kept.
+Without the pill it comes for a notification, a code, a screenshot, the volume and a timer that runs (`State::pill`), and
+panels that would grow out of it float instead.
+
+The pill and the clock share what there is (`State::day`): the pill opens music, timer, copied things and to-dos, the clock
+opens the calendar and the notifications, as Win + N does. If one of the two is off, or would have nothing to show, the
+other one opens all of it.
+
+## The music button
+
+The widget `music` on the bar is the cover of what is playing. It is there while something plays and for a minute after
+a pause, also when the motion island shows music. It opens the large player. On the bar of an earlier version it
+comes by itself only where the motion island had taken the music from the bar.
+
+## The Start button
+
+`bar.start_icon`: empty for Smooth, `windows`, `dots`, or the path of a picture on this PC. If that picture
+is gone, it is the icon of Smooth again.
+
+## Wallpapers that move
+
+Wallpaper Engine and Lively put a window behind the icons of the desktop. What is in it is asked for
+with `PrintWindow` (`platform/src/livewall.rs`), when the picture changes: that is looked at every 30
+seconds, only while somebody uses the PC. If the window gives nothing, the preview picture of the
+wallpaper is used that Wallpaper Engine names in its `config.json` for that screen.
 
 ## Privacy
 
 There is no account and no telemetry. What you copy is remembered in a folder on
-the PC, which can be switched off under Keys & privacy. Weather, calendars and
-GitHub activity use the network only once you set them up. Looking for
+the PC, which can be switched off under Keys & privacy. Weather, calendars,
+GitHub activity and lyrics use the network only once you switch them on. Looking for
 your town sends the name you type to Open-Meteo (`towns.rs`). The program does not
 look for new versions of itself.
 

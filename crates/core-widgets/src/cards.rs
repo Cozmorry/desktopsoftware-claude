@@ -22,6 +22,8 @@ const KINDS: &[&str] = &[
     "batteries",
     "power",
     "picture",
+    "folder",
+    "lyrics",
 ];
 /// Those that make sense where nothing can be clicked.
 const ON_LOCK: &[&str] = &["title", "calendar", "todo", "note", "weather", "batteries"];
@@ -41,6 +43,8 @@ const SIZES: &[&str] = &["medium", "small", "large"];
 const STYLES: &[&str] = &["glass", "dark", "light", "plain"];
 const MOST: usize = 40;
 const TEXT_MOST: usize = 2000;
+/// Apps in one folder.
+const APPS_MOST: usize = 200;
 /// Places are ten-thousandths of the screen.
 const WHOLE: i64 = 10_000;
 /// No note is newer than this, in seconds.
@@ -52,7 +56,7 @@ pub(crate) fn defaults() -> Json {
         json!({
             "kind": kind, "lock": lock, "screen": "", "anchor": anchor, "x": x, "y": y,
             "size": size, "style": style, "text": "", "file": "", "seconds": kind == "clock",
-            "edited": 0,
+            "edited": 0, "apps": [],
         })
     };
     json!([
@@ -125,6 +129,20 @@ fn read_card(table: &dyn TableLike) -> Option<Json> {
     card.insert("file".into(), json!(file.unwrap_or_default()));
     card.insert("seconds".into(), json!(switch("seconds")?));
     card.insert("edited".into(), json!(number("edited")?.clamp(0, LATEST)));
+    let apps = match table.get("apps") {
+        Some(item) => item
+            .as_array()?
+            .iter()
+            .filter_map(|app| app.as_str())
+            .collect(),
+        None => Vec::new(),
+    };
+    let apps: Vec<&str> = apps
+        .into_iter()
+        .filter(|app| kind == "folder" && is_app(app))
+        .take(APPS_MOST)
+        .collect();
+    card.insert("apps".into(), json!(apps));
     Some(Json::Object(card))
 }
 
@@ -152,6 +170,16 @@ pub(crate) fn is_picture(path: &str) -> bool {
             && matches!(bytes[2], b'\\' | b'/')
             && path.chars().count() <= 1000
             && !path.chars().any(char::is_control))
+}
+
+/// What a folder may hold: the id of an app, or a path on this PC. Never a
+/// network path: looking for its picture would send the name of the user there.
+fn is_app(id: &str) -> bool {
+    !id.trim().is_empty()
+        && id.len() <= 1000
+        && !id.starts_with("\\\\")
+        && !id.starts_with("//")
+        && !id.chars().any(char::is_control)
 }
 
 fn write_card(new: &Json, known: &[String]) -> Option<Table> {
@@ -196,8 +224,21 @@ fn write_card(new: &Json, known: &[String]) -> Option<Table> {
     card.insert("file", value(text("file", 1000).filter(|f| is_picture(f))?));
     card.insert("seconds", value(switch("seconds")?));
     card.insert("edited", value(edited));
+    let apps: Vec<&str> = new
+        .get("apps")?
+        .as_array()
+        .filter(|apps| apps.len() <= APPS_MOST && (kind == "folder" || apps.is_empty()))?
+        .iter()
+        .map(|app| app.as_str().filter(|app| is_app(app)))
+        .collect::<Option<_>>()?;
     // Something else in it would be lost without a word.
-    (new.len() == card.len()).then_some(card)
+    if new.len() != card.len() + 1 {
+        return None;
+    }
+    if !apps.is_empty() {
+        card.insert("apps", value(apps.into_iter().collect::<Array>()));
+    }
+    Some(card)
 }
 
 /// A list from the page. `None` if anything in it is not right.
@@ -279,6 +320,11 @@ mod tests {
                 ("kind", json!("picture")),
                 ("file", json!("C:\\My pictures\\a.jpg"))
             ]),
+            card(&[
+                ("kind", json!("folder")),
+                ("text", json!("Games")),
+                ("apps", json!(["MSEdge", "C:\\Desk\\My game.lnk"]))
+            ]),
         ]);
         for list in [list, defaults(), json!([])] {
             let mut file = DocumentMut::new();
@@ -305,6 +351,12 @@ mod tests {
             card(&[("file", json!(r"\\server\share\a.jpg"))]),
             card(&[("file", json!("https://example.com/a.jpg"))]),
             card(&[("kind", json!("clock")), ("lock", json!(true))]),
+            card(&[("apps", json!(["MSEdge"]))]),
+            card(&[
+                ("kind", json!("folder")),
+                ("apps", json!([r"\\server\a.exe"])),
+            ]),
+            card(&[("kind", json!("folder")), ("apps", json!([1]))]),
             json!({"kind": "note"}),
             json!("note"),
         ] {

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions } from '../../types/widgets';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
-import { islandInfo, toggleIsland } from './catalog';
+import { BAR_PARTS, islandInfo, isShown, toggleIsland } from './catalog';
 import { barFit, smaller } from './fit';
 import type { Fit } from './fit';
 import { gathered } from './groups';
@@ -16,7 +16,7 @@ export function useIslandSwitch(options: WidgetOptions): { change: (id: string) 
   /** Switched on, but there is no room for it yet. */
   const [asking, setAsking] = useState<string | null>(null);
   const toggled = (id: string) => gathered(toggleIsland(order, id), options);
-  const fit = (islands: string[]) => barFit(islands, tray, options, window.screen.width);
+  const fit = (islands: string[]) => barFit(islands.filter((id) => !BAR_PARTS.some(({ island }) => island === id) || isShown(id, options)), tray, options, window.screen.width);
   const now = fit(order);
   const next = fit(asking ? toggled(asking) : order);
   const change = (id: string) => {

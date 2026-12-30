@@ -67,6 +67,13 @@ describe('switching an island on when the bar is full', () => {
     expect(pending().islands?.[0]).toBe('wallpaper');
   });
 
+  it('takes the pill and the buttons of the clock off, and leaves their place', () => {
+    open({ islands: WIDGET_DEFAULTS.islands });
+    fireEvent.click(screen.getByRole('switch', { name: 'Show Pill' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Show Date and time' }));
+    expect(pending()).toEqual({ showPill: false, showClock: false });
+  });
+
   it('offers to make a bar fit that is too full already', () => {
     open({ islands: all });
     fireEvent.click(screen.getByRole('button', { name: 'Make it fit' }));

@@ -1,6 +1,5 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
 use crate::state::Session;
-use smooth_core::stats::By;
 use smooth_core::agents::Agent;
 use smooth_core::color::Color;
 use smooth_core::date::{self, Date};
@@ -9,6 +8,7 @@ use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
 use smooth_core::removal::Remove;
 use smooth_core::stash::{is_shot, Picture, StashKind};
+use smooth_core::stats::By;
 use smooth_core::usage::{self, Plan};
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
@@ -77,6 +77,12 @@ pub enum Msg {
     Refused(Session, String),
     /// The threads of T3 Code, if they could be read.
     Agents(Option<Vec<Agent>>),
+    /// Utility: where the icons of Windows are.
+    Grid(Option<smooth_platform::deskgrid::Grid>),
+    /// Utility: chosen for the Start button.
+    StartPicture(String),
+    /// Utility: the words of a song, by title, artist and length. `None`: nobody could be asked.
+    Lyrics(String, Option<smooth_core::lyrics::Words>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     /// Utility: what the window beside the bar of a screen looks like there.
@@ -131,24 +137,61 @@ impl Link {
     }
 }
 
-/// Loads pictures. Windows takes some 35 ms for one icon of a store app, hence several threads.
-pub struct Loader(Sender<(String, Option<isize>)>);
+/// Loads pictures. Windows takes some 35 ms for one icon of a store app, hence several threads. Utility: they are there only
+/// while there is something to load, and a little longer.
+pub struct Loader {
+    queue: Arc<Queue>,
+    link: Mutex<Link>,
+}
+#[derive(Default)]
+struct Queue {
+    todo: Mutex<Todo>,
+    more: std::sync::Condvar,
+}
+#[derive(Default)]
+struct Todo {
+    wanted: std::collections::VecDeque<(String, Option<isize>)>,
+    /// How many threads there are, and how many of them have nothing to do.
+    threads: usize,
+    idle: usize,
+}
+impl Queue {
+    /// The next one; `None`: nothing came for so long that the thread can end.
+    fn next(&self, patience: Duration) -> Option<(String, Option<isize>)> {
+        let mut all = self.todo.lock().unwrap();
+        all.idle += 1;
+        let (mut all, _) = self.more.wait_timeout_while(all, patience, |a| a.wanted.is_empty()).unwrap();
+        all.idle -= 1;
+        let next = all.wanted.pop_front();
+        if next.is_none() {
+            all.threads -= 1;
+        }
+        next
+    }
+    /// `true`: another thread is needed for it.
+    fn add(&self, what: (String, Option<isize>)) -> bool {
+        let mut all = self.todo.lock().unwrap();
+        all.wanted.push_back(what);
+        let need = all.wanted.len() > all.idle && all.threads < 4;
+        all.threads += usize::from(need);
+        self.more.notify_one();
+        need
+    }
+}
 impl Loader {
     pub fn new(link: &Link) -> Loader {
-        let (tx, rx) = channel::<(String, Option<isize>)>();
-        let rx = Arc::new(Mutex::new(rx));
-        for _ in 0..4 {
-            let (rx, link) = (rx.clone(), link.clone());
-            thread("pictures", move || loop {
-                let Ok((key, window)) = rx.lock().unwrap().recv() else { return };
-                let p = crate::icons::load(&key, window);
-                link.send(Msg::Icon(key, p));
-            });
-        }
-        Loader(tx)
+        Loader { queue: Default::default(), link: Mutex::new(link.clone()) }
     }
     pub fn load(&self, key: String, window: Option<isize>) {
-        let _ = self.0.send((key, window));
+        if self.queue.add((key, window)) {
+            let (queue, link) = (self.queue.clone(), self.link.lock().unwrap().clone());
+            thread("pictures", move || {
+                while let Some((key, window)) = queue.next(Duration::from_secs(10)) {
+                    let p = crate::icons::load(&key, window);
+                    link.send(Msg::Icon(key, p));
+                }
+            });
+        }
     }
 }
 
@@ -605,15 +648,41 @@ pub fn edge_colour(link: &Link, monitor: isize, window: isize, line: (i32, i32, 
         link.send(Msg::Edge(monitor, colour.map(|[r, g, b]| smooth_core::color::rgb((r as u32) << 16 | (g as u32) << 8 | b as u32))));
     });
 }
+/// Utility: the words of what is playing, from the free library of lyrics at lrclib.net. One question after the other, and only
+/// as many as it takes.
+pub fn lyrics(link: &Link, key: String, asks: Vec<String>, duration: f64) {
+    let link = link.clone();
+    thread("lyrics", move || {
+        use smooth_core::lyrics;
+        let (mut all, mut failed) = (vec![], false);
+        for url in asks {
+            match os::web::get(&url) {
+                Ok(j) => all.push(lyrics::songs(&j)),
+                Err(e) => failed |= !os::web::missing(&e),
+            }
+            if all.last().is_some_and(|a| lyrics::pick(a, duration).is_some()) {
+                break;
+            }
+        }
+        let found = lyrics::choose(&all, duration);
+        // Without the network nobody knows; it is asked again later.
+        link.send(Msg::Lyrics(key, (!failed || !found.lines.is_empty()).then_some(found)));
+    });
+}
 pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>) {
     let link = link.clone();
     thread("wallpaper", move || {
-        let small = os::wallpaper::pixels(&os::wallpaper::current(main.0, main.1), 320, 180);
+        let mut live = os::livewall::Live::new();
+        let on_main = os::util::monitors().into_iter().find(|m| m.id == os::util::monitor_at(main.0, main.1)).map_or((main.0, main.1, 1, 1), |m| (m.x, m.y, m.w, m.h));
+        let small = match live.on(on_main) {
+            Some(p) => p.shrink(320, 180),
+            None => os::wallpaper::pixels(&os::wallpaper::current(main.0, main.1), 320, 180),
+        };
         let accent = smooth_core::color::accent(&small.rgba());
         let blurred = screens
             .into_iter()
             .map(|(id, x, y, w, h)| {
-                let mut p = os::wallpaper::shown(&os::wallpaper::current(x + w / 2, y + h / 2), (x, y, w, h), (w / 8).max(1) as u32, (h / 8).max(1) as u32);
+                let mut p = os::wallpaper::seen(&mut live, (x, y, w, h), (w / 8).max(1) as u32, (h / 8).max(1) as u32);
                 p.blur(9);
                 // Blur washes colours out; the live glass puts some life back as well.
                 p.saturate(1.35);
@@ -632,4 +701,35 @@ pub fn choose_icon(link: &Link, id: String) {
             link.send(Msg::ChosenIcon(id, p));
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Utility: threads come when there is something to load, no more than four, and go again. Nothing is forgotten.
+    #[test]
+    fn pictures_are_loaded_by_threads_that_go_again() {
+        let q = Arc::new(Queue::default());
+        let done = Arc::new(Mutex::new(vec![]));
+        let mut threads = vec![];
+        for n in 0..40 {
+            if q.add((n.to_string(), None)) {
+                let (q, done) = (q.clone(), done.clone());
+                threads.push(std::thread::spawn(move || {
+                    while let Some((key, _)) = q.next(Duration::from_millis(60)) {
+                        std::thread::sleep(Duration::from_millis(2));
+                        done.lock().unwrap().push(key);
+                    }
+                }));
+            }
+        }
+        assert!((1..=4).contains(&threads.len()), "{}", threads.len());
+        threads.into_iter().for_each(|t| t.join().unwrap());
+        assert_eq!(done.lock().unwrap().iter().collect::<std::collections::HashSet<_>>().len(), 40);
+        let all = q.todo.lock().unwrap();
+        assert_eq!((all.wanted.len(), all.threads, all.idle), (0, 0, 0));
+        drop(all);
+        assert!(q.add(("again".into(), None)), "and one comes back");
+    }
 }

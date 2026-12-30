@@ -70,7 +70,7 @@ describe('cards on the desktop', () => {
   });
 
   it('offer nothing on the lock screen that makes no sense there', () => {
-    expect(KINDS.filter(({ lock }) => !lock).map(({ id }) => id)).toEqual(['clock', 'music', 'system', 'power', 'picture']);
+    expect(KINDS.filter(({ lock }) => !lock).map(({ id }) => id)).toEqual(['clock', 'music', 'system', 'power', 'picture', 'folder', 'lyrics']);
     expect(WIDGET_DEFAULTS.desktopItems.filter(({ lock }) => lock).every(({ kind }) => !KINDS.find(({ id }) => id === kind)!.personal)).toBe(true);
   });
 

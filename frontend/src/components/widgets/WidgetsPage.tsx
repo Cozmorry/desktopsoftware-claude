@@ -26,7 +26,7 @@ import { Note, WidgetsFrame } from './WidgetsFrame';
 
 function stateOf(status: WidgetStatus): { title: string; text: string } {
   if (status.trial) return { title: 'You’re trying the widgets', text: 'They run beside your taskbar and take no keys.' };
-  if (status.running) return { title: 'Widgets are on', text: 'Click the pill in the middle of the bar for the home panel, or press the Windows key for Start.' };
+  if (status.running) return { title: 'Widgets are on', text: 'Click the pill or the clock on the bar, or press the Windows key for Start.' };
   return { title: 'Widgets are off', text: 'Swap the taskbar and Start for a floating glass bar in the colours of your wallpaper.' };
 }
 
@@ -111,7 +111,7 @@ const CARDS: { view: ViewId; title: string; what: string; icon: LucideIcon }[] =
   { view: 'widgetLook', title: 'Look', what: 'Colour, glass, size and movement', icon: Palette },
   { view: 'widgetWindows', title: 'Window glass', what: 'Glass behind your other apps', icon: AppWindow },
   { view: 'widgetDesktop', title: 'Desktop & lock screen', what: 'Cards on your wallpaper', icon: LayoutDashboard },
-  { view: 'widgetNotch', title: 'Motion island', what: 'What goes on, at the top of the screen', icon: Pill },
+  { view: 'widgetNotch', title: 'Motion island', what: 'What goes on, at the edge of the screen', icon: Pill },
   { view: 'widgetPanels', title: 'Panels and search', what: 'The home panel and Start', icon: LayoutPanelLeft },
   { view: 'widgetAlerts', title: 'Notifications', what: 'Where they appear, and when not', icon: BellRing },
   { view: 'widgetKeys', title: 'Keys and privacy', what: 'What the widgets take over and keep', icon: Keyboard },

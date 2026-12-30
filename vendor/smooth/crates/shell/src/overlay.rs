@@ -60,7 +60,8 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
 
 /// Does it open beside the bar, with nothing on the bar moving?
 pub fn floats(st: &State, w: &What) -> bool {
-    panel_owner(w).is_some() && (section_of(st, w).is_some() || st.cfg.bar.floating_panels || *w == What::Start && st.cfg.bar.start_at != StartAt::Pill)
+    // Nothing grows out of what is not on the bar.
+    panel_owner(w).is_some_and(|i| st.cfg.bar.hides(i)) || panel_owner(w).is_some() && (section_of(st, w).is_some() || st.cfg.bar.floating_panels || *w == What::Start && st.cfg.bar.start_at != StartAt::Pill)
 }
 
 /// Utility: the section of a group this panel belongs to. It opens around the whole group then.
@@ -77,8 +78,8 @@ pub fn section_of(st: &State, w: &What) -> Option<Island> {
 /// The island that normally expands, even when the panel is set to float.
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
-        What::Quick(_) => Some(Island::Status),
+        What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update | What::Player => Some(Island::Pill),
+        What::Quick(_) | What::Day => Some(Island::Status),
         _ => None,
     }
 }
@@ -93,12 +94,18 @@ fn shelf_rect((w, h): (f32, f32), height: f32, edge: Edge) -> Rect {
 /// Utility: what blurs a screen. `gone`: when it has faded.
 struct Mist {
     root: ContainerVisual,
+    /// What is behind it, blurred live.
+    behind: Option<SpriteVisual>,
     _wall: Option<Layer>,
     gone: Option<Instant>,
 }
 /// Utility: a card that comes by itself while the pointer passes. It has less time.
 fn small(w: &What) -> bool {
     matches!(w, What::Windows(_) | What::Shot)
+}
+/// Utility: the square with the apps in the window of a folder, below its name.
+fn apps_of(r: Rect) -> Rect {
+    rect(r.x, r.bottom() - r.w, r.w, r.w)
 }
 /// Utility: a panel goes back into the group it has opened around.
 fn go_home(s: &Surface, k: f32, motion: Motion) -> Result<()> {
@@ -111,7 +118,11 @@ fn over_the_edge(bottom: bool, scale: f32) -> Away {
     Away { x: 0.0, y: if bottom { 76.0 } else { -76.0 } * scale, scale: 1.0 }
 }
 pub fn in_the_middle(w: &What) -> bool {
-    matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher)
+    matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher | What::Folder(_))
+}
+/// Utility: is it a window of its own there, which stays while others are used?
+pub fn stays(w: &What) -> bool {
+    in_the_middle(w) && !matches!(w, What::Folder(_))
 }
 
 /// How much of the bar a screen shows.
@@ -286,7 +297,7 @@ pub fn scale_of(st: &State, m: &Monitor) -> f32 {
     let scale = m.scale * st.cfg.general.size.factor();
     let bar = &st.cfg.bar;
     // Without Steam there is no island for it.
-    let order: Vec<Island> = bar.order.iter().copied().filter(|i| *i != Island::Steam || st.steam.is_some()).collect();
+    let order: Vec<Island> = bar.order.iter().copied().filter(|i| (*i != Island::Steam || st.steam.is_some()) && !bar.hides(*i)).collect();
     // Utility: a full bar takes everything down with it, or the panels would not match what they grow out of.
     scale * if bar.shrink { smooth_core::layout::bar_fit(&order, bar.tray_room(), bar.apps_in_middle, m.w as f32 / scale, &|a, b| bar.together(a, b)) } else { 1.0 }
 }
@@ -434,8 +445,13 @@ impl Overlay {
         }
         let time = |ms| if motion.reduced { Duration::ZERO } else { Duration::from_millis(ms) };
         if let Some(m) = self.mist.as_mut().filter(|_| !on) {
-            m.gone = Some(Instant::now() + time(260));
-            return fade(&m.root, None, 0.0, time(260), Duration::ZERO);
+            // Blurring all of the screen anew for each step on the way out is what makes that stutter, most of all while the
+            // graphics card is busy. The rest of it is only a picture, and hides that the blur is gone at once.
+            if let Some(b) = m.behind.take() {
+                b.SetIsVisible(false)?;
+            }
+            m.gone = Some(Instant::now() + time(130));
+            return fade(&m.root, None, 0.0, time(130), Duration::ZERO);
         }
         if let Some(old) = self.mist.take() {
             self.under.Children()?.Remove(&old.root)?;
@@ -449,8 +465,11 @@ impl Overlay {
             root.Children()?.InsertAtTop(&v)?;
             Ok(v)
         };
-        if let Some(behind) = c.CreateHostBackdropBrush().ok().filter(|_| !solid) {
-            sheet()?.SetBrush(&behind)?;
+        let mut behind = None;
+        if let Some(blur) = c.CreateHostBackdropBrush().ok().filter(|_| !solid) {
+            let v = sheet()?;
+            v.SetBrush(&blur)?;
+            behind = Some(v);
         }
         let mut layer = None;
         // The cards have chosen their colours by the wallpaper, so it goes with it: a little darker, or a little lighter.
@@ -469,7 +488,7 @@ impl Overlay {
         sheet()?.SetBrush(&c.CreateColorBrushWithColor(ui_color(shade))?)?;
         self.under.Children()?.InsertAtBottom(&root)?;
         fade(&root, Some(0.0), 1.0, time(900), Duration::ZERO)?;
-        self.mist = Some(Mist { root, _wall: layer, gone: None });
+        self.mist = Some(Mist { root, behind, _wall: layer, gone: None });
         Ok(())
     }
 
@@ -720,7 +739,16 @@ impl Overlay {
                 Some(at) => {
                     let j = &self.joined[at];
                     let less = shape.rect.w < j.glass.target().rect.w;
-                    j.glass.move_to(shape, if unseen || shown.held.is_some() { None } else if less { motion.retreat() } else { motion.panel() })?;
+                    j.glass.move_to(
+                        shape,
+                        if unseen || shown.held.is_some() {
+                            None
+                        } else if less {
+                            motion.retreat()
+                        } else {
+                            motion.panel()
+                        },
+                    )?;
                     at
                 }
                 None => {
@@ -817,11 +845,14 @@ impl Overlay {
             self.pop.iter_mut().for_each(|s| s.from = from);
         }
         self.low = around.is_some();
-        let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && (sheet || around.is_none()) && in_the_middle(&p.what) == sheet && !(staged && p.what == What::Switcher));
+        let floating =
+            |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && (sheet || around.is_none()) && in_the_middle(&p.what) == sheet && !(staged && p.what == What::Switcher));
         let apps = places.iter().find(|i| i.0 == Island::Apps && st.cfg.bar.magnify).map(|i| i.1);
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
+                // Beside its card, as small as it is.
+                What::Folder(_) => layout::over(st, cx.ctx, p.from, s),
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
@@ -855,6 +886,8 @@ impl Overlay {
                     match &p.what {
                         What::Switcher => s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), motion.popover().mul_f32(0.6))?,
                         What::Menu(_) | What::Tip(_) => s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), motion.popover())?,
+                        // Out of its icon: its apps are the small ones on that, in the same places.
+                        What::Folder(_) => s.glass.burst(Home::new(px(apps_of(r), self.scale), px(p.from, self.scale)), motion.burst())?,
                         // Out of what it belongs to, like a window out of its button.
                         what => s.glass.unfold(Home::new(px(r, self.scale), px(p.from, self.scale)), motion.opening().mul_f32(if small(what) { 0.7 } else { 1.0 }))?,
                     }
@@ -867,6 +900,7 @@ impl Overlay {
                     match &s.what {
                         // Whoever switches windows is waiting for the next one, and a hint is only in the way.
                         What::Switcher | What::Tip(_) | What::Menu(_) => s.glass.pop_out(motion.popover().mul_f32(0.8))?,
+                        What::Folder(_) => s.glass.tuck(Home::new(px(apps_of(s.rect), self.scale), px(s.from, self.scale)), motion.tuck())?,
                         what => s.glass.stow(home, motion.closing().mul_f32(if small(what) { 0.7 } else { 1.0 }))?,
                     }
                     self.leaving.push((s, None));
@@ -1204,10 +1238,12 @@ impl Overlay {
         // The pill alone comes out from below itself.
         let far = |r: Rect| if self.alone { 0.0 } else { (r.x - x).max(x - r.right()).max(0.0) };
         // Utility: sections go together, as one piece.
-        let of = |g: Option<usize>, own: Rect| self.joined.iter().find(|j| !j.leaving && Some(j.group) == g).map_or(own, |j| {
-            let r = j.glass.target().rect;
-            rect(r.x / self.scale, r.y / self.scale, r.w / self.scale, r.h / self.scale)
-        });
+        let of = |g: Option<usize>, own: Rect| {
+            self.joined.iter().find(|j| !j.leaving && Some(j.group) == g).map_or(own, |j| {
+                let r = j.glass.target().rect;
+                rect(r.x / self.scale, r.y / self.scale, r.w / self.scale, r.h / self.scale)
+            })
+        };
         let list: Vec<_> = self.bar.iter().filter_map(|(i, s)| Some((*i, s, &self.carriers.iter().find(|c| c.0 == *i)?.1, which(*i)?))).collect();
         let mut groups: Vec<(usize, bool)> = vec![];
         let (first, last) = list.iter().map(|l| far(l.1.rect)).fold((f32::MAX, 0.0f32), |a, f| (a.0.min(f), a.1.max(f)));
@@ -1546,6 +1582,7 @@ mod tests {
                 assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
             }
             assert_eq!(grows_from(&st, &What::Quick(Quick::Main)), (!floating).then_some(Island::Status));
+            assert_eq!(grows_from(&st, &What::Day), (!floating).then_some(Island::Status), "where the clock is");
             assert_eq!(grows_from(&st, &What::Widget(Island::Github)), None);
         }
     }

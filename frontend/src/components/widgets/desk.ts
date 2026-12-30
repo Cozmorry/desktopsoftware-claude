@@ -1,5 +1,5 @@
 import {
-  BatteryMedium, CalendarDays, Clock, CloudSun, Cpu, Image, ListTodo, Music, Power, StickyNote, Type,
+  BatteryMedium, CalendarDays, Clock, CloudSun, Cpu, FolderOpen, Image, ListTodo, MicVocal, Music, Power, StickyNote, Type,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { DeskAnchor, DeskItem, DeskKind, DeskSize, DeskStyle, WidgetScreen } from '../../types/widgets';
@@ -52,6 +52,8 @@ export const KINDS: KindInfo[] = [
   { id: 'batteries', label: 'Batteries', hint: 'This PC and your wireless devices', icon: BatteryMedium, lock: true },
   { id: 'power', label: 'Power buttons', hint: 'Shut down, sleep and restart', icon: Power, lock: false },
   { id: 'picture', label: 'Photo', hint: 'A picture from your PC', icon: Image, lock: false },
+  { id: 'folder', label: 'App folder', hint: 'Apps in a group, as on a phone, as large as an icon. Drag shortcuts onto it on the desktop, or right-click an app in Start', icon: FolderOpen, lock: false },
+  { id: 'lyrics', label: 'Lyrics', hint: 'The words of the song in large letters, word by word. Nothing of it is there while nothing is sung', icon: MicVocal, lock: false },
 ];
 export const kindInfo = (kind: DeskKind): KindInfo => KINDS.find(({ id }) => id === kind) ?? KINDS[0]!;
 
@@ -68,6 +70,10 @@ export function sizeOf(kind: DeskKind, size: DeskSize): [number, number] {
       case 'music': return { small: [one, one], medium: [two, 132], large: [two, two] };
       case 'system': return { small: [one, one], medium: [two, one], large: [two, 258] };
       case 'power': return { small: [40, 120], medium: [54, 162], large: [74, 222] };
+      case 'lyrics': return { small: [460, 132], medium: [720, 176], large: [1040, 232] };
+      // Its name stands below it.
+      // The small one is as large as an icon of Windows.
+      case 'folder': return { small: [76, 99], medium: [one, one + 26], large: [two, one + 26] };
       case 'picture': return { small: [one, one], medium: [two, 258], large: [528, two] };
       default: return { small: [one, one], medium: [two, one], large: [two, two] };
     }
@@ -154,8 +160,8 @@ export function freePlace([w, h]: [number, number], others: Box[], area: Box): B
 
 /** A new card, without a place yet. */
 export function newItem(kind: DeskKind, lock: boolean, screen: string): DeskItem {
-  const style: DeskStyle = kind === 'title' || kind === 'power' ? 'plain' : 'dark';
-  return { kind, lock, screen, anchor: 'middle', x: 0, y: 0, size: 'medium', style, text: '', file: '', seconds: kind === 'clock', edited: 0 };
+  const style: DeskStyle = kind === 'title' || kind === 'power' || kind === 'lyrics' ? 'plain' : kind === 'folder' ? 'glass' : 'dark';
+  return { kind, lock, screen, anchor: 'middle', x: 0, y: 0, size: kind === 'folder' ? 'small' : 'medium', style, text: '', file: '', seconds: kind === 'clock', edited: 0, apps: [] };
 }
 
 /** What a text field may hold; the widgets refuse other signs. */

@@ -91,7 +91,11 @@ fn theirs(when: &str, m: Missed) -> String {
         (true, true) => "a program that runs as administrator, with the app helping",
         (true, false) => "a program that runs as administrator, without the app",
     };
-    format!("{when}  the switcher of Windows opened over {front}{}; the keys are watched anew", if m.both { ", besides ours" } else { "" })
+    format!(
+        "{when}  the switcher of Windows opened over {front}{}; {}",
+        if m.both { ", besides ours" } else { "" },
+        if m.above && !m.helped { "the keys are watched anew" } else { "ours takes its place" }
+    )
 }
 /// The line under those that are there already.
 fn add_line(old: &str, line: &str) -> String {
@@ -178,7 +182,16 @@ impl Hall {
         let style = st.cfg.switcher.style;
         let room = Room::new(m.w as f32, m.h as f32, scale);
         let win = win::stage(m.x, m.y, m.w, m.h).map_err(at("window"))?;
-        let mut h = Hall { win, stage: None, plan: Plan::new(style, room, st.cfg.switcher.reflections, HashMap::new()), order: st.switch.clone(), seen: Seen::default(), pointed: false, pressed: None, ends: None };
+        let mut h = Hall {
+            win,
+            stage: None,
+            plan: Plan::new(style, room, st.cfg.switcher.reflections, HashMap::new()),
+            order: st.switch.clone(),
+            seen: Seen::default(),
+            pointed: false,
+            pressed: None,
+            ends: None,
+        };
         // In the row the floor shines instead.
         let shadow = if st.cfg.look.shadow && style != SwitchStyle::Cover { st.cfg.look.shadow_strength.clamp(0.0, 1.5) } else { 0.0 };
         let stage = h.stage.insert(Stage::new(gfx, win, room.camera(), shadow).map_err(at("stage"))?);
@@ -446,7 +459,13 @@ mod tests {
         assert_eq!(faults, [bad()]);
         faults.clear();
         let mut n = 0;
-        assert_eq!(insist::<()>(&mut faults, |_| { n += 1; Err(bad()) }), None);
+        assert_eq!(
+            insist::<()>(&mut faults, |_| {
+                n += 1;
+                Err(bad())
+            }),
+            None
+        );
         assert_eq!((n, faults.len()), (2, 2));
         faults.clear();
         assert_eq!(insist(&mut faults, Ok), Some(false));
@@ -517,12 +536,29 @@ mod tests {
             let hi = GetModuleHandleW(None).unwrap();
             let wc = WNDCLASSW { lpfnWndProc: Some(plain), hInstance: hi.into(), lpszClassName: w!("SmoothHallTest"), hbrBackground: HBRUSH((COLOR_HIGHLIGHT.0 + 1) as _), ..Default::default() };
             RegisterClassW(&wc);
-            let h = CreateWindowExW(Default::default(), w!("SmoothHallTest"), &HSTRING::from(format!("Window {i}")), WS_OVERLAPPEDWINDOW, 60 * i, 40 * i, 900, 600 - 30 * i, None, None, Some(hi.into()), None).unwrap();
-            let _ = ShowWindow(h, match i {
-                3 => SW_SHOWMINNOACTIVE,
-                5 | 7 => SW_SHOWMAXIMIZED,
-                _ => SW_SHOWNOACTIVATE,
-            });
+            let h = CreateWindowExW(
+                Default::default(),
+                w!("SmoothHallTest"),
+                &HSTRING::from(format!("Window {i}")),
+                WS_OVERLAPPEDWINDOW,
+                60 * i,
+                40 * i,
+                900,
+                600 - 30 * i,
+                None,
+                None,
+                Some(hi.into()),
+                None,
+            )
+            .unwrap();
+            let _ = ShowWindow(
+                h,
+                match i {
+                    3 => SW_SHOWMINNOACTIVE,
+                    5 | 7 => SW_SHOWMAXIMIZED,
+                    _ => SW_SHOWNOACTIVATE,
+                },
+            );
             id(h)
         }
     }
@@ -672,7 +708,10 @@ mod tests {
             let b = CreateCompatibleBitmap(screen, m.w, m.h);
             SelectObject(dc, b.into());
             let done = PrintWindow(hwnd(win), dc, 2);
-            let mut info = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: m.w, biHeight: -m.h, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
+            let mut info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: m.w, biHeight: -m.h, biPlanes: 1, biBitCount: 32, ..Default::default() },
+                ..Default::default()
+            };
             let mut bgra = vec![0u8; (m.w * m.h * 4) as usize];
             GetDIBits(dc, b, 0, m.h as u32, Some(bgra.as_mut_ptr() as _), &mut info, DIB_RGB_COLORS);
             eprintln!("picture: {done:?}, {} bytes are not black", bgra.iter().filter(|x| **x != 0).count());

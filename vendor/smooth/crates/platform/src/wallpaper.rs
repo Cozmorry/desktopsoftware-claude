@@ -3,10 +3,10 @@ use crate::image::{self, Pixels};
 use crate::util::{take, thread};
 use crate::Post;
 use windows::core::*;
-use windows::Win32::Foundation::{RECT, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{RECT, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Registry::*;
-use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject, INFINITE};
+use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 use windows::Win32::UI::Shell::*;
 
 fn desktop() -> Result<IDesktopWallpaper> {
@@ -64,7 +64,12 @@ pub enum Fit {
     /// Its own size, in the middle: how many pixels of the screen are one of the small copy.
     Center(f32),
     /// One picture over all screens: which part of it is this one, as shares of the whole.
-    Span { x: f32, y: f32, w: f32, h: f32 },
+    Span {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+    },
 }
 /// How the picture lies on the screen `x, y, w, h`, of which a copy `small` pixels wide is wanted, and the colour around it.
 pub fn fit(screen: (i32, i32, i32, i32), small: u32) -> (Fit, [u8; 3]) {
@@ -104,6 +109,18 @@ fn lies(fit: Fit, (iw, ih): (f32, f32), (w, h): (f32, f32)) -> (f32, f32, f32, f
             let (l, t, rw, rh) = sized((aw / iw).max(ah / ih), aw, ah);
             (l - x * aw, t - y * ah, rw, rh)
         }
+    }
+}
+/// Utility: the name Windows has for the screen at that point.
+pub(crate) fn name_at(x: i32, y: i32) -> Option<String> {
+    monitor(&desktop().ok()?, x, y).map(|m| m.to_string_lossy())
+}
+/// Utility: what is to be seen on `screen` behind the icons at `w`×`h`: a wallpaper that moves, or else that of Windows.
+pub fn seen(live: &mut crate::livewall::Live, screen: (i32, i32, i32, i32), w: u32, h: u32) -> Pixels {
+    match live.on(screen) {
+        // First smaller by whole pixels, so that no stars and thin lines are left out.
+        Some(p) => crop(&p.shrink((p.w / (p.w / w.max(1)).max(1)).max(1), (p.h / (p.h / h.max(1)).max(1)).max(1)), w, h),
+        None => shown(&current(screen.0 + screen.2 / 2, screen.1 + screen.3 / 2), screen, w, h),
     }
 }
 /// The desktop at `w`×`h`, as Windows shows it on `screen`.
@@ -165,7 +182,8 @@ fn crop(i: &Pixels, w: u32, h: u32) -> Pixels {
 }
 
 /// Reports possible wallpaper changes. Slideshow changes are not broadcast reliably, but Windows writes
-/// them to this registry key.
+/// them to this registry key. Utility: a wallpaper that moves says nothing at all, so that is looked at now and then, only
+/// while somebody uses the computer.
 pub fn watch(post: Post<()>) {
     thread("desktop", move || unsafe {
         let mut k = HKEY::default();
@@ -177,7 +195,38 @@ pub fn watch(post: Post<()>) {
         if !arm() {
             return;
         }
-        while WaitForSingleObject(e, INFINITE) == WAIT_OBJECT_0 {
+        const LOOK: u32 = 5_000;
+        // Every so many looks its picture is compared, too, which takes some milliseconds.
+        const COMPARE: u32 = 6;
+        let (mut who, mut was, mut n) = (crate::livewall::who(), None::<Vec<u8>>, 0);
+        loop {
+            let told = WaitForSingleObject(e, LOOK);
+            if told == WAIT_TIMEOUT {
+                if crate::util::idle_seconds() > 60 {
+                    continue;
+                }
+                let now = crate::livewall::who();
+                if now != who {
+                    // It has just come, and may still be loading; the next look but one compares.
+                    (who, was, n) = (now, None, COMPARE - 2);
+                    post(());
+                    continue;
+                }
+                n += 1;
+                if who.is_empty() || n < COMPARE {
+                    continue;
+                }
+                n = 0;
+                let is = crate::livewall::glance().unwrap_or_default();
+                if was.as_ref().is_none_or(|w| crate::livewall::another(w, &is)) {
+                    was = Some(is);
+                    post(());
+                }
+                continue;
+            }
+            if told != WAIT_OBJECT_0 {
+                return;
+            }
             // One change is written in several steps, so wait for it to settle.
             loop {
                 if !arm() {

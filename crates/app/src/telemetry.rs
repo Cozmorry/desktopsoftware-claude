@@ -7,10 +7,11 @@
 //! Tauri events. Every sample is also queued for the writer thread, which
 //! batches inserts and recomputes rollups, so the UI never waits on disk.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -27,6 +28,29 @@ pub const SNAPSHOT_EVENT: &str = "metrics://snapshot";
 /// Tells the main window whether it can be seen. While it can't, it keeps the
 /// samples for its charts and paints nothing.
 pub const WATCHED_EVENT: &str = "metrics://watched";
+
+/// As many samples as the charts show (HISTORY_CAPACITY in metricsStore.ts).
+const RECENT: usize = 300;
+
+/// The last samples, for a page that opens and has none yet.
+#[derive(Default)]
+pub struct Recent(Mutex<VecDeque<SystemSnapshot>>);
+
+impl Recent {
+    fn add(&self, snapshot: SystemSnapshot) {
+        let mut samples = self.0.lock().unwrap();
+        if samples.len() == RECENT {
+            samples.pop_front();
+        }
+        samples.push_back(snapshot);
+    }
+}
+
+/// The samples of the last minutes, oldest first.
+#[tauri::command]
+pub fn metrics_recent(recent: tauri::State<'_, Recent>) -> Vec<SystemSnapshot> {
+    recent.0.lock().unwrap().iter().cloned().collect()
+}
 
 /// Handles to the running telemetry threads.
 pub struct Telemetry {
@@ -92,6 +116,9 @@ fn sampler_loop(app: AppHandle, tx: Sender<MetricSample>, stop: Arc<AtomicBool>)
         let _ = tx.send(MetricSample::from_snapshot(&snapshot));
         if app.emit(SNAPSHOT_EVENT, &snapshot).is_err() {
             tracing::debug!("no window to receive snapshot");
+        }
+        if let Some(recent) = app.try_state::<Recent>() {
+            recent.add(snapshot);
         }
         // Asked each time, so that a new interval counts at once.
         let interval = app

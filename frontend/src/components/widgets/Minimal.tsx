@@ -8,7 +8,7 @@ import { GlassCard } from '../ui/GlassCard';
 import { onRadioKeys } from '../ui/radioKeys';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { Switch } from '../ui/Switch';
-import { ISLANDS } from './catalog';
+import { BAR_PARTS, ISLANDS } from './catalog';
 import { IdleOverlays } from './IdleOverlays';
 import { GLASS_SCOPES, NOTE_PLACES, presetOf, styleHint, STYLES, takeAll, takeover } from './presets';
 import type { Preset } from './presets';
@@ -117,14 +117,18 @@ export function StylePicker({ options }: { options: WidgetOptions }) {
 /** Which widgets are on the bar, without their order. */
 function IslandChips({ options }: { options: WidgetOptions }) {
   const { change, dialog } = useIslandSwitch(options);
+  const set = useWidgetsStore((s) => s.set);
+  const chips = [
+    ...BAR_PARTS.map(({ option, label, hint, icon }) => ({ id: option as string, label, hint, icon, on: options[option], press: () => set(option, !options[option]) })),
+    ...ISLANDS.filter(({ fixed }) => !fixed).map(({ id, label, hint, icon }) => ({ id, label, hint, icon, on: options.islands.includes(id), press: () => change(id) })),
+  ];
   return (
     <>
       <div className="flex flex-wrap gap-1.5">
-        {ISLANDS.filter(({ fixed }) => !fixed).map(({ id, label, hint, icon: Icon }) => {
-          const on = options.islands.includes(id);
+        {chips.map(({ id, label, hint, icon: Icon, on, press }) => {
           return (
             <button
-              key={id} type="button" role="switch" aria-checked={on} aria-label={`Show ${label}`} title={hint} onClick={() => change(id)}
+              key={id} type="button" role="switch" aria-checked={on} aria-label={`Show ${label}`} title={hint} onClick={press}
               className={cn('inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-medium transition-colors', on ? 'border-[var(--accent)] text-text' : 'border-border text-muted hover:text-text')}
               style={{ background: on ? 'rgb(var(--accent-rgb) / 0.12)' : undefined }}
             >
@@ -168,7 +172,7 @@ export function MinimalControls({ options }: { options: WidgetOptions }) {
       </GlassCard>
       <GlassCard title="Your bar">
         <Stack>
-          <Pick title="On the bar" hint="Time, music and your apps are always there."><IslandChips options={options} /></Pick>
+          <Pick title="On the bar" hint="Your apps are always there."><IslandChips options={options} /></Pick>
           <Same view="widgetBar" title="Place on the screen" options={options} beside />
           <Same view="widgetBar" title="Hide by itself" options={options} />
           <Same view="widgetBar" title="Download ring around your browser" options={options} hint="It fills with the download, then says 100%." beside />
@@ -185,6 +189,7 @@ export function MinimalControls({ options }: { options: WidgetOptions }) {
           </Pick>
           <Same view="widgetDesktop" title="Icons of Windows on your desktop" options={options} hint="Hidden ones come back exactly where they were." />
           <Same view="widgetDesktop" title="Blur the background" options={options} hint="Widgets and bar stand out, also over open windows. Not during videos and games." beside />
+          <Same view="widgetDesktop" title="Lyrics of the song" options={options} hint="In large letters while music plays. They come from lrclib.net, which gets title and artist." beside />
           <div className="py-3.5"><IdleOverlays /></div>
           <Same view="widgetDesktop" title="Idle after" options={options} hint="One time for all of these." beside />
         </Stack>
@@ -195,7 +200,7 @@ export function MinimalControls({ options }: { options: WidgetOptions }) {
           <Pick title="New Start, Alt + Tab and Win + V" hint={TAKEN[taken]} beside>
             <Switch label="New Start, Alt + Tab and Win + V" checked={taken !== 'none'} onChange={() => apply(takeAll(taken === 'none'))} />
           </Pick>
-          <Same view="widgetNotch" title="Motion island" options={options} hint="Music, calls, downloads, messages and batteries at the top of the screen, only while they go on." beside />
+          <Same view="widgetNotch" title="Motion island" options={options} hint="Music, calls, downloads, messages and batteries at the edge of the screen, only while they go on." beside />
           <Same view="widgetKeys" title="Step aside for games" options={options} beside />
           <PresetPick title="Notifications" presets={NOTE_PLACES} options={options} />
           <Same view="widgetAccounts" title="Time format" options={options} hint="16:29 or 4:29 PM. Automatic is as in Windows." />

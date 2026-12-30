@@ -8,6 +8,7 @@ use crate::views::topic;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
+use smooth_core::start::{StartPins, Tile, AMONG_ALL};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::toast::Click;
@@ -24,6 +25,12 @@ pub struct At {
     pub from: Rect,
     pub x: f32,
     pub y: f32,
+}
+
+/// Utility: where Windows 11 has its live captions, for any sound and any video.
+pub fn captions() -> String {
+    let root = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into());
+    format!(r"{root}\System32\LiveCaptions.exe")
 }
 
 /// Utility: the task manager.
@@ -147,6 +154,12 @@ impl App {
                 }
             }
             Act::Close => self.close(true),
+            Act::WindowsStart => {
+                self.close(false);
+                if !self.run.hands_off {
+                    smooth_platform::keys::open_their_start();
+                }
+            }
 
             Act::App(id) => self.app(&id, at.monitor),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
@@ -187,12 +200,43 @@ impl App {
                 self.set(|c| c.bar.pins = Some(v));
             }
             Act::StartPin(id, on) => {
-                let mut v = crate::views::start::pinned(&self.st);
-                v.retain(|p| *p != id);
-                if on {
-                    v.push(id);
+                self.arrange(|p| p.set_pin(&id, on));
+            }
+            Act::StartTile(Tile::App(id)) | Act::AllTile(Tile::App(id)) => self.launch(id, false),
+            Act::StartTile(Tile::Folder(id)) | Act::AllTile(Tile::Folder(id)) => self.show_folder(Some(id)),
+            Act::StartBack => self.show_folder(None),
+            Act::EditFolder(id) => {
+                if self.panel() != Some(&What::Start) {
+                    return;
                 }
-                self.set(|c| c.bar.start_pins = Some(v));
+                self.show_folder(Some(id));
+                let Some(name) = self.st.start_folder().map(|f| f.name.clone()) else { return };
+                self.name_folder(Naming::Start(id), &name);
+            }
+            Act::Ungroup(id) => self.arrange_in(id >= AMONG_ALL, |p| p.ungroup(id)),
+            Act::AllGroup(app, with) => self.arrange_in(true, |p| {
+                p.group(&Tile::App(app), &with, tr("New folder"));
+            }),
+            Act::Group(app, with) => self.arrange(|p| {
+                p.set_pin(&app, true);
+                p.group(&Tile::App(app), &with, tr("New folder"));
+            }),
+            Act::MoveOut(id, app) => self.arrange_in(id >= AMONG_ALL, |p| {
+                p.move_out(id, &app);
+            }),
+            Act::StartPicture => {
+                self.close(false);
+                let link = self.link.clone();
+                util::thread("picture", move || {
+                    if let Some(p) = crate::pick::file() {
+                        link.send(jobs::Msg::StartPicture(p));
+                    }
+                });
+            }
+            Act::FolderToDesk(id) => {
+                if let Some(f) = self.st.folder_in_start(id).cloned() {
+                    self.desk_do(crate::desk::Do::NewFolder(f.name, f.apps));
+                }
             }
             Act::Uninstall(id) => {
                 self.expect();
@@ -326,7 +370,7 @@ impl App {
                 match note {
                     Some(notify::Note { click: Some(Click::Open(l)), .. }) => self.act(Act::Url(l), at),
                     // The program knows where these words lead. If it does not listen, its window has to do.
-                    Some(notify::Note { click: Some(Click::Tell(words)), aumid, app, .. }) if !aumid.is_empty() => self.hand_over(aumid, &app, words),
+                    Some(notify::Note { click: Some(c), aumid, app, .. }) if !aumid.is_empty() => self.hand_over(aumid, &app, c),
                     Some(n) if !n.aumid.is_empty() => self.show(&self.st.sender(&n)),
                     _ => {}
                 }
@@ -383,7 +427,9 @@ impl App {
                 if let Some(h) = self.st.results.get(i).cloned() {
                     // Utility: from the panel of the search button, pages open in its small window.
                     match h.act {
-                        Act::Url(u) if h.kind == tr("Web") && self.panel() == Some(&What::Widget(smooth_core::config::Island::Find)) && smooth_platform::browsers::safe(&u) => self.web_page(u, at.monitor),
+                        Act::Url(u) if h.kind == tr("Web") && self.panel() == Some(&What::Widget(smooth_core::config::Island::Find)) && smooth_platform::browsers::safe(&u) => {
+                            self.web_page(u, at.monitor)
+                        }
                         a => self.act(a, at),
                     }
                 }
@@ -433,6 +479,16 @@ impl App {
                 self.mixes = self.st.mixer;
                 self.mixer_watch();
                 self.dirty |= topic::SOUND;
+            }
+            // It is a program of Windows with a window of its own; the same again closes it.
+            Act::Captions => {
+                util::thread("captions", || {
+                    if let Some(p) = smooth_platform::livewall::running_as("livecaptions.exe") {
+                        wins::end(p);
+                    } else {
+                        util::run(&captions(), "", false);
+                    }
+                });
             }
             Act::Mute => {
                 self.st.sound.muted ^= true;
@@ -605,12 +661,12 @@ impl App {
         }
     }
     /// A click on a notification whose program finds the right place by itself, and comes to the front there.
-    fn hand_over(&mut self, aumid: String, app: &str, words: String) {
+    fn hand_over(&mut self, aumid: String, app: &str, click: Click) {
         self.expect();
         self.close(false);
         let (link, app) = (self.link.clone(), app.to_owned());
         util::thread("click", move || {
-            if !notify::clicked(&aumid, &words) {
+            if !notify::clicked(&aumid, &click) {
                 link.send(jobs::Msg::Unheard(aumid, app));
             }
         });
@@ -626,6 +682,46 @@ impl App {
         self.poke(id, Poke::Hop(STEP));
         wins::activate(w);
     }
+    /// Utility: change what is pinned in Start. From the first change on it has pins of its own.
+    pub fn arrange(&mut self, f: impl FnOnce(&mut StartPins)) {
+        self.arrange_in(false, f);
+    }
+    /// Utility: the same for the pins or for the folders among all apps.
+    pub fn arrange_in(&mut self, all: bool, f: impl FnOnce(&mut StartPins)) {
+        let mut pins = self.st.tiles_of(all);
+        if all && pins.0.is_empty() {
+            // The apps are being read. What is not known must not be kept as if it were all.
+            return;
+        }
+        f(&mut pins);
+        self.set(|c| {
+            if all {
+                c.bar.all_folders = pins.only_folders();
+            } else {
+                c.bar.start_pins = Some(pins);
+            }
+        });
+        if self.st.start_folder.is_some() && self.st.start_folder().is_none() {
+            // It has been taken apart.
+            self.show_folder(None);
+        }
+        self.dirty |= topic::SEARCH;
+    }
+    /// Utility: open a folder in Start, or go back to all pins.
+    pub fn show_folder(&mut self, id: Option<u32>) {
+        self.show_focus(None);
+        self.set_field(Some(Field::Search));
+        self.st.start_folder = id;
+        self.dirty |= topic::VIEW | topic::SEARCH;
+    }
+    /// Utility: its name can be typed now.
+    pub fn name_folder(&mut self, which: Naming, name: &str) {
+        self.st.naming_folder = Some(which);
+        let mut t = TextBox::new(name);
+        t.select_all();
+        self.st.drafts.insert(Field::FolderName, t);
+        self.set_field(Some(Field::FolderName));
+    }
     fn launch(&mut self, id: String, admin: bool) {
         // Utility
         if !admin && crate::search::is_task_manager(&self.st, &id) {
@@ -635,6 +731,7 @@ impl App {
         self.expect();
         self.close(false);
         self.starts(&id);
+        self.was_used(&id);
         util::thread("launch", move || {
             apps::launch(&id, admin);
         });
@@ -700,6 +797,7 @@ impl App {
         };
         match f {
             Field::Search | Field::Filter | Field::Clips | Field::Setting | Field::Tasks | Field::Desk => {}
+            Field::FolderName => self.set_field(None),
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.
@@ -785,6 +883,11 @@ impl App {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
             Field::Desk => self.keep_note(true),
+            Field::FolderName => match self.st.naming_folder.take() {
+                Some(Naming::Start(id)) => self.arrange_in(id >= AMONG_ALL, |p| p.rename(id, &t)),
+                Some(Naming::Desk(n)) => self.name_card(n, t),
+                None => {}
+            },
             Field::Device => {
                 let Some(key) = self.st.naming.take() else { return };
                 let own = self.st.devices.iter().any(|d| d.key == key && d.name == t);

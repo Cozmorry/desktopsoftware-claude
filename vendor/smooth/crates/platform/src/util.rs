@@ -2,14 +2,14 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use windows::Win32::Globalization::*;
-use windows::Win32::System::SystemInformation::{GetSystemDirectoryW, GetSystemWindowsDirectoryW};
 use std::time::{SystemTime, UNIX_EPOCH};
 use windows::core::*;
 use windows::Win32::Foundation::*;
+use windows::Win32::Globalization::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Registry::*;
+use windows::Win32::System::SystemInformation::{GetSystemDirectoryW, GetSystemWindowsDirectoryW};
 use windows::Win32::System::Threading::*;
 use windows::Win32::System::Time::*;
 use windows::Win32::UI::HiDpi::*;
@@ -500,7 +500,6 @@ fn for_dialogs() {
     }
 }
 
-
 /// Ends the program, here and now, without the goodbyes of the libraries: after a panic nobody knows what state they are in.
 pub fn end_process(code: u32) -> ! {
     unsafe {
@@ -655,7 +654,7 @@ pub mod session {
     /// Whether an answer of Windows settles it. If not, there is another way to ask.
     fn settled(code: WIN32_ERROR) -> Option<Result<()>> {
         match code {
-            ERROR_SUCCESS | ERROR_SHUTDOWN_IN_PROGRESS => Some(Ok(())),
+            ERROR_SUCCESS => Some(Ok(())),
             // Somebody else is signed in and may have work open.
             ERROR_SHUTDOWN_USERS_LOGGED_ON => Some(Err(code.into())),
             _ => None,
@@ -665,15 +664,28 @@ pub mod session {
     fn end(ways: &[SHUTDOWN_FLAGS], last: EXIT_WINDOWS_FLAGS) -> Result<()> {
         allow()?;
         for how in ways {
-            let code = unsafe { InitiateShutdownW(None, None, 0, *how, SHTDN_REASON_FLAG_PLANNED) };
-            if let Some(answer) = settled(WIN32_ERROR(code)) {
+            let ask = || WIN32_ERROR(unsafe { InitiateShutdownW(None, None, 0, *how, SHTDN_REASON_FLAG_PLANNED) });
+            let mut code = ask();
+            if code == ERROR_SHUTDOWN_IN_PROGRESS {
+                // One that was asked for before, maybe of the other kind, and that a program with unsaved work holds up. What
+                // was asked for last counts: a computer that is to restart must not turn itself off.
+                let called_off = unsafe { AbortSystemShutdownW(None) }.is_ok();
+                code = ask();
+                if code == ERROR_SHUTDOWN_IN_PROGRESS && !called_off {
+                    return Err(code.into());
+                }
+            }
+            if let Some(answer) = settled(code) {
                 return answer;
             }
         }
         unsafe { ExitWindowsEx(last, SHTDN_REASON_FLAG_PLANNED) }
     }
+    /// The ways to restart, the best one first. Each says so itself: asked only to bring the programs back, Windows has
+    /// turned a computer off.
+    const RESTARTS: [SHUTDOWN_FLAGS; 2] = [SHUTDOWN_FLAGS(SHUTDOWN_RESTART.0 | SHUTDOWN_RESTARTAPPS.0), SHUTDOWN_RESTART];
     fn restart() -> Result<()> {
-        end(&[SHUTDOWN_RESTARTAPPS, SHUTDOWN_RESTART], EWX_REBOOT)
+        end(&RESTARTS, EWX_REBOOT | EWX_RESTARTAPPS)
     }
     /// Whether the user wants the next start to be a fast one.
     fn fast_start() -> bool {
@@ -697,9 +709,17 @@ pub mod session {
         assert_ne!(ways(true)[0].0 & SHUTDOWN_HYBRID.0, 0);
     }
     #[test]
+    fn a_restart_never_asks_for_the_power_to_go() {
+        for how in RESTARTS {
+            assert_ne!(how.0 & SHUTDOWN_RESTART.0, 0, "it says so itself");
+            assert_eq!(how.0 & (SHUTDOWN_POWEROFF.0 | SHUTDOWN_HYBRID.0 | SHUTDOWN_NOREBOOT.0), 0);
+        }
+        assert!([true, false].into_iter().flat_map(ways).all(|how| how.0 & (SHUTDOWN_RESTART.0 | SHUTDOWN_RESTARTAPPS.0) == 0), "and the other way round");
+    }
+    #[test]
     fn a_refusal_is_not_taken_for_a_shutdown() {
         assert!(settled(ERROR_SUCCESS).unwrap().is_ok());
-        assert!(settled(ERROR_SHUTDOWN_IN_PROGRESS).unwrap().is_ok());
+        assert!(settled(ERROR_SHUTDOWN_IN_PROGRESS).is_none(), "it may be one of the other kind");
         assert!(settled(ERROR_SHUTDOWN_USERS_LOGGED_ON).unwrap().is_err(), "nobody else loses their work");
         assert!(settled(ERROR_INVALID_PARAMETER).is_none(), "there is another way");
     }
@@ -712,6 +732,12 @@ pub fn give_back() {
     let how = HEAP_OPTIMIZE_RESOURCES_INFORMATION { Version: HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION, Flags: 0 };
     unsafe {
         let _ = HeapSetInformation(None, HeapOptimizeResources, Some(&how as *const _ as _), size_of_val(&how));
+        // Utility: that is for the small pieces. What was freed in large ones is joined and given back as well.
+        let mut all = [HANDLE::default(); 64];
+        let n = (GetProcessHeaps(&mut all) as usize).min(all.len());
+        for h in &all[..n] {
+            HeapCompact(*h, HEAP_FLAGS(0));
+        }
     }
 }
 

@@ -40,6 +40,38 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## RustyFiles
+
+- Source: https://github.com/gelenmedya/rustyfiles, version 1.3.5
+- Copyright (c) 2026 Özer Güzel (gelenmedya). Thank you.
+- License: MIT
+- Usage in this project: `crates/core-files/src/bin.rs`, which renames files into the
+  Recycle Bin and writes their records, is adapted from its `fastrecycle.rs`.
+
+```
+MIT License
+
+Copyright (c) 2026 Özer Güzel (gelenmedya)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## winget-pkgs
 
 - Source: https://github.com/microsoft/winget-pkgs
@@ -78,6 +110,15 @@ SOFTWARE.
   `vendor/smooth/crates/compose/src/glass.rs` the glass goes on above the edge of the
   screen, so that only its lower corners are round. The rest of the island is our own.
 
+## LRCLIB
+
+- Source: https://github.com/tranxuanthang/lrclib, service: https://lrclib.net
+- By tranxuanthang (https://github.com/tranxuanthang) and everyone who adds
+  lyrics. Thank you.
+- License: MIT
+- Usage in this project: no code. The widgets ask the free service for the
+  lyrics of what is playing, once somebody has switched that on.
+
 ## NvAPIWrapper
 
 - Source: https://github.com/falahati/NvAPIWrapper
@@ -101,7 +142,7 @@ SOFTWARE.
 
 ## Smooth
 
-- Source: https://github.com/fursonek/smooth, version 0.6.0 with parts of 0.7.0
+- Source: https://github.com/fursonek/smooth, version 0.6.0 with parts of 0.7.0 and 0.7.1
 - By fursonek (https://github.com/fursonek) and Smooth contributors. Thank you
   for making the source public.
 - License: GPL-3.0-only (its `motion`, `shapes` and `compose` crates: MIT or

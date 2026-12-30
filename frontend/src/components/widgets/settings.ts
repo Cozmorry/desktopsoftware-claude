@@ -16,8 +16,8 @@ type KeysOf<V> = { [K in OptionKey]: WidgetOptions[K] extends V ? K : never }[Op
 
 /** Controls that are more than a switch, a choice or a slider (SettingControl.tsx). */
 export type OwnControl =
-  | 'idleOverlays' | 'accent' | 'barColour' | 'language' | 'name' | 'font' | 'github' | 'town' | 'calendars' | 'aiSources' | 'hiddenApps' | 'muted'
-  | 'searchBrowser' | 'screens' | 'islands' | 'desk' | 'downloadSources' | 'glassNamed' | 'glassWindows' | 'glassPrograms' | 'autostart' | 'switcherStyle' | 'activities' | 'tryNotch' | 'groups';
+  | 'idleOverlays' | 'accent' | 'barColour' | 'startIcon' | 'idleLyrics' | 'language' | 'name' | 'font' | 'github' | 'town' | 'calendars' | 'aiSources' | 'hiddenApps' | 'muted'
+  | 'searchBrowser' | 'screens' | 'idleScreens' | 'lockScreenPlace' | 'islands' | 'desk' | 'downloadSources' | 'glassNamed' | 'glassWindows' | 'glassPrograms' | 'autostart' | 'switcherStyle' | 'activities' | 'tryNotch' | 'groups';
 
 export type Control =
   | { kind: 'toggle'; key: KeysOf<boolean> }
@@ -89,7 +89,7 @@ export const SETTING_PAGES: SettingPage[] = [
     groups: [
       {
         title: 'Widgets on the bar', hint: 'From left to right. You can also drag them on the bar itself.', wide: true,
-        settings: [own('islands', ['islands', 'shrink'], 'Widgets on the bar', { wide: true, words: 'islands order add remove disks memory processor network github screen time wallpaper tray show desktop task manager batteries voice chat discord call search button browser make room fit shrink' })],
+        settings: [own('islands', ['islands', 'shrink', 'showPill', 'showWeather', 'showQuick', 'showClock'], 'Widgets on the bar', { wide: true, words: 'islands order add remove hide greeting good morning pill clock date weather battery wifi disks memory processor network github screen time wallpaper tray show desktop task manager batteries voice chat discord call music song cover search button browser make room fit shrink' })],
       },
       {
         title: 'Combined widgets', hint: 'Several widgets in one pill, each its own section. Click one to open it, and the next one slides in.', wide: true,
@@ -132,6 +132,8 @@ export const SETTING_PAGES: SettingPage[] = [
       {
         title: 'App icons',
         settings: [
+          toggle('windowsStart', 'Keep the Windows Start menu', { hint: 'The Start button and the Windows key open the menu of Windows. Searching with Win + S and the other shortcuts stay with the widgets.', words: 'default native original start menu windows key button' }),
+          own('startIcon', ['startIcon'], 'Icon of the Start button', { hint: 'One of these, or any picture from your PC. You can also change it with a right-click on the bar.', words: 'start menu logo symbol picture change custom windows smooth' }),
           slide('iconSize', 'Size of the icons', [16, 32, 1], 'pixels', { words: 'app icons bigger smaller' }),
           toggle('magnify', 'Icons grow under the pointer', { words: 'magnify zoom dock mac hover' }),
           toggle('labels', 'Show names while pointing', { words: 'tooltip label' }),
@@ -259,10 +261,12 @@ export const SETTING_PAGES: SettingPage[] = [
           toggle('desktopBlur', 'Blur the background', {
             hint: 'Everything behind them is blurred, so your widgets and the bar stand out, also over open windows. Not while a video plays, in a game or in full screen.', words: 'idle screensaver focus highlight dim wallpaper',
           }),
+          own('idleLyrics', [], 'Lyrics of the song', { hint: 'While music plays, its words are there in large letters. They come from lrclib.net, which gets title and artist. Move them or change their size under Your cards.', words: 'lyrics karaoke words song music idle away screensaver' }),
           own('idleOverlays', [], 'Keys and statistics on the screen', { wide: true, words: 'keyboard overlay performance fps hide idle away' }),
           slide('desktopIconsAfter', 'Idle after', [5, 600, 5], 'seconds', {
             hint: 'Without a key or the mouse for so long. One time for everything here.', words: 'icons shortcuts timer seconds minutes wait delay',
           }),
+          own('idleScreens', ['idleScreensOff'], 'Screens that go idle', { wide: true, hint: 'All of them, or only those you pick. On the others you can go on watching a film.', words: 'monitor display second multiple both all only one choose away' }),
         ],
       },
       {
@@ -270,6 +274,7 @@ export const SETTING_PAGES: SettingPage[] = [
         settings: [
           toggle('desktopOn', 'Widgets on the desktop', { hint: 'Clicks beside the cards reach your desktop icons as before.', words: 'cards wallpaper gadgets background' }),
           toggle('lockOn', 'On the lock screen, too', { hint: 'They become part of its picture, made anew each time you lock the PC. Yours is kept and comes back when you switch this off.', words: 'cards lockscreen sign in picture' }),
+          own('lockScreenPlace', [], 'Where the lock screen is', { wide: true, words: 'monitor display second multiple lock main primary' }),
           own('desk', ['desktopItems'], 'Your cards', { wide: true, hint: 'Drag a card, or move it with the arrow keys. The X in its corner removes it. The pictures are painted by the widgets, with sample data.', words: 'arrange move add remove size style editor notes photo weekday title' }),
         ],
       },
@@ -291,7 +296,7 @@ export const SETTING_PAGES: SettingPage[] = [
       {
         title: 'On or off',
         settings: [
-          toggle('notchOn', 'Motion island', { hint: 'A small black pill at the top of the screen for what goes on right now. Two things share it, two more hang beside it, and with nothing to show it is gone. Click it, or rest the pointer on it, to open it.', words: 'notch iphone mac nook top live activities pill' }),
+          toggle('notchOn', 'Motion island', { hint: 'A small black pill at an edge of the screen for what goes on right now. Two things share it, two more hang beside it, and with nothing to show it is gone. Click it, or rest the pointer on it, to open it.', words: 'notch iphone mac nook top live activities pill' }),
           own('tryNotch', [], 'Try it', { wide: true, hint: 'Shows a sample on your screen for a few seconds, also while the island is off.', words: 'motion island test sample preview call music download message' }),
         ],
       },
@@ -309,13 +314,23 @@ export const SETTING_PAGES: SettingPage[] = [
             hints: {
               running: 'It is there as long as something goes on, and gone when there is nothing.',
               always: 'It never leaves. With nothing going on it is a small pill with the time.',
-              news: 'It comes when something begins or changes, such as a new song, a download, a message or headphones, then slides up behind the edge. Rest the pointer at the middle of the upper edge to see what still goes on.',
+              news: 'It comes when something begins or changes, such as a new song, a download, a message or headphones, then slides behind the edge. Rest the pointer there to see what still goes on.',
             },
             words: 'motion island hide auto stay permanent clock time notification', needs: NOTCH,
           }),
+          choose('notchSide', 'Edge of the screen', [['top', 'Top'], ['left', 'Left'], ['right', 'Right'], ['bottom', 'Bottom']], { hint: 'You can also drag the island itself: it goes to the edge where you let it go. So it never has to cover the tabs or the close button of a window.', words: 'motion island move position place drag side border tabs close button cover', needs: NOTCH }),
+          choose('notchForm', 'Shape of the island', [['auto', 'Automatic'], ['wide', 'Wide'], ['tall', 'Tall']], {
+            hints: {
+              auto: 'Tall at the left and the right edge, wide at the top and the bottom.',
+              wide: 'Everything next to each other, at every edge.',
+              tall: 'Everything one below the other, at every edge. Music and the day open as a tall card, too.',
+            },
+            words: 'motion island vertical horizontal upright tall wide shape form side', needs: NOTCH,
+          }),
+          slide('notchAlong', 'Place along that edge', [0, 1, 0.05], 'percent', { hint: 'From the left, or from above. 50 % is the middle.', words: 'motion island move position corner middle', needs: NOTCH }),
           slide('notchSeconds', 'How long it stays', [3, 60, 1], 'seconds', { hint: 'For news, and when it says something, such as a message. Another song is said for five seconds at most.', words: 'motion island seconds duration timeout hide after', needs: NOTCH }),
           choose('notchScreens', 'Screens with the island', [['main', 'Main screen'], ['active', 'Screen in use'], ['every', 'Every screen']], { words: 'motion island monitor display', needs: NOTCH }),
-          toggle('notchHover', 'Come down for the pointer', { hint: 'Rest the pointer at the middle of the upper edge for a moment. It shows what goes on, your music, or the day.', words: 'motion island hover mouse edge', needs: NOTCH }),
+          toggle('notchHover', 'Come down for the pointer', { hint: 'Rest the pointer at the edge, where the island is, for a moment. It shows what goes on, your music, or the day.', words: 'motion island hover mouse edge', needs: NOTCH }),
           toggle('notchGames', 'Calls over full screen', { hint: 'Games and videos have the screen to themselves. With this on, incoming calls still show.', words: 'motion island fullscreen game video', needs: NOTCH }),
         ],
       },
@@ -338,8 +353,9 @@ export const SETTING_PAGES: SettingPage[] = [
   {
     view: 'widgetPanels',
     groups: [
-      { title: 'Home panel', hint: 'Opens when you click the pill in the middle of the bar.', settings: [
+      { title: 'Home panel and calendar', hint: 'The pill opens music, timer, stash and to-do. The clock opens the calendar and notifications. If one of the two is off the bar, the other one opens everything.', settings: [
         ...PANELS.map(({ key, label, hint }) => toggle(key, label, { hint, words: 'home panel pill' })),
+        toggle('lyrics', 'Lyrics of the song', { hint: 'In the large player, which opens from the music in the home panel or in the motion island. They come from lrclib.net, a free library, which gets title and artist. Not every song has them; for other videos the player has a button for the live captions of Windows.', words: 'lyrics words text song music karaoke captions subtitles spotify apple music youtube video' }),
         choose('focusMinutes', 'Length of a focus session', [[15, '15'], [25, '25'], [45, '45'], [60, '60'], [90, '90']], {
           hint: 'In minutes.', words: 'timer pomodoro', needs: { ok: ({ timer }) => timer, text: 'Timer and focus are not in the panel now.' },
         }),
@@ -351,6 +367,7 @@ export const SETTING_PAGES: SettingPage[] = [
             hints: { apps: 'Above the app icons.', pill: 'Out of the pill, wherever that is on the bar.', left: 'At the left of the screen.', middle: 'In the middle of the screen.', right: 'At the right of the screen.' }, words: 'start menu position centre',
           }),
           toggle('allApps', 'Show all apps', { hint: 'Without them only the pinned ones; search still finds everything.', words: 'start list' }),
+          toggle('recentApps', 'Apps used last come first', { hint: 'In Start and in the panel of the search button. The list stays on your PC.', words: 'start search recent recently used history' }),
           toggle('recentFiles', 'Show recent files', { words: 'start documents' }),
           toggle('findFiles', 'Find files', { hint: 'Uses the index Windows already keeps.', words: 'search index documents' }),
           choose('searchEngine', 'Search the web with', [['google', 'Google'], ['duck-duck-go', 'DuckDuckGo'], ['bing', 'Bing'], ['brave', 'Brave']], { words: 'engine browser internet' }),
@@ -366,8 +383,8 @@ export const SETTING_PAGES: SettingPage[] = [
       {
         title: 'Quiet',
         settings: [
-          toggle('doNotDisturb', 'Do not disturb', { hint: 'New notifications wait quietly in the home panel. The same as Quiet in quick settings.', words: 'quiet silent focus' }),
-          own('muted', ['muted'], 'Muted programs', { hint: 'You mute a program with a right-click on its notification in the home panel. Remove it here to hear from it again.', wide: true, words: 'silent block' }),
+          toggle('doNotDisturb', 'Do not disturb', { hint: 'New notifications wait quietly behind the clock. The same as Quiet in quick settings.', words: 'quiet silent focus' }),
+          own('muted', ['muted'], 'Muted programs', { hint: 'You mute a program with a right-click on its notification behind the clock. Remove it here to hear from it again.', wide: true, words: 'silent block' }),
         ],
       },
       {
@@ -469,7 +486,7 @@ export const SETTING_PAGES: SettingPage[] = [
 export const settingsOf = (view: ViewId): Setting[] => SETTING_PAGES.find((page) => page.view === view)?.groups.flatMap((group) => group.settings) ?? [];
 
 /** What belongs to the user and not to the look: kept when everything goes back to default. */
-export const PERSONAL: OptionKey[] = ['name', 'town', 'calendars', 'github', 'aiSources', 'muted', 'hiddenApps', 'screensOff', 'glassExcept', 'glassAlso', 'clipboardHistory'];
+export const PERSONAL: OptionKey[] = ['name', 'town', 'calendars', 'github', 'aiSources', 'muted', 'hiddenApps', 'screensOff', 'idleScreensOff', 'glassExcept', 'glassAlso', 'clipboardHistory'];
 
 /** Those of `keys` that are not as they come, with their default. */
 export function toDefaults(options: WidgetOptions, defaults: WidgetOptions, keys: OptionKey[]): Partial<WidgetOptions> {

@@ -6,7 +6,7 @@ import { useWidgetsStore } from '../../stores/widgetsStore';
 import type { WidgetOptions, WidgetStatus } from '../../types/widgets';
 import { Button } from '../ui/Button';
 import { GlassCard } from '../ui/GlassCard';
-import { ACTIVITIES, ISLANDS, partsFor } from './catalog';
+import { ACTIVITIES, ISLANDS, isShown, partsFor } from './catalog';
 import { KEYS, MOUSE, TOOLS } from './features';
 import type { Tool } from './features';
 import { useRendering } from './rendering';
@@ -96,12 +96,12 @@ function Inside({ status, options }: { status: WidgetStatus; options: WidgetOpti
       {tools.length + islands.length + activities.length + panels.length + keys.length + mouse.length === 0 && (
         <GlassCard><p className="py-6 text-center text-[13px] text-muted">Nothing matches “{query.trim()}”.</p></GlassCard>
       )}
-      {card(tools.length, 'Tools in quick settings', 'Click the date on the bar, or press Win + A.', <ul className={GRID}>{tools.map(({ name, what, icon }) => <Feature key={name} name={name} what={what} icon={icon} />)}</ul>)}
+      {card(tools.length, 'Tools in quick settings', 'Click the network or sound symbols on the bar, or press Win + A.', <ul className={GRID}>{tools.map(({ name, what, icon }) => <Feature key={name} name={name} what={what} icon={icon} />)}</ul>)}
       {card(islands.length, 'Widgets for the bar', 'A click on one shows more.', (
         <ul className={GRID}>
           {islands.map(({ id, label, hint, icon, fixed }) => {
-            const on = options.islands.includes(id);
-            return <Feature key={id} icon={icon} name={label} what={hint} state={{ on, text: fixed ? 'Always on the bar' : on ? 'On the bar' : 'Not on the bar' }} />;
+            const on = isShown(id, options);
+            return <Feature key={id} icon={icon} name={label} what={hint} state={{ on, text: fixed && on ? 'Always on the bar' : on ? 'On the bar' : 'Not on the bar' }} />;
           })}
         </ul>
       ))}

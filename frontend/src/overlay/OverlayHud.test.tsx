@@ -45,7 +45,17 @@ describe('What is on the screen while nobody is there', () => {
   it('stays unless asked to go', async () => {
     render(<OverlayHud />);
     await waitFor(() => expect(away()).toEqual([false, false]));
-    act(() => mockEmit(IDLE_EVENT, true));
+    saved.idle = true;
+    await act(async () => mockEmit(IDLE_EVENT, true));
+    expect(away()).toEqual([false, false]);
+  });
+
+  it('stays on a screen that does not go idle', async () => {
+    saved.overlay = { ...overlay, hideIdle: true };
+    render(<OverlayHud />);
+    await waitFor(() => expect(away()).toEqual([false, false]));
+    // Nobody is there, but the answer for this window is no.
+    await act(async () => mockEmit(IDLE_EVENT, true));
     expect(away()).toEqual([false, false]);
   });
 
@@ -53,8 +63,9 @@ describe('What is on the screen while nobody is there', () => {
     saved.keyboard = { ...saved.keyboard, hideIdle: true };
     render(<OverlayHud />);
     await waitFor(() => expect(away()).toEqual([false, false]));
+    saved.idle = true;
     act(() => mockEmit(IDLE_EVENT, true));
-    expect(away()).toEqual([false, true]);
+    await waitFor(() => expect(away()).toEqual([false, true]));
     act(() => mockEmit(IDLE_EVENT, false));
     expect(away()).toEqual([false, false]);
   });

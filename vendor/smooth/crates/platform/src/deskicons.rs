@@ -83,7 +83,9 @@ fn keep(from: &Receiver<Wish>) {
         }
         let (gone, wait) = rest(w, idle());
         if let Some(d) = Desk::find().filter(|d| d.marked() != gone && (!gone || d.visible())) {
-            let quiet = !w.smooth || !w.awake || plain || busy();
+            // Utility: whoever comes back wants to see them now. For the way in, pictures of the whole screen would have to be
+            // taken first, and that is felt.
+            let quiet = !gone || !w.smooth || !w.awake || plain || busy();
             // Whoever touches the mouse meanwhile turns it round.
             let still = || match w.mode {
                 Mode::Idle(s) => (idle() >= s.saturating_mul(1000)) == gone,
@@ -127,6 +129,10 @@ pub fn veil(h: isize) -> bool {
     h != 0 && VEILS.iter().any(|v| v.load(SeqCst) == h)
 }
 
+/// The list all icons of the desktop are in.
+pub(crate) fn list() -> Option<HWND> {
+    Desk::find().map(|d| d.list)
+}
 /// The windows of Explorer that are the desktop.
 #[derive(Clone, Copy)]
 struct Desk {

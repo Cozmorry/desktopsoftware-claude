@@ -8,11 +8,13 @@
 //! Quit. With Close to tray on, the window's close button hides the window
 //! and the app keeps running here; with it off, closing exits.
 
+use std::path::PathBuf;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, Runtime, WindowEvent};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 
 use crate::settings::{SettingsPatch, SettingsStore};
@@ -24,13 +26,120 @@ const MENU_QUIT: &str = "tray-quit";
 /// Shows the "still running" hint only the first time per session.
 static HINT_SHOWN: AtomicBool = AtomicBool::new(false);
 
-/// Brings the main window back from the tray, minimized or behind others.
-pub fn show_main_window<R: Runtime>(app: &AppHandle<R>) {
+/// The main window is being made right now.
+static OPENING: AtomicBool = AtomicBool::new(false);
+
+/// Where the page was when it was let go, for the page that comes next.
+static LEFT_AT: Mutex<Option<String>> = Mutex::new(None);
+
+/// Brings the main window back from the tray, minimized or behind others. It
+/// is made anew when its page was let go, or when there was none yet.
+pub fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
+        return;
     }
+    if OPENING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    // Not on the main thread, which has to answer while the window is made.
+    std::thread::spawn(move || {
+        match open_main_window(&app) {
+            Ok(window) => {
+                let _ = window.set_focus();
+            }
+            Err(error) => tracing::error!(%error, "could not open the main window"),
+        }
+        OPENING.store(false, Ordering::SeqCst);
+    });
+}
+
+/// Makes the main window as tauri.conf.json describes it.
+pub fn open_main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let mut config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == "main")
+        .cloned()
+        .ok_or(tauri::Error::WindowNotFound)?;
+    if let Some(place) = LEFT_AT.lock().unwrap().take() {
+        config.url = WebviewUrl::App(PathBuf::from(format!("index.html#{place}")));
+    }
+    let window = WebviewWindowBuilder::from_config(app, &config)?.build()?;
+    // The native backdrop comes before the page, so that the transparent
+    // window never flashes empty.
+    if let Some(store) = app.try_state::<SettingsStore>() {
+        let saved = store.get();
+        crate::ipc::window::apply_backdrop(&window, &saved.backdrop, &saved.mode);
+    }
+    Ok(window)
+}
+
+/// The page is in the tray and has nothing left to do: closes it, which gives
+/// back the memory of the browser engine. `place` is what the next page gets
+/// to be where this one was. Returns whether it was closed.
+#[tauri::command]
+pub async fn window_let_go(window: WebviewWindow, place: String) -> bool {
+    let hidden = !window.is_visible().unwrap_or(true);
+    if window.label() != "main" || !hidden || !is_place(&place) {
+        return false;
+    }
+    *LEFT_AT.lock().unwrap() = Some(place);
+    let closed = window.destroy().is_ok();
+    if closed {
+        // The browser engine needs a moment to end.
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            give_back();
+        });
+    }
+    closed
+}
+
+/// Hands memory back to Windows that is free but kept by the heaps for the
+/// next time. Without a page there is no next time for long.
+#[cfg(windows)]
+fn give_back() {
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Memory::{
+        GetProcessHeaps, HEAP_FLAGS, HeapCompact, HeapOptimizeResources, HeapSetInformation,
+    };
+    use windows::Win32::System::SystemServices::{
+        HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION, HEAP_OPTIMIZE_RESOURCES_INFORMATION,
+    };
+    let how = HEAP_OPTIMIZE_RESOURCES_INFORMATION {
+        Version: HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION,
+        Flags: 0,
+    };
+    let mut heaps = [HANDLE::default(); 64];
+    // Safe: the heaps of this process, which it may shrink at any time.
+    unsafe {
+        let _ = HeapSetInformation(
+            None,
+            HeapOptimizeResources,
+            Some((&raw const how).cast()),
+            size_of_val(&how),
+        );
+        let count = (GetProcessHeaps(&mut heaps) as usize).min(heaps.len());
+        for heap in &heaps[..count] {
+            HeapCompact(*heap, HEAP_FLAGS(0));
+        }
+    }
+}
+#[cfg(not(windows))]
+fn give_back() {}
+
+/// Names and values as in a query, nothing that could lead to another page.
+fn is_place(text: &str) -> bool {
+    text.len() <= 200
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "=&.-".contains(c))
 }
 
 fn close_to_tray(app: &AppHandle) -> bool {
@@ -155,5 +264,18 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
             .title("Still running in the background")
             .body("All-in-One Utility is in the notification area. Turn off Close to tray in Settings to quit when you close the window.")
             .show();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_place;
+
+    #[test]
+    fn a_place_is_only_names_and_values() {
+        assert!(is_place("view=diskExplorer&later=1.7.0"));
+        for other in ["/etc", "a#b", "a%20b", "javascript:x"] {
+            assert!(!is_place(other), "{other}");
+        }
     }
 }

@@ -18,7 +18,7 @@ pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
 /// The sprite of the mark, among those of the apps.
-const START: &str = "start:";
+pub const START: &str = "start:";
 /// The picture of a screenshot in the pill.
 const SHOT_H: f32 = 34.0;
 const SHOT_GAP: f32 = 6.0;
@@ -82,7 +82,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
-            Island::TaskManager | Island::Batteries | Island::Voice | Island::Downloads => Some(s.detail.clone()).filter(|t| !t.is_empty()),
+            Island::TaskManager | Island::Batteries | Island::Voice | Island::Downloads | Island::Music => Some(s.detail.clone()).filter(|t| !t.is_empty()),
             Island::Find => Some(s.label.clone()),
             _ => None,
         };
@@ -114,6 +114,7 @@ fn detail(st: &State, i: Island) -> String {
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         Island::Voice => st.voice.as_ref().map_or(String::new(), |c| st.voice_state().off().map_or(c.name.into(), |off| format!("{}, {off}", c.name))),
         Island::Downloads => super::downloads::words(st),
+        Island::Music => st.track.as_ref().map_or(String::new(), |t| if t.artist.is_empty() { t.title.clone() } else { format!("{} – {}", t.title, t.artist) }),
         Island::Steam => tr(if st.steam.as_ref().is_some_and(|s| s.online) { "Online" } else { "Offline" }).into(),
         Island::Batteries => st.devices.iter().map(|d| format!("{} {}", st.device_name(d), device_level(d))).collect::<Vec<_>>().join(", "),
         _ => String::new(),
@@ -244,6 +245,8 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
+            // The appointment it names is in the calendar.
+            Pill::Next(..) => (tr("Calendar").to_string(), Act::Toggle(st.day())),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
         Island::Memory => w("Memory"),
@@ -255,6 +258,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Voice => st.voice.as_ref().and_then(|_| w("Voice chat")),
         Island::Find => Some((tr("Search").into(), Act::Web)),
         Island::Downloads => w("Downloads"),
+        Island::Music => w("Music"),
         Island::Steam => w("Steam"),
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
@@ -409,7 +413,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     s.detail = detail;
                 }
             };
-            if let Some(w) = &st.weather {
+            let shown = &st.cfg.bar;
+            if let Some(w) = st.weather.as_ref().filter(|_| shown.show_weather) {
                 chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
                     f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
                     f.gap(5.0);
@@ -417,7 +422,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 });
             }
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
-            chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
+            let quick = &mut |f: &mut Flow| {
                 if !st.in_use.microphone.is_empty() {
                     f.icon(g::MIC, 13.0, c.warn);
                     f.gap(7.0);
@@ -435,13 +440,19 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.gap(3.0);
                     f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
                 }
-            });
+            };
+            if shown.show_quick {
+                chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), quick);
+            }
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
-            chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
-                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
-                f.gap(7.0);
-                f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
-            });
+            if shown.show_clock {
+                let opens = st.day();
+                chunk(f, if opens == What::Day { tr("Calendar") } else { tr("Home") }, now, Act::Toggle(opens), &mut |f| {
+                    f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
+                    f.gap(7.0);
+                    f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
+                });
+            }
             f.gap(6.0);
             return;
         }
@@ -452,6 +463,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
             let mic = st.voice_state();
             f.add(f.h, |ui, r| voice_dot(ui, r, mic));
+            return;
+        }
+        Island::Music => {
+            if st.track.is_some() {
+                f.add(f.h, |ui, r| music_dot(ui, r));
+            }
             return;
         }
         Island::Find => {
@@ -647,6 +664,25 @@ pub fn voice_dot(ui: &mut Ui, r: Rect, mic: Mic) {
     }
 }
 
+/// Utility: the cover as a round button, with the bars of the music on it.
+fn music_dot(ui: &mut Ui, r: Rect) {
+    let st = ui.st;
+    let q = r.center(30.0, 30.0);
+    match &st.cover {
+        Some(k) => {
+            ui.p.image(&k.1, q, 15.0, 1.0);
+            // So that the bars can be seen on a bright cover as well.
+            ui.p.circle(q.cx(), q.cy(), 15.0, Color::BLACK.alpha(0.42));
+        }
+        None => ui.p.circle(q.cx(), q.cy(), 15.0, music_color(st).mix(Color::BLACK, 0.35)),
+    }
+    if st.track.as_ref().is_some_and(|t| t.playing) {
+        ui.out.wave = Some((q.center(17.0, 13.0), Color::WHITE));
+    } else {
+        ui.p.icon(g::PLAY, q, 12.0, Color::WHITE);
+    }
+}
+
 /// Utility: one download by its name, several as a number. No room at all while there is none.
 fn downloads(f: &mut Flow, st: &State) {
     let c = f.c;
@@ -695,8 +731,8 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     f.gap(5.0);
     f.add(SLOT, |ui, r| {
         let a = r.center(36.0, 32.0);
-        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, badge: None, magnify: true });
-        let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
+        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: crate::ui::start_mark(st), badge: None, magnify: true });
+        let s = ui.spot(a, tr("Start"), 11.0, if st.cfg.bar.windows_start { Act::WindowsStart } else { Act::Toggle(What::Start) });
         s.alt = Act::Open(What::Menu(Menu::Power));
         s.pic = Some(START.into());
     });

@@ -8,6 +8,7 @@ import {
   CalendarClock,
   CalendarDays,
   Camera,
+  Clock,
   CloudSun,
   Cpu,
   Download,
@@ -38,6 +39,7 @@ import {
   Headphones,
   Search,
   Gamepad2,
+  Wifi,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { WidgetOptions, WidgetProgram, WidgetStatus } from '../../types/widgets';
@@ -47,14 +49,28 @@ export interface IslandInfo {
   label: string;
   hint: string;
   icon: LucideIcon;
-  /** Always on the bar; it can only be moved. */
+  /** Its place in the row is always kept. */
   fixed?: boolean;
+}
+
+/** What can be taken off the bar although its place is kept: with an option of its own, and not by leaving the row. */
+export const BAR_PARTS = [
+  { option: 'showPill', island: 'pill', label: 'Pill', hint: 'The greeting, your music and the next appointment. Without it, it still comes for a moment with a notification, a screenshot or the volume, and with a timer', icon: RectangleEllipsis },
+  { option: 'showWeather', island: 'status', label: 'Weather', hint: 'Once you have set your town', icon: CloudSun },
+  { option: 'showQuick', island: 'status', label: 'Network, sound and battery', hint: 'Opens quick settings, as Win + A does', icon: Wifi },
+  { option: 'showClock', island: 'status', label: 'Date and time', hint: 'Opens the calendar and your notifications, as Win + N does', icon: Clock },
+] as const;
+
+/** Is this one seen on the bar? */
+export function isShown(id: string, options: WidgetOptions): boolean {
+  const parts = BAR_PARTS.filter(({ island }) => island === id);
+  return options.islands.includes(id) && (parts.length === 0 || parts.some(({ option }) => options[option]));
 }
 
 /** Everything that can be on the bar. */
 export const ISLANDS: IslandInfo[] = [
-  { id: 'status', label: 'Date and weather', hint: 'Also opens quick settings', icon: CloudSun, fixed: true },
-  { id: 'pill', label: 'Pill', hint: 'Music, timer, notifications; opens the home panel', icon: RectangleEllipsis, fixed: true },
+  { id: 'status', label: 'Weather, sound and time', hint: 'Each of its buttons has a switch below', icon: CloudSun, fixed: true },
+  { id: 'pill', label: 'Pill', hint: 'Greeting, music, timer, notifications; opens the home panel', icon: RectangleEllipsis, fixed: true },
   { id: 'apps', label: 'Apps', hint: 'Start, pinned and open apps', icon: AppWindow, fixed: true },
   { id: 'memory', label: 'Memory', hint: 'How much RAM is in use', icon: MemoryStick },
   { id: 'cpu', label: 'Processor', hint: 'Load, with a small graph', icon: Cpu },
@@ -68,6 +84,7 @@ export const ISLANDS: IslandInfo[] = [
   { id: 'task-manager', label: 'Task Manager', hint: 'Processes, hardware, startup apps and services', icon: SquareActivity },
   { id: 'batteries', label: 'Device batteries', hint: 'Wireless mice, headsets, keyboards and controllers', icon: BatteryMedium },
   { id: 'voice', label: 'Voice chat', hint: 'Only there while you are in a call, such as on Discord', icon: Headphones },
+  { id: 'music', label: 'Music', hint: 'The cover as a round button that opens the player. Only there while something plays', icon: Music },
   { id: 'search', label: 'Search button', hint: 'Finds apps, settings and files, and opens a small browser window', icon: Search },
   { id: 'downloads', label: 'Downloads', hint: 'Games and files on their way. Only there while something downloads', icon: Download },
   { id: 'steam', label: 'Steam', hint: 'Your games with their covers, downloads and Big Picture. Only there where Steam is', icon: Gamepad2 },
@@ -115,7 +132,7 @@ export const GLASS_APPS: { id: string; label: string; hint?: string; icon: Lucid
 
 export type PanelKey = 'music' | 'timer' | 'stash' | 'todo' | 'notifications' | 'calendar';
 
-/** Parts of the home panel, which opens from the pill. */
+/** Parts of the home panel, which opens from the pill, and of what the clock opens. */
 export const PANELS: { key: PanelKey; label: string; hint: string; icon: LucideIcon }[] = [
   { key: 'music', label: 'Music', hint: 'What is playing, with controls', icon: Music },
   { key: 'timer', label: 'Timer and focus', hint: 'Quick timers and focus sessions', icon: Timer },
@@ -144,7 +161,8 @@ export function switchGlass({ glassExcept, glassAlso }: GlassChoice, files: stri
 /** The widgets by the name they are painted under. */
 export function partsFor(battery: boolean): { view: string; name: string; what: string }[] {
   return [
-    { view: 'home', name: 'Home panel', what: 'Opens from the pill: music, timer, copied things, to-do list, notifications and calendar.' },
+    { view: 'home', name: 'Home panel', what: 'Opens from the pill: music, timer, copied things and to-do list.' },
+    { view: 'day', name: 'Calendar and notifications', what: 'Opens from the clock: the week or the month, your appointments and what has come in.' },
     { view: 'start', name: 'Start and search', what: 'Apps, files, settings, sums and the web, on the Windows key.' },
     {
       view: 'quick', name: 'Quick settings',
@@ -159,6 +177,7 @@ export function partsFor(battery: boolean): { view: string; name: string; what: 
     { view: 'widget-taskmanager', name: 'Task Manager', what: 'Processes, hardware with a graph for each part, app history, startup apps, users, details and services.' },
     { view: 'widget-batteries', name: 'Device batteries', what: 'Your wireless mouse, headset, keyboard and controller, once it is on the bar.' },
     { view: 'widget-voice', name: 'Voice chat', what: 'While you talk on Discord or another program: how long, a level meter, its volume and a button that mutes your microphone.' },
+    { view: 'widget-music', name: 'Music', what: 'Opens from the round cover on the bar: the buttons of the player, its volume, and the lyrics if you like.' },
     { view: 'widget-search', name: 'Search button', what: 'Find apps, settings and files as in Start, or open your browser in a small window.' },
     { view: 'widget-downloads', name: 'Downloads', what: 'A game on its way, with its cover, speed and time left.' },
     { view: 'widget-downloads-many', name: 'Several downloads', what: 'All of them added up, each with its own line.' },

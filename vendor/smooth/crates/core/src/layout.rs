@@ -52,7 +52,7 @@ fn usual(i: Island, tray: usize) -> f32 {
         Island::TaskManager => 72.0,
         Island::Batteries => 150.0,
         // Only there during a call.
-        Island::Voice | Island::Find => 40.0,
+        Island::Voice | Island::Find | Island::Music => 40.0,
         Island::Downloads => 230.0,
         Island::Steam => 98.0,
     }

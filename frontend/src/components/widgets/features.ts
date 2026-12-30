@@ -10,13 +10,13 @@ export interface Tool {
   battery?: boolean;
 }
 
-/** Everything in quick settings, which open from the date on the bar or with Win + A. */
+/** Everything in quick settings, which open from the network and sound symbols on the bar or with Win + A. */
 export const TOOLS: Tool[] = [
   { name: 'Colour picker', what: 'Takes the colour of any point on the screen and copies it.', icon: Pipette },
   { name: 'Screenshot', what: 'Cuts out a part of the screen. It waits in the pill for you.', icon: Scissors },
   { name: 'Night light', what: 'Warmer colours in the evening. Opens the page of Windows.', icon: Moon },
   { name: 'Dark or light', what: 'Switches the look of the widgets.', icon: Brush },
-  { name: 'Quiet', what: 'New notifications wait in the home panel.', icon: VolumeX },
+  { name: 'Quiet', what: 'New notifications wait behind the clock.', icon: VolumeX },
   { name: 'Focus', what: 'Starts a focus session, and ends it.', icon: Target },
   { name: 'Cast', what: 'Shows your screen on a TV or another screen.', icon: Cast },
   { name: 'Accessibility', what: 'Opens the page of Windows.', icon: Accessibility },
@@ -45,6 +45,7 @@ export const KEYS: [key: string, what: string][] = [
 
 export const MOUSE: [gesture: string, what: string][] = [
   ['Click the pill', 'Home panel'],
+  ['Click the clock', 'Calendar and notifications'],
   ['Click the date', 'Quick settings'],
   ['Right-click', 'A menu for what is there, also on the bar itself'],
   ['Wheel over the pill', 'Volume'],

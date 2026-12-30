@@ -130,7 +130,7 @@ fn part((h, x, y): (isize, i32, i32), here: f32) -> Result<()> {
 pub fn fade(cards: Vec<(isize, i32, i32)>, here: bool, done: impl FnOnce() + Send + 'static) {
     let me = TURN.fetch_add(1, Relaxed) + 1;
     smooth_platform::util::thread("cards", move || {
-        let time = if here { 0.75 } else { 0.24 };
+        let time = if here { 0.75 } else { 0.12 };
         // Backwards through the curve, so that it goes on from where the last one was.
         let e = HERE.load(Relaxed) as f32 / 255.0;
         let mut at = 0.5 - ((1.0 - 2.0 * e).clamp(-1.0, 1.0).asin() / 3.0).sin();
@@ -151,6 +151,46 @@ pub fn fade(cards: Vec<(isize, i32, i32)>, here: bool, done: impl FnOnce() + Sen
             }
         }
     });
+}
+/// Utility: the folders lie among the icons of Windows and leave when those do. How much of them is there, and the newest wish.
+static FOLDERS: AtomicU8 = AtomicU8::new(255);
+static LEAVES: AtomicU32 = AtomicU32::new(0);
+pub fn folders() -> u8 {
+    FOLDERS.load(Relaxed)
+}
+fn dim(h: isize, alpha: u8) {
+    let _ = unsafe { UpdateLayeredWindow(hwnd(h), None, None, None, None, None, COLORREF(0), Some(&blend(alpha)), ULW_ALPHA) };
+}
+/// They fade as the icons do. `done` once nothing of them is left, unless they are wanted again by then.
+pub fn leave(folders: Vec<isize>, soft: bool, done: impl FnOnce() + Send + 'static) {
+    let me = LEAVES.fetch_add(1, Relaxed) + 1;
+    if !soft || folders.is_empty() {
+        FOLDERS.store(0, Relaxed);
+        folders.iter().for_each(|h| dim(*h, 0));
+        return done();
+    }
+    smooth_platform::util::thread("folders", move || {
+        let start = Instant::now();
+        loop {
+            let _ = unsafe { DwmFlush() };
+            if LEAVES.load(Relaxed) != me {
+                return;
+            }
+            let left = (1.0 - start.elapsed().as_secs_f32() / 0.52).max(0.0);
+            let alpha = (left * left * (3.0 - 2.0 * left) * 255.0).round() as u8;
+            FOLDERS.store(alpha, Relaxed);
+            folders.iter().for_each(|h| dim(*h, alpha));
+            if left == 0.0 {
+                return done();
+            }
+        }
+    });
+}
+/// Whoever comes back wants to see them at once.
+pub fn back(folders: &[isize]) {
+    LEAVES.fetch_add(1, Relaxed);
+    FOLDERS.store(255, Relaxed);
+    folders.iter().for_each(|h| dim(*h, 255));
 }
 pub fn hide(cards: &[isize]) {
     for h in cards {
@@ -212,6 +252,18 @@ fn above(h: HWND) -> Option<HWND> {
     }
     None
 }
+/// Utility: does this one of ours lie over the desktop?
+fn over(card: isize, desktop: HWND) -> bool {
+    let mut at = desktop;
+    for _ in 0..10_000 {
+        match unsafe { GetWindow(at, GW_HWNDPREV) } {
+            Ok(up) if id(up) == card => return true,
+            Ok(up) => at = up,
+            Err(_) => return false,
+        }
+    }
+    false
+}
 fn topmost(h: HWND) -> bool {
     unsafe { GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 }
 }
@@ -233,10 +285,12 @@ pub fn before(card: isize) -> std::collections::HashSet<isize> {
 /// Lay the cards right on top of the desktop, wherever that is at the moment. Costs next to nothing if they are there.
 /// `true` if something had to be moved and the desktop may still be on its way.
 pub fn settle(cards: &[isize]) -> bool {
+    lay(cards, icons())
+}
+fn lay(cards: &[isize], icons: Option<HWND>) -> bool {
     if cards.is_empty() {
         return false;
     }
-    let icons = icons();
     let mut others = icons;
     if let Some(desktop) = icons {
         let mut left = cards.len();
@@ -265,6 +319,13 @@ pub fn settle(cards: &[isize]) -> bool {
             set(*h, Some(HWND_NOTOPMOST), None, Default::default());
         }
         set(*h, Some(after), None, SWP_SHOWWINDOW);
+        // Utility: while the desktop is the window in use, Windows puts nothing of a program in the background over it, and the
+        // card would lie behind the desktop until another window is used. The way over the edge of those that are always on
+        // top is open to everybody.
+        if icons.is_some_and(|d| !over(*h, d)) {
+            set(*h, Some(HWND_TOPMOST), None, SWP_SHOWWINDOW);
+            set(*h, Some(HWND_NOTOPMOST), None, Default::default());
+        }
     }
     // Without Explorer there is nothing to wait for. It says so when it is back.
     icons.is_some()
@@ -341,6 +402,68 @@ mod tests {
             assert!(!unsafe { IsWindowVisible(hwnd(h)) }.as_bool());
             be(&place, true);
             assert_eq!((here(), top()), (255, 150));
+            win::destroy(h);
+        });
+    }
+
+    /// Utility: with "Show desktop" the desktop lies over all windows. A card goes over it all the same, below what is always on
+    /// top, and is not always on top itself afterwards.
+    #[test]
+    #[ignore = "makes windows on a desktop that is never shown"]
+    fn a_card_lies_over_a_desktop_that_is_in_front() {
+        crate::hidden::there(w!("SmoothLayTest"), || unsafe {
+            let window = |ex, name| CreateWindowExW(ex, w!("STATIC"), name, WS_POPUP | WS_VISIBLE, 0, 0, 800, 600, None, None, None, None).unwrap();
+            let (program, bar) = (window(WINDOW_EX_STYLE(0), w!("a program")), window(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, w!("a bar")));
+            let desktop = window(WS_EX_TOOLWINDOW, w!("the desktop"));
+            let card = create("folder").unwrap();
+            show(card, (20, 20), (76, 99), &[90, 60, 30, 255].repeat(76 * 99), 255).unwrap();
+            SetWindowPos(desktop, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE).unwrap();
+            // Behind it, as Windows leaves a card that may not go over the window in use.
+            set(card, Some(desktop), None, SWP_SHOWWINDOW);
+            assert!(!over(card, desktop));
+            assert!(lay(&[card], Some(desktop)), "it had to be moved");
+            assert!(over(card, desktop) && !topmost(hwnd(card)) && over(id(bar), hwnd(card)));
+            assert!(!lay(&[card], Some(desktop)), "and stays there");
+            assert!(!over(id(program), desktop));
+            // Also over the edge, for one that Windows did not let through.
+            set(card, Some(desktop), None, Default::default());
+            set(card, Some(HWND_TOPMOST), None, SWP_SHOWWINDOW);
+            set(card, Some(HWND_NOTOPMOST), None, Default::default());
+            assert!(over(card, desktop) && !topmost(hwnd(card)));
+            [card, id(program), id(bar), id(desktop)].into_iter().for_each(win::destroy);
+        });
+    }
+
+    /// Utility: folders go with the icons and are back at once, also from the middle of their way.
+    #[test]
+    #[ignore = "makes windows on a desktop that is never shown"]
+    fn folders_leave_and_are_back_at_once() {
+        crate::hidden::there(w!("SmoothFoldersTest"), || {
+            use std::sync::atomic::AtomicBool;
+            use std::sync::Arc;
+            use std::time::Duration;
+            let h = create("folder").unwrap();
+            show(h, (200, 150), (76, 99), &[90, 60, 30, 255].repeat(76 * 99), folders()).unwrap();
+            let gone = Arc::new(AtomicBool::new(false));
+            let away = |soft: bool| {
+                let told = gone.clone();
+                leave(vec![h], soft, move || told.store(true, Relaxed));
+            };
+            away(true);
+            crate::hidden::rest(Duration::from_millis(220), |_| None);
+            assert!((10..245).contains(&folders()) && !gone.load(Relaxed), "on its way: {}", folders());
+            back(&[h]);
+            assert_eq!(folders(), 255);
+            crate::hidden::rest(Duration::from_millis(700), |_| None);
+            assert!(folders() == 255 && !gone.load(Relaxed), "nobody hides them any more");
+            away(true);
+            crate::hidden::rest(Duration::from_millis(900), |_| None);
+            assert!(folders() == 0 && gone.load(Relaxed));
+            back(&[h]);
+            gone.store(false, Relaxed);
+            away(false);
+            assert!(folders() == 0 && gone.load(Relaxed), "at once without animations");
+            back(&[]);
             win::destroy(h);
         });
     }

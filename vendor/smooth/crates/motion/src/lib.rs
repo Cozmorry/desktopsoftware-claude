@@ -179,6 +179,18 @@ impl Motion {
     pub fn panel(&self) -> Option<Spring> {
         self.spring(15.0, 0.78)
     }
+    /// Utility: a folder of the desktop opening out of its icon: quick, and a little too far at the end.
+    pub fn burst(&self) -> Option<Spring> {
+        self.spring(17.0, 0.72)
+    }
+    /// Utility: and back into it.
+    pub fn tuck(&self) -> Duration {
+        self.time(280.0)
+    }
+    /// Utility: an app that was dropped goes to its place in the folder.
+    pub fn landing(&self) -> Duration {
+        self.time(340.0)
+    }
     /// Shrinking back never overshoots: a bounce on the way out reads as a glitch.
     pub fn retreat(&self) -> Option<Spring> {
         self.spring(19.0, 1.0)

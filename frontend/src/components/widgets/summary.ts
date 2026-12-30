@@ -1,6 +1,6 @@
 import type { ViewId } from '../../types/models';
 import type { WidgetOptions } from '../../types/widgets';
-import { ACTIVITIES, GLASS_APPS, ISLANDS, PANELS } from './catalog';
+import { ACTIVITIES, GLASS_APPS, ISLANDS, isShown, PANELS } from './catalog';
 
 const listed = (parts: (string | false)[]) => parts.filter(Boolean).join(', ');
 const some = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
@@ -9,7 +9,7 @@ const some = (count: number, one: string) => `${count} ${one}${count === 1 ? '' 
 export function summaryOf(view: ViewId, options: WidgetOptions): string {
   switch (view) {
     case 'widgetBar':
-      return listed([options.edge === 'top' ? 'At the top' : 'At the bottom', some(options.islands.length, 'widget'), options.hide === 'always' ? 'hides by itself' : options.hide === 'covered' && 'hides when covered']);
+      return listed([options.edge === 'top' ? 'At the top' : 'At the bottom', some(options.islands.filter((id) => isShown(id, options)).length, 'widget'), options.hide === 'always' ? 'hides by itself' : options.hide === 'covered' && 'hides when covered']);
     case 'widgetLook':
       return listed([
         { auto: 'Like Windows', dark: 'Dark', light: 'Light' }[options.theme],
@@ -33,9 +33,9 @@ export function summaryOf(view: ViewId, options: WidgetOptions): string {
       if (!options.notchOn) return 'Off';
       return `${options.notchShow.length} of ${ACTIVITIES.length} kinds of news, ${{ main: 'on the main screen', active: 'on the screen in use', every: 'on every screen' }[options.notchScreens]}${{ running: '', always: ', always there', news: `, for ${options.notchSeconds} seconds` }[options.notchWhen]}`;
     case 'widgetPanels':
-      return `${PANELS.filter(({ key }) => options[key]).length} of ${PANELS.length} parts in the home panel`;
+      return `${PANELS.filter(({ key }) => options[key]).length} of ${PANELS.length} parts in the home panel and calendar`;
     case 'widgetAlerts':
-      return options.doNotDisturb ? 'Quiet: they wait in the home panel' : options.notchOn && options.notchShow.includes('messages') ? 'In the motion island' : options.noteIsland ? 'At the top of the screen' : options.alertsInPill ? `In the pill, for ${options.alertSeconds} seconds` : 'Only in the home panel';
+      return options.doNotDisturb ? 'Quiet: they wait behind the clock' : options.notchOn && options.notchShow.includes('messages') ? 'In the motion island' : options.noteIsland ? 'At the top of the screen' : options.alertsInPill ? `In the pill, for ${options.alertSeconds} seconds` : 'Only in the home panel';
     case 'widgetKeys': {
       const keys = listed([options.winKey && 'Windows key', options.altTab && 'Alt + Tab', options.clipboardKey && options.clipboardHistory && 'Win + V']);
       return keys ? `Take over ${keys}` : 'Take over no keys';

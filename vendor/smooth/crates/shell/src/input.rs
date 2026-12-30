@@ -3,7 +3,7 @@ use crate::acts::At;
 use crate::app::{App, Tick};
 use crate::overlay::{Cargo, Panel, Side, Slot};
 use crate::state::*;
-use crate::surface::{Place, Poke};
+use crate::surface::{DragIcon, Place, Poke};
 use crate::ui::Role;
 use crate::uia::Ask;
 use crate::views::topic;
@@ -12,6 +12,7 @@ use smooth_core::config::{Bar, Island};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item};
+use smooth_core::start::{Drag, Target, Tile};
 use smooth_core::{rect, Rect};
 use smooth_platform::{audio, clipboard, keys, taskbar, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
@@ -32,6 +33,8 @@ pub enum Grab {
         y: f32,
         drag: Option<String>,
         take: Option<u64>,
+        /// Utility: a pin of Start, or (`true`) one of all apps.
+        pin: Option<(Tile, bool)>,
     },
     /// The slider and its box, and whether it is one of the thick ones.
     Slide(Slide, Rect, bool),
@@ -41,12 +44,16 @@ pub enum Grab {
     /// An app being moved along the bar.
     App(String, isize),
     Island(Island),
+    /// Utility: a pin of Start, in the window and on the surface it was taken from.
+    Start(isize, Slot, Option<DragIcon>),
     /// A window hanging on the pointer by its picture.
     Window,
 }
 
 /// Pointer travel that turns a click into a drag.
 const APP_DRAG: f32 = 5.0;
+/// How long an app rests on another one before the folder of the two shows.
+const GROUP_DELAY: u64 = 220;
 const ISLAND_DRAG: f32 = 9.0;
 const TAKE_DRAG: f32 = 6.0;
 /// A click on a preview may be a hurried one.
@@ -88,7 +95,7 @@ impl App {
     // The mouse.
 
     /// The pointer moved on screen `n`; if the bar is away, see whether it is being called.
-    fn at_the_edge(&mut self, n: usize) {
+    pub fn at_the_edge(&mut self, n: usize) {
         // What is full screen has the edge to itself: a video has buttons there, and in a game the
         // pointer goes anywhere without being seen.
         if self.screens[n].side == Side::Here || self.waiting(Tick::Reveal) || self.covered.contains(&self.screens[n].m.id) {
@@ -130,12 +137,35 @@ impl App {
                     self.take_out(id, scale);
                 }
             }
+            Grab::Press { win, slot, place, x: px, y: py, pin: Some((pin, all)), button: Button::Left, .. } => {
+                if *win == h && (x - px).hypot(y - py) > APP_DRAG {
+                    let (slot, place, pin, all) = (*slot, *place, pin.clone(), *all);
+                    self.hide_tip();
+                    self.feel(n, slot, place, None);
+                    let icon = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.drag_icon(cx, &pin)).and_then(Result::ok);
+                    self.point(n, None);
+                    self.st.pin_drag = Drag::new(&self.st.tiles_of(all), all, self.st.start_folder, &pin);
+                    self.grab = Grab::Start(h, slot, icon);
+                    self.dirty |= topic::SEARCH;
+                    self.drag_pin(n, x, y);
+                }
+            }
             Grab::Press { slot, place, x: px, y: py, drag, button, .. } => {
                 let far = (x - px).hypot(y - py);
                 if *button != Button::Left {
                     return;
                 }
                 match (slot, drag.clone()) {
+                    // Utility: an app out of its folder.
+                    (_, Some(id)) if far > TAKE_DRAG && matches!(self.panel(), Some(What::Folder(_))) => {
+                        let Some(What::Folder(folder)) = self.panel().cloned() else { return };
+                        let (slot, place, scale) = (*slot, *place, self.screens[n].scale);
+                        self.grab = Grab::None;
+                        self.hide_tip();
+                        self.feel(n, slot, place, None);
+                        self.point(n, None);
+                        self.take_app(folder, id, scale);
+                    }
                     (Slot::Bar(Island::Apps), Some(key)) if far > APP_DRAG => {
                         let place = *place;
                         self.hide_tip();
@@ -182,6 +212,7 @@ impl App {
             }
             Grab::Scroll(..) => {}
             Grab::App(..) => self.drag_app(n, x),
+            Grab::Start(..) => self.drag_pin(n, x, y),
             Grab::Island(i) => {
                 let i = *i;
                 self.drag_island(n, i, x);
@@ -411,7 +442,22 @@ impl App {
                     self.squeeze(n, slot, true);
                 }
                 self.feel(n, slot, place, Some((x, y)));
-                Grab::Press { win: h, slot, place, label: spot.label.clone(), button, x, y, drag: spot.drag.clone(), take: spot.take }
+                Grab::Press {
+                    win: h,
+                    slot,
+                    place,
+                    label: spot.label.clone(),
+                    button,
+                    x,
+                    y,
+                    drag: spot.drag.clone(),
+                    take: spot.take,
+                    pin: match &spot.act {
+                        Act::StartTile(t) => Some((t.clone(), false)),
+                        Act::AllTile(t) => Some((t.clone(), true)),
+                        _ => None,
+                    },
+                }
             }
         };
     }
@@ -438,7 +484,7 @@ impl App {
         });
     }
     /// A panel that has grown out of an island takes its place, but is not the bar.
-    fn is_island(&self, n: usize, slot: Slot) -> bool {
+    pub fn is_island(&self, n: usize, slot: Slot) -> bool {
         matches!(slot, Slot::Bar(_)) && matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(_)))
     }
     /// The glass gives way a little under the finger.
@@ -506,6 +552,17 @@ impl App {
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::App(id, _) => self.drop_app(n, &id),
+            Grab::Start(win, ..) => {
+                self.cancel(Tick::StartGroup);
+                self.dirty |= topic::SEARCH;
+                let still = win == h && button == Button::Left && self.panel() == Some(&What::Start);
+                if let Some(d) = self.st.pin_drag.take().filter(|d| still && d.folder == self.st.start_folder) {
+                    let (all, mut pins) = (d.all, self.st.tiles_of(d.all));
+                    if d.finish(&mut pins, tr("New folder")) {
+                        self.arrange_in(all, |p| *p = pins);
+                    }
+                }
+            }
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
@@ -538,6 +595,11 @@ impl App {
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
+            }
+            Grab::Start(..) => {
+                self.cancel(Tick::StartGroup);
+                self.st.pin_drag = None;
+                self.dirty |= topic::SEARCH;
             }
             Grab::Window => {
                 self.shown.cargo = None;
@@ -607,6 +669,44 @@ impl App {
         }
     }
 
+    fn drag_pin(&mut self, n: usize, x: f32, y: f32) {
+        let Grab::Start(win, slot, icon) = &self.grab else { return };
+        let screen = &self.screens[n];
+        let Some(s) = screen.surface(*slot).filter(|_| screen.input == *win) else { return };
+        let (lx, ly) = (x - s.rect.x, y - s.rect.y);
+        if let Some(icon) = icon {
+            icon.move_to(lx, ly, screen.scale);
+        }
+        let cell = s.page.pin_cell(lx, ly);
+        // Above the apps of a folder are its name and the way back: there one leaves it.
+        let outside = cell.is_none() && s.rect.contains(x, y);
+        // Until the list has been painted with the places of its own grid, those of the other one are still there.
+        let Some(d) = self.st.pin_drag.as_mut().filter(|d| s.page.pins_of_all() == d.all) else { return };
+        let old = (d.gap, d.target);
+        d.aim(cell, outside);
+        let target = d.target;
+        if old == (d.gap, target) {
+            return;
+        }
+        let group = |t: Target| matches!(t, Target::Group(_));
+        if let Some(icon) = icon.as_ref().filter(|_| group(old.1) != group(target)) {
+            icon.grouping(group(target), self.motion);
+        }
+        self.cancel(Tick::StartGroup);
+        if matches!(target, Target::Wait(_)) {
+            self.after(Tick::StartGroup, GROUP_DELAY);
+        }
+        self.dirty |= topic::SEARCH;
+    }
+    pub fn arm_start_group(&mut self) {
+        let Grab::Start(_, _, icon) = &self.grab else { return };
+        let Some(d) = self.st.pin_drag.as_mut().filter(|d| matches!(d.target, Target::Wait(_))) else { return };
+        d.arm();
+        if let Some(icon) = icon {
+            icon.grouping(true, self.motion);
+        }
+        self.dirty |= topic::SEARCH;
+    }
     fn drag_app(&mut self, n: usize, x: f32) {
         let Grab::App(id, _) = &self.grab else { return };
         let id = id.clone();
@@ -864,6 +964,12 @@ impl App {
                         self.dirty |= topic::EDIT;
                         self.edited(f);
                     }
+                    Some(Field::FolderName) => {
+                        // It keeps the one it had.
+                        self.st.naming_folder = None;
+                        self.set_field(self.home_field());
+                    }
+                    _ if self.st.start_folder.is_some() && self.panel() == Some(&What::Start) => self.show_folder(None),
                     Some(Field::WifiPassword) => {
                         self.set_field(None);
                         self.forget_password();
@@ -1106,6 +1212,9 @@ impl App {
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
             Key::Quick => toggle(self, What::Quick(Quick::Main), false),
             Key::Notifications => {
+                if self.st.day() == What::Day {
+                    return toggle(self, What::Day, false);
+                }
                 if self.panel() == Some(&What::Home) && self.st.tab != Tab::Notes {
                     self.set_field(None);
                     self.st.tab = Tab::Notes;

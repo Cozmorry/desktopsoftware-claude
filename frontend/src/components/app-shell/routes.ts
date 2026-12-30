@@ -284,7 +284,7 @@ export const ROUTES: RouteDef[] = [
   },
   {
     id: 'widgetNotch', mode: 'widgets', label: 'Motion island', group: 'see', icon: Pill,
-    lead: 'Motion island.', sub: 'What goes on right now, at the top of the screen.',
+    lead: 'Motion island.', sub: 'What goes on right now, at the edge of the screen.',
     keywords: 'widgets motion island notch top iphone mac nook live activities music calls discord airpods battery downloads messages ai agents timer pill',
     page: named(() => import('../widgets/SettingsPages'), 'WidgetNotchPage'),
   },

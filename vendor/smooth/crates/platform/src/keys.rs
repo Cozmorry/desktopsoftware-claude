@@ -55,6 +55,8 @@ pub struct Missed {
 /// Handle standalone Win while leaving Win combinations to Windows.
 pub static WIN_ONLY: AtomicBool = AtomicBool::new(false);
 pub static WIN: AtomicBool = AtomicBool::new(false);
+/// Utility: Win on its own belongs to Windows, which opens its Start menu. What is pressed with it stays ours.
+pub static THEIR_START: AtomicBool = AtomicBool::new(false);
 pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
@@ -74,7 +76,8 @@ pub fn switching(on: bool) {
 /// Utility: tell the app which keys are ours now, see `above`.
 pub fn publish() {
     let on = |a: &AtomicBool| a.load(Relaxed);
-    above::say(above::bits(on(&WIN) || on(&WIN_ONLY), on(&ALT_TAB), on(&VOLUME), on(&CLIPS), on(&SWITCHING)));
+    // Over programs that run as administrator there is no telling the two apart: there all of it is left to Windows then.
+    above::say(above::bits((on(&WIN) || on(&WIN_ONLY)) && !on(&THEIR_START), on(&ALT_TAB), on(&VOLUME), on(&CLIPS), on(&SWITCHING)));
 }
 
 /// Seconds since keys for a screenshot were pressed: Print Screen or Win+Shift+S.
@@ -140,6 +143,7 @@ struct Verdict {
 #[derive(Clone, Copy)]
 struct On {
     win_only: bool,
+    their_start: bool,
     win: bool,
     alt_tab: bool,
     volume: bool,
@@ -155,6 +159,7 @@ impl On {
     fn now(deaf: bool) -> On {
         On {
             win_only: WIN_ONLY.load(Relaxed),
+            their_start: THEIR_START.load(Relaxed),
             win: WIN.load(Relaxed),
             alt_tab: ALT_TAB.load(Relaxed),
             volume: VOLUME.load(Relaxed),
@@ -240,6 +245,17 @@ impl Machine {
             (self.down[i], self.eaten[i]) = (false, false);
         }
     }
+    /// Utility: the switcher of Windows has opened, although Alt+Tab is ours. `both`: ours is open as well. `ours`: that of
+    /// Windows is on its way out. What the shell has to do then.
+    fn take_over(&mut self, both: bool, ours: bool, back: bool) -> Option<Key> {
+        self.theirs = !both && !ours;
+        if both || !ours {
+            return None;
+        }
+        // Alt went down where we may not have seen it. Letting go of it must not open a menu.
+        (self.alt, self.alt_kept, self.shift) = (true, true, back);
+        Some(Key::Switch(back))
+    }
     /// A release has to go where the press went. If Windows saw one and not the other, the key
     /// would stay down for every program.
     fn step(&mut self, vk: u16, down: bool, on: &On, now: u32, injected: bool) -> Verdict {
@@ -274,7 +290,7 @@ impl Machine {
                     if !was && !self.win {
                         let with = self.alt || self.shift || self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize];
                         (self.win, self.win_async, self.used, self.with, self.kept, self.win_at) = (true, false, false, with, false, now);
-                        self.hidden = on.deaf && (on.win || on.win_only);
+                        self.hidden = on.deaf && (on.win || on.win_only) && !on.their_start;
                     }
                     if self.hidden {
                         self.win_at = now;
@@ -283,7 +299,7 @@ impl Machine {
                 } else if !self.down[VK_LWIN.0 as usize] && !self.down[VK_RWIN.0 as usize] {
                     self.win_async = false;
                     let active = std::mem::replace(&mut self.win, false);
-                    if active && !self.used && (on.win || on.win_only || self.kept) {
+                    if active && !self.used && (on.win || on.win_only || self.kept) && (self.kept || !on.their_start) {
                         // Again, for those who hold Win back and give it to Windows only after the other key.
                         out.mask = true;
                         if !self.kept && !self.with {
@@ -455,6 +471,12 @@ fn mask_key() -> bool {
 fn press(v: VIRTUAL_KEY, up: bool) -> INPUT {
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, dwExtraInfo: OURS, ..Default::default() } } }
 }
+/// Utility: press Win for the user. With `THEIR_START` it goes through to Windows.
+pub fn open_their_start() {
+    unsafe {
+        SendInput(&[press(VK_LWIN, false), press(VK_LWIN, true)], size_of::<INPUT>() as i32);
+    }
+}
 /// Press Ctrl+V for the user.
 pub fn paste() {
     unsafe {
@@ -539,7 +561,7 @@ fn arm_in(time: u32) {
 }
 /// Utility: a program can silence the hook at any time while it is in front, not only when it comes there, and nobody says
 /// so. So there is a new one every few seconds, as long as somebody is at the computer: that takes some microseconds.
-const GUARD: u32 = 3000;
+const GUARD: u32 = 1000;
 fn guard() {
     let input = crate::util::last_input();
     if INPUT.replace(input) != input {
@@ -559,16 +581,50 @@ unsafe extern "system" fn in_front(_: HWINEVENTHOOK, _: u32, h: HWND, object: i3
     let h = crate::util::id(h);
     if !crate::wins::shell_overlay(h) {
         FRONT.set(h);
-    } else if ALT_TAB.load(Relaxed) && crate::wins::task_switching(h) && unsafe { GetAsyncKeyState(VK_MENU.0 as i32) } < 0 {
-        // The hook is a new one already, so the next Alt+Tab is ours. This one stays with Windows: it began it, and there is
-        // no way to end its switcher but to press keys for the user.
+    } else if ALT_TAB.load(Relaxed) && crate::wins::task_switching(h) && alt_alone() {
+        // The hook is a new one already. This press was for Windows, so its switcher goes and ours comes in its place.
         let missed = Missed { above: above::above_us(FRONT.get()), helped: above::helped(), both: SWITCHING.load(Relaxed) };
+        let ours = missed.can_be_ours() && dismiss();
+        let back = unsafe { GetAsyncKeyState(VK_SHIFT.0 as i32) } < 0;
         STATE.with(|s| {
             let Ok(mut s) = s.try_borrow_mut() else { return };
-            s.0.theirs = !missed.both;
+            let key = s.0.take_over(missed.both, ours, back);
             tell(&s.1, Some(Key::Missed(missed)));
+            tell(&s.1, key);
         });
+        if ours {
+            see_it_go(h);
+        }
     }
+}
+/// Alt is held, and not Win with it: Win+Alt with an arrow puts a window to a side, and Windows then offers the others in a
+/// window like that of its switcher.
+fn alt_alone() -> bool {
+    let held = |k: VIRTUAL_KEY| unsafe { GetAsyncKeyState(k.0 as i32) } < 0;
+    held(VK_MENU) && !held(VK_LWIN) && !held(VK_RWIN)
+}
+impl Missed {
+    /// Without the app we would not see Alt go up over a program that runs as administrator, and ours would stay open.
+    fn can_be_ours(self) -> bool {
+        !self.above || self.helped
+    }
+}
+/// Utility: end the switcher of Windows the way a user does, with Esc while Alt is held. It goes back to the window from before.
+fn dismiss() -> bool {
+    unsafe { SendInput(&[press(VK_ESCAPE, false), press(VK_ESCAPE, true)], size_of::<INPUT>() as i32) == 2 }
+}
+/// Utility: it may have come to the front before it listened to keys. Only while it is there and Alt is held, as Alt+Esc
+/// means something else otherwise.
+fn see_it_go(h: isize) {
+    crate::util::thread("switcher", move || {
+        for _ in 0..4 {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            if crate::wins::foreground() != h || unsafe { GetAsyncKeyState(VK_MENU.0 as i32) } >= 0 {
+                return;
+            }
+            dismiss();
+        }
+    });
 }
 
 unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -635,7 +691,8 @@ pub fn start(post: Post<Key>) {
     crate::util::thread("keys", move || unsafe {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
         STATE.set((Machine::default(), Some(post)));
-        let desk = |name| crate::util::reg_u32(HKEY_CURRENT_USER, r"Control Panel\Desktop", name).or_else(|| crate::util::reg_text(HKEY_CURRENT_USER, r"Control Panel\Desktop", name)?.trim().parse().ok());
+        let desk =
+            |name| crate::util::reg_u32(HKEY_CURRENT_USER, r"Control Panel\Desktop", name).or_else(|| crate::util::reg_text(HKEY_CURRENT_USER, r"Control Panel\Desktop", name)?.trim().parse().ok());
         PATIENCE.store(patience(desk("LowLevelHooksTimeout")), Relaxed);
         FRONT.set(crate::wins::foreground());
         arm();
@@ -684,7 +741,7 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On = On { win_only: false, win: true, alt_tab: true, volume: true, clips: true, notes: true, switching: false, deaf: false };
+    const ALL: On = On { win_only: false, their_start: false, win: true, alt_tab: true, volume: true, clips: true, notes: true, switching: false, deaf: false };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on, 0, false)).collect()
     }
@@ -707,7 +764,7 @@ mod tests {
     }
     #[test]
     fn game_mode_keeps_win_combinations_native() {
-        let on = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, switching: false, deaf: false };
+        let on = On { win_only: true, their_start: false, win: false, alt_tab: false, volume: false, clips: false, notes: false, switching: false, deaf: false };
         for win in [LWIN, VK_RWIN.0] {
             let press = [(win, true), (win, false)];
             assert_eq!(run(&mut Machine::default(), &on, &press)[1], Verdict { swallow: false, mask: true, key: Some(Key::Win) });
@@ -756,7 +813,7 @@ mod tests {
     #[test]
     fn game_switcher_works_with_or_without_start() {
         for win_only in [false, true] {
-            let on = On { win_only, win: false, alt_tab: true, volume: false, clips: false, notes: false, switching: false, deaf: false };
+            let on = On { win_only, their_start: false, win: false, alt_tab: true, volume: false, clips: false, notes: false, switching: false, deaf: false };
             let mut m = Machine::default();
             let start = run(&mut m, &on, &[(ALT, true), (TAB, true)]);
             assert_eq!(start[1], Verdict { swallow: true, mask: false, key: Some(Key::Switch(false)) });
@@ -990,10 +1047,12 @@ mod tests {
 
     /// As the app hands them over: `(key, down, what was held before)`. What it keeps for itself is missing.
     fn over(m: &mut Machine, on: &On, keys: &[(u16, bool, above::Mods)]) -> Vec<Verdict> {
-        keys.iter().map(|(vk, down, held)| {
-            m.adopt(*vk, *down, false, *held, 0);
-            m.step(*vk, *down, on, 0, false)
-        }).collect()
+        keys.iter()
+            .map(|(vk, down, held)| {
+                m.adopt(*vk, *down, false, *held, 0);
+                m.step(*vk, *down, on, 0, false)
+            })
+            .collect()
     }
     const NONE: above::Mods = above::Mods { win: false, alt: false, shift: false, ctrl: false };
     const WITH_ALT: above::Mods = above::Mods { alt: true, ..NONE };
@@ -1091,6 +1150,26 @@ mod tests {
         }
     }
     #[test]
+    fn ours_takes_the_place_of_the_switcher_of_windows() {
+        // The hook saw nothing of it, or let it go because it was late.
+        for theirs in [false, true] {
+            let mut m = Machine { theirs, ..Default::default() };
+            assert_eq!(m.take_over(false, true, true), Some(Key::Switch(true)), "with Shift it goes backwards");
+            let on = On { switching: true, ..ALL };
+            m.shift = false;
+            let v = run(&mut m, &on, &[(TAB, true), (TAB, false), (ALT, false)]);
+            assert_eq!((v[0].swallow, v[0].key), (true, Some(Key::Switch(false))), "the next Tab is for ours");
+            assert_eq!(v[2], Verdict { swallow: false, mask: true, key: Some(Key::SwitchDone) });
+        }
+        let mut m = Machine::default();
+        assert_eq!(m.take_over(true, true, false), None, "ours is open already");
+        assert!(!m.theirs);
+        assert_eq!(m.take_over(false, false, false), None);
+        assert!(m.theirs, "it stays, so the next Tab is for that one");
+        let who = |above, helped| Missed { above, helped, both: false }.can_be_ours();
+        assert_eq!([who(false, false), who(true, true), who(true, false)], [true, true, false]);
+    }
+    #[test]
     fn a_key_that_waited_too_long_is_for_windows_alone() {
         assert_eq!([patience(None), patience(Some(0)), patience(Some(1000)), patience(Some(90_000))], [240, 240, 800, 800]);
         assert!(!is_late(239, 240) && is_late(240, 240) && !is_late(u32::MAX - 3, 240) && !is_late(60_000, 240));
@@ -1132,5 +1211,18 @@ mod tests {
         assert_eq!(*heard.lock().unwrap(), [Key::Switch(false), Key::SwitchDone]);
         switching(false);
         all.iter().for_each(|a| a.store(false, Relaxed));
+    }
+    /// Utility
+    #[test]
+    fn win_alone_can_be_left_to_windows() {
+        for on in [On { their_start: true, ..ALL }, On { their_start: true, win: false, win_only: true, ..ALL }, On { their_start: true, deaf: true, ..ALL }] {
+            let v = run(&mut Machine::default(), &on, &[(LWIN, true), (LWIN, false)]);
+            assert!(v.iter().all(|v| *v == Verdict::default()), "Windows gets it as it is: {v:?}");
+        }
+        // With another key it is ours as before, and Windows does not open its menu then.
+        let on = On { their_start: true, ..ALL };
+        let v = run(&mut Machine::default(), &on, &[(LWIN, true), (0x56, true), (0x56, false), (LWIN, false)]);
+        assert_eq!((v[1].key, v[3].key), (Some(Key::Clips), None));
+        assert!(v[1].mask || v[3].mask);
     }
 }

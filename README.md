@@ -30,6 +30,26 @@
   <img src="assets/screenshots/dashboard-light.webp" alt="Dashboard with the PC health score, live CPU and GPU gauges, memory, storage and network" width="92%">
 </p>
 
+> [!WARNING]
+> **Some antivirus programs may flag the download, for example as
+> "UDS:DangerousObject.Multi.Generic" or "Win32.Troj.Unknown.a". We believe this is a
+> false alarm.** For the setup of 1.6.0, [5 of 69 scanners on VirusTotal](https://www.virustotal.com/gui/file/c0347111f9da19acfec722b32cfea4a765487968eba5cf0c90a20601e3263561)
+> did so: Bkav Pro, Kaspersky, Kingsoft, SecureAge and Trapmine. Their names for it are
+> general ones and none of them says what is wrong. The files are not signed with a
+> certificate yet, each version is new to the scanners, and the app does things a
+> scanner looks at twice: it reads hardware details, changes Windows settings and cleans
+> up files. The whole source is in this repository, and every release is built from it by
+> [GitHub Actions](https://github.com/rafatahmed210907/desktopsoftware-claude/actions), not on a private PC.
+> If your scanner flags it, please [tell us which one](https://github.com/rafatahmed210907/desktopsoftware-claude/issues), and don't switch your
+> protection off for it.
+
+> [!IMPORTANT]
+> **Get the app only from this repository's [Releases](https://github.com/rafatahmed210907/desktopsoftware-claude/releases) or from
+> [windows-utility.vercel.app](https://windows-utility.vercel.app/download), which links
+> here.** Installed copies update themselves from Releases. Nobody from this project will
+> ask you to paste a command into PowerShell or the Run box to install or repair it.
+> Every release comes with `SHA256SUMS`, so you can [check your download](#download).
+
 ## What it does
 
 One window replaces a cleaner, a debloat script, a disk analyzer, Task Manager
@@ -217,8 +237,18 @@ System tools should be careful. These rules apply to every feature:
 - No telemetry leaves the PC. The network is used for the update check and, in
   Driver Booster, to ask Microsoft, NVIDIA, AMD, Intel and makers of mice and
   controllers for the newest versions. Which programs you have is compared on the
-  PC and never sent. Weather, calendars and GitHub activity in the widgets use the
-  internet once you set them up.
+  PC and never sent. Weather, calendars, GitHub activity and lyrics in the widgets use the
+  internet once you switch them on.
+
+## Privacy
+
+There is no account, no telemetry and no advertising. The programs contact other
+computers only for what you use: [PRIVACY.md](PRIVACY.md) lists each of them.
+
+## Code signing policy
+
+The programs are not signed with a certificate yet. How releases are built, who may
+approve one and what is planned is in [docs/code-signing.md](docs/code-signing.md).
 
 ## Updates
 
@@ -280,6 +310,8 @@ motion are that work.
 | Part | By | License |
 | --- | --- | --- |
 | Widgets: [Smooth](https://github.com/fursonek/smooth) | [fursonek](https://github.com/fursonek) | GPL-3.0 |
+| Fast way into the Recycle Bin: [RustyFiles](https://github.com/gelenmedya/rustyfiles) | [Özer Güzel (gelenmedya)](https://github.com/gelenmedya) | MIT |
+| Lyrics of songs: [LRCLIB](https://github.com/tranxuanthang/lrclib) (its free service, no code) | [tranxuanthang](https://github.com/tranxuanthang) | MIT |
 | Debloat list: [Win11Debloat](https://github.com/Raphire/Win11Debloat) | [Raphire](https://github.com/Raphire) | MIT |
 | List of program versions: [winget-pkgs](https://github.com/microsoft/winget-pkgs) | [Microsoft](https://github.com/microsoft) and contributors | MIT |
 | Names and layouts of NVIDIA's colour functions: [NvAPIWrapper](https://github.com/falahati/NvAPIWrapper) (facts only, no code) | [falahati](https://github.com/falahati) | LGPL-3.0 |
@@ -288,6 +320,17 @@ motion are that work.
 
 Maintained by [rafatahmed210907](https://github.com/rafatahmed210907) and
 contributors.
+
+### What you may do with it
+
+This app is free and open source, for everybody. You may:
+
+- use it on as many PCs as you like, at home, at school and at work
+- read and change the code
+- share it, and what you made from it, also in products you sell
+
+What the license asks for: keep the license and the notices, and say what you changed. There is no
+warranty. The full text counts, not this summary.
 
 Released under the [Apache 2.0 license](LICENSE). Third-party notices are in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The widgets

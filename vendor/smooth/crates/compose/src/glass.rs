@@ -507,6 +507,28 @@ impl Glass {
         self.run(&SIDES, None, 0.0, home.small, 1.0, &ease, time)?;
         self.run(&[h!("Opacity")], None, 0.7, 0.0, 1.0, &ease, time)
     }
+    /// Utility: grow out of `home` on a spring. What it comes from is gone by then, so it can be seen from the start.
+    pub fn burst(&self, home: Home, on: Option<Spring>) -> Result<()> {
+        self.show()?;
+        if on.is_none() {
+            return Ok(());
+        }
+        self.root.SetCenterPoint(Vector3 { X: home.at.0, Y: home.at.1, Z: 0.0 })?;
+        scale(&self.root, Some(home.small), 1.0, on, Duration::ZERO)?;
+        fade(&self.root, Some(0.4), 1.0, Duration::from_millis(120), Duration::ZERO)
+    }
+    /// Utility: and back. It arrives there, and what it came from takes over in the last part.
+    pub fn tuck(&self, home: Home, time: Duration) -> Result<()> {
+        if time.is_zero() || !self.visible() {
+            return self.hide();
+        }
+        self.visible.set(false);
+        self.fade_until.set(Some(Instant::now() + time));
+        self.root.SetCenterPoint(Vector3 { X: home.at.0, Y: home.at.1, Z: 0.0 })?;
+        let ease = self.gfx.compositor.CreateCubicBezierEasingFunction(Vector2 { X: 0.3, Y: 0.0 }, Vector2 { X: 0.15, Y: 1.0 })?;
+        self.run(&SIDES, None, 0.0, home.small, 0.9, &ease, time)?;
+        self.run(&[h!("Opacity")], None, 0.72, 0.0, 1.0, &ease, time)
+    }
     /// From `from`, or from where it is, to `to`: it sets out at `out` and is there at `there`, both shares of the time.
     #[allow(clippy::too_many_arguments)]
     fn run(&self, names: &[&HSTRING], from: Option<f32>, out: f32, to: f32, there: f32, ease: &CubicBezierEasingFunction, time: Duration) -> Result<()> {
@@ -706,6 +728,11 @@ mod tests {
         assert!(glass.leaving() && !glass.visible());
         assert!(glass.tick(Instant::now()).unwrap().is_some(), "still to be seen");
         assert!(glass.tick(Instant::now() + time).unwrap().is_none() && !glass.leaving());
+        // The same for a folder that grows out of its icon.
+        glass.burst(home, Some(Spring { omega: 17.0, zeta: 0.72 })).unwrap();
+        assert!(glass.visible());
+        glass.tuck(home, time).unwrap();
+        assert!(glass.leaving() && glass.tick(Instant::now() + time).unwrap().is_none());
         // Without animations it is gone at once.
         glass.show().unwrap();
         glass.stow(home, Duration::ZERO).unwrap();

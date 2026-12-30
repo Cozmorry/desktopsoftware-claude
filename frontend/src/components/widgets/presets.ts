@@ -30,7 +30,7 @@ export const GLASS_SCOPES: Preset<'none' | 'windows' | 'all'>[] = [
 export const NOTE_PLACES: Preset<'quiet' | 'pill' | 'top'>[] = [
   { id: 'pill', label: 'In the bar', hint: 'They appear in the pill in the middle of the bar.', patch: { doNotDisturb: false, noteIsland: false, alertsInPill: true } },
   { id: 'top', label: 'At the top', hint: 'They glide in at the top of the screen.', patch: { doNotDisturb: false, noteIsland: true } },
-  { id: 'quiet', label: 'Quiet', hint: 'They wait in the home panel.', patch: { doNotDisturb: true } },
+  { id: 'quiet', label: 'Quiet', hint: 'They wait behind the clock.', patch: { doNotDisturb: true } },
 ];
 
 const fits = (options: WidgetOptions, patch: Partial<WidgetOptions>) =>

@@ -114,6 +114,20 @@ impl Desktop {
         seconds.map_or(30, |seconds| seconds as u32)
     }
 
+    /// The keys of the connected screens that stay as they are meanwhile. As
+    /// in the widgets one of them goes idle in any case, the main one.
+    pub fn idle_screens_off(&self) -> Vec<String> {
+        let saved = options::read(&self.settings_file()).ok();
+        let off: Vec<String> = saved
+            .and_then(|all| serde_json::from_value(all.get("idleScreensOff")?.clone()).ok())
+            .unwrap_or_default();
+        if off.is_empty() {
+            return off;
+        }
+        let here: Vec<String> = crate::screens::list().into_iter().map(|s| s.key).collect();
+        awake_of(&here, &off)
+    }
+
     /// The process that runs now and how it was started, if any.
     fn running(&self) -> Option<(u32, Mode)> {
         imp::running(&self.data)
@@ -244,7 +258,12 @@ impl Desktop {
             if now == mode && self.is_current(pid) {
                 return Ok(());
             }
-            self.stop()?;
+            // In place of the taskbar again: it need not come back in between.
+            if now == Mode::Full && mode == Mode::Full {
+                self.stop_for_next()?;
+            } else {
+                self.stop()?;
+            }
         }
         // The app has asked and shown everything the first-run window would.
         let settings = self.settings_file();
@@ -443,6 +462,16 @@ impl Desktop {
         Ok(())
     }
 
+    /// Ends them because others follow at once. If those don't come, the guard
+    /// of the ones that ended brings the taskbar back after half a minute.
+    fn stop_for_next(&self) -> Result<(), WidgetError> {
+        self.run(&["--quit", "next"])?.wait(millis(QUIT_TIME));
+        if wait_until(QUIT_TIME, || self.running().is_none()) {
+            return Ok(());
+        }
+        self.stop()
+    }
+
     fn run(&self, switches: &[&str]) -> Result<UserProcess, WidgetError> {
         user_process::spawn(&self.program, switches)
             .map_err(|error| desktop_error(format!("couldn't start the widgets: {error}")))
@@ -608,6 +637,14 @@ impl Desktop {
     }
 }
 
+/// Those of the connected screens, the main one first, that are in `off`: not
+/// all of them.
+fn awake_of(here: &[String], off: &[String]) -> Vec<String> {
+    let awake: Vec<String> = here.iter().filter(|k| off.contains(k)).cloned().collect();
+    let all = awake.len() == here.len();
+    awake.into_iter().skip(usize::from(all)).collect()
+}
+
 fn desktop_error(text: impl Into<String>) -> WidgetError {
     WidgetError::Desktop(text.into())
 }
@@ -767,6 +804,16 @@ mod tests {
             downloaded: folder.join("Programs"),
             data: folder,
         }
+    }
+
+    #[test]
+    fn one_screen_goes_idle_in_any_case() {
+        let k = |all: &[&str]| all.iter().map(ToString::to_string).collect::<Vec<_>>();
+        let here = k(&["A", "B"]);
+        assert_eq!(awake_of(&here, &k(&["B", "Z"])), ["B"]);
+        assert_eq!(awake_of(&here, &k(&["B", "A"])), ["B"], "not the main one");
+        assert!(awake_of(&here[..1], &k(&["A"])).is_empty());
+        assert!(awake_of(&[], &k(&["A"])).is_empty());
     }
 
     #[test]

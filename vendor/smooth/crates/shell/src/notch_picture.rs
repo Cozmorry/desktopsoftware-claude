@@ -8,7 +8,7 @@ use crate::views::{self, notch as look};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{rgb, Color};
-use smooth_core::notch::{arrange, Activity, Look, Places, Scene, View};
+use smooth_core::notch::{arrange, Activity, Berth, Look, Places, Scene, View};
 use smooth_core::{rect, Rect};
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
@@ -19,9 +19,59 @@ use windows::core::Result;
 /// The forms there are, by the names `scene` knows.
 #[cfg(test)]
 pub const ALL: &[&str] = &[
-    "rest", "music", "paused", "two", "four", "download", "downloads", "timer", "voice", "muted", "agent", "event", "message", "messages", "code", "copied", "volume", "battery", "low", "charging", "camera", "call", "call-hide",
-    "small-music", "small-paused", "small-two", "small-four", "small-six", "small-download", "small-downloads", "small-timer", "small-voice", "small-alone", "small-muted", "small-silent", "small-agent", "small-event", "small-messages", "small-code",
-    "small-low", "small-camera", "open-music", "open-day", "open-download", "open-downloads", "open-timer", "open-voice", "open-agents", "open-message", "open-devices", "open-battery", "open-camera", "grown",
+    "rest",
+    "music",
+    "paused",
+    "two",
+    "four",
+    "download",
+    "downloads",
+    "timer",
+    "voice",
+    "muted",
+    "agent",
+    "event",
+    "message",
+    "messages",
+    "code",
+    "copied",
+    "volume",
+    "battery",
+    "low",
+    "charging",
+    "camera",
+    "call",
+    "call-hide",
+    "small-music",
+    "small-paused",
+    "small-two",
+    "small-four",
+    "small-six",
+    "small-download",
+    "small-downloads",
+    "small-timer",
+    "small-voice",
+    "small-alone",
+    "small-muted",
+    "small-silent",
+    "small-agent",
+    "small-event",
+    "small-messages",
+    "small-code",
+    "small-low",
+    "small-camera",
+    "open-music",
+    "open-day",
+    "open-download",
+    "open-downloads",
+    "open-timer",
+    "open-voice",
+    "open-agents",
+    "open-message",
+    "open-devices",
+    "open-battery",
+    "open-camera",
+    "grown",
 ];
 
 /// Put a made-up day into that form. `small-` before the name of a pill: without its text.
@@ -220,7 +270,7 @@ fn group(gfx: &Gfx, st: &mut State, face: Face, w: f32) -> Vec<(Face, Rect)> {
     };
     let scene = Scene { open: matches!(face, Face::Open(_)), running: true, ringing: face == Face::Ringing, ..Default::default() };
     let beside = if View::of(scene).has_bubbles() && face != Face::Rest { st.notch.places.beside(open) } else { vec![] };
-    let g = arrange(look::size(st, &gfx.shared, &face), beside.len(), look::beside(st, &face), w, 0.0);
+    let g = arrange(look::size(st, &gfx.shared, &face), beside.len(), look::beside(st, &face), &if look::upright(st) { Berth::new((0, 0, w as i32, 620), st.cfg.notch.side, true, 0.5, 1.0, false) } else { Berth::plain(w) });
     [(face, g.main)].into_iter().chain(beside.into_iter().map(Face::Bubble).zip(g.bubbles)).collect()
 }
 
@@ -230,8 +280,9 @@ fn draw(p: &mut Painter, st: &State, ctx: Ctx, all: &[(Face, Rect)], ground: boo
     for (face, r) in all {
         let what = What::Notch(*face);
         let q = views::radius(&what, r.h);
-        // It hangs: what is above the edge is not seen.
-        let whole = rect(r.x, -q - 6.0, r.w, r.h + q + 6.0);
+        // It hangs: what is above the edge is not seen. At the sides it floats.
+        let up = look::upright(st);
+        let whole = if up { *r } else { rect(r.x, -q - 6.0, r.w, r.h + q + 6.0) };
         if ground {
             render::glass(p, st, whole, q);
         } else {
@@ -240,7 +291,7 @@ fn draw(p: &mut Painter, st: &State, ctx: Ctx, all: &[(Face, Rect)], ground: boo
                 p.stroke(whole, q, 1.0, st.pal.rim);
             }
         }
-        if black && !matches!(face, Face::Bubble(_)) {
+        if black && !up && !matches!(face, Face::Bubble(_)) {
             for (left, x) in [(true, r.x - 6.0), (false, r.right())] {
                 p.inner(rect(x, 0.0, 6.0, 6.0), |p| p.flare(left, Color::BLACK));
             }
@@ -294,6 +345,10 @@ pub fn run(gfx: &Rc<Gfx>, st: &mut State, name: &str, args: &[String], scale: f3
     if args.iter().any(|a| a == "glass") {
         st.cfg.notch.look = Look::Glass;
     }
+    // At the left edge, where it stands upright.
+    if args.iter().any(|a| a == "upright") {
+        st.cfg.notch.side = smooth_core::notch::Side::Left;
+    }
     let own: f32 = args.iter().find_map(|a| a.strip_prefix("size=")?.parse().ok()).unwrap_or(1.0);
     let Some(face) = scene(st, name) else { return Ok(false) };
     gfx.shared.cut();
@@ -325,14 +380,18 @@ mod tests {
         let _queue = unsafe { CreateDispatcherQueueController(options) }.unwrap();
         let gfx = Gfx::new().unwrap();
         for name in ALL {
-            for black in [true, false] {
+            for (black, up) in [(true, false), (false, false), (true, true), (false, true)] {
                 let mut st = render::demo(!black, None, None);
+                if up {
+                    st.cfg.notch.side = smooth_core::notch::Side::Right;
+                }
                 st.cfg.notch.look = if black { Look::Black } else { Look::Glass };
                 let face = scene(&mut st, name).unwrap_or_else(|| panic!("{name}"));
                 st.pal = look::palette(&st);
                 let all = group(&gfx, &mut st, face, WIDE);
                 let (w, h) = (all[0].1.w, all[0].1.h);
-                assert!(w <= smooth_core::notch::MOST.0 && h <= smooth_core::notch::MOST.1, "{name}: {w} × {h}");
+                let most = smooth_core::notch::MOST;
+                assert!(w <= most.0 && h <= if up { smooth_core::notch::TALL.1 } else { most.1 }, "{name}: {w} × {h}");
                 assert!(w >= 34.0 && h >= 20.0, "{name}: {w} × {h}");
                 let (p, _) = paint(&gfx, &mut st, face, 1.0, true).unwrap();
                 assert!(p.bgra.iter().any(|b| *b > 0));

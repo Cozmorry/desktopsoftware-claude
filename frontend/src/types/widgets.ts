@@ -23,7 +23,7 @@ export interface WidgetOptions {
   noteIslandSize: 'auto' | 'small' | 'normal' | 'large';
   noteIslandOn: 'active' | 'main' | 'every';
   noteIslandSpeed: 'smooth' | 'fast' | 'slow';
-  /** The motion island at the top of the screen, and what is shown in it. */
+  /** The motion island at an edge of the screen, and what is shown in it. */
   notchOn: boolean;
   notchShow: string[];
   notchScreens: 'main' | 'active' | 'every';
@@ -42,6 +42,11 @@ export interface WidgetOptions {
   notchLook: 'black' | 'glass';
   /** 0.8 to 1.4. */
   notchSize: number;
+  /** The edge of the screen it is at, and where along that: 0 to 1, from the left or from above. */
+  notchSide: 'top' | 'bottom' | 'left' | 'right';
+  /** Tall stands upright, with everything one below the other; auto does so at the left and the right. */
+  notchForm: 'auto' | 'wide' | 'tall';
+  notchAlong: number;
   /** What windows with glass let through: the blurred wallpaper, or what is behind them. */
   glassBehind: 'wallpaper' | 'live';
   /** What matters more where a window has glass behind it. */
@@ -59,12 +64,21 @@ export interface WidgetOptions {
   barGlassStrength: number;
   /** Its colour: `#rrggbb`, `app` for that of the window beside the bar, or empty for the wallpaper. */
   barColour: string;
+  /** On the Start button: empty for the icon of Smooth, `windows`, `dots`, or the path of a picture. */
+  startIcon: string;
+  /** The Start button and the Windows key open the Start menu of Windows. */
+  windowsStart: boolean;
   /** How much of that colour there is, 0 to 1. */
   barColourStrength: number;
   /** The apps stay in the middle of the screen; the rest grows outwards. */
   appsInMiddle: boolean;
   /** Everything gets a little smaller when the bar is full, instead of leaving something out. */
   shrink: boolean;
+  /** The pill, and the three buttons beside each other: weather, quick settings, and date and time. */
+  showPill: boolean;
+  showWeather: boolean;
+  showQuick: boolean;
+  showClock: boolean;
   /** Tray icons come to the bar by themselves. */
   trayAuto: boolean;
   allScreens: boolean;
@@ -124,6 +138,10 @@ export interface WidgetOptions {
   searchWindow: 'small' | 'medium' | 'large' | 'full';
   findFiles: boolean;
   recentFiles: boolean;
+  /** The apps used last, before everything else in Start and in the search. */
+  recentApps: boolean;
+  /** The words of the song, from lrclib.net. */
+  lyrics: boolean;
   allApps: boolean;
   doNotDisturb: boolean;
   alertsInPill: boolean;
@@ -160,10 +178,12 @@ export interface WidgetOptions {
   desktopBlur: boolean;
   /** Seconds without a key or the mouse: for all that waits for that, the overlays too. */
   desktopIconsAfter: number;
+  /** Keys of the screens that stay as they are meanwhile. All others go idle. */
+  idleScreensOff: string[];
   desktopItems: DeskItem[];
 }
 
-export type DeskKind = 'title' | 'clock' | 'calendar' | 'todo' | 'note' | 'weather' | 'music' | 'system' | 'batteries' | 'power' | 'picture';
+export type DeskKind = 'title' | 'clock' | 'calendar' | 'todo' | 'note' | 'weather' | 'music' | 'system' | 'batteries' | 'power' | 'picture' | 'folder' | 'lyrics';
 export type DeskAnchor = 'top-left' | 'top' | 'top-right' | 'left' | 'middle' | 'right' | 'bottom-left' | 'bottom' | 'bottom-right';
 export type DeskSize = 'small' | 'medium' | 'large';
 /** What is behind a card: `glass` follows the theme, `plain` has nothing. */
@@ -190,6 +210,8 @@ export interface DeskItem {
   seconds: boolean;
   /** When a note was written, in seconds on the user's clock; 0 if nobody knows. */
   edited: number;
+  /** In a folder: apps by their ids, programs and shortcuts by their paths. Its name is `text`. */
+  apps: string[];
 }
 
 /** One of them, painted by the widgets program. */

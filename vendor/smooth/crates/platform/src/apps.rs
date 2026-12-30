@@ -767,6 +767,23 @@ fn link_target(lnk: &str) -> Option<String> {
     }
 }
 
+/// Utility: what a shortcut leads to, if that is all it says. With something to be passed on it is more than its target.
+pub fn plain_target(lnk: &str) -> Option<String> {
+    let args = || -> Result<bool> {
+        unsafe {
+            let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+            l.cast::<windows::Win32::System::Com::IPersistFile>()?.Load(&HSTRING::from(lnk), windows::Win32::System::Com::STGM_READ)?;
+            let mut all = [0u16; 1024];
+            l.GetArguments(&mut all)?;
+            Ok(all[0] != 0)
+        }
+    };
+    if args().unwrap_or(true) {
+        return None;
+    }
+    link_target(lnk)
+}
+
 /// Put a shortcut to a program in a folder.
 pub fn write_link(at: &Path, exe: &str, args: &str, about: &str) -> Result<()> {
     unsafe {

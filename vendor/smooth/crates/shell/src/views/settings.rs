@@ -260,6 +260,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Find => tr("Search button"),
         Island::Downloads => tr("Downloads"),
         Island::Steam => "Steam",
+        Island::Music => tr("Music"),
     }
 }
 
@@ -352,6 +353,15 @@ fn rows(l: &mut List, p: Page) {
                         tr("Without a key or the mouse for so long"),
                         picks!(cfg.desktop.icons_after, desktop.icons_after; tr("5 s") => 5, tr("10 s") => 10, tr("30 s") => 30, tr("1 min") => 60, tr("5 min") => 300),
                     );
+                    if st.connected.len() > 1 {
+                        let here: Vec<String> = st.connected.iter().map(|s| s.0.clone()).collect();
+                        let awake = cfg.desktop.awake_here(&here);
+                        for (key, name) in &st.connected {
+                            let (key, here) = (key.clone(), here.clone());
+                            l.switch(name, tr("Goes idle"), !awake.contains(&key), Act::Set(Rc::new(move |c| c.desktop.toggle_idle(&key, &here))));
+                        }
+                        l.note(tr("The other screens stay as they are. The desktop icons do what the main one does"));
+                    }
                 }
             }
             {
@@ -362,6 +372,9 @@ fn rows(l: &mut List, p: Page) {
                     Source::Managed => tr("Your administrator has chosen the picture there"),
                 };
                 l.toggle(tr("On the lock screen, too"), what, cfg.desktop.lock, |c| c.desktop.lock ^= true);
+                if cfg.desktop.lock && st.connected.len() > 1 {
+                    l.note(tr("Windows shows the lock screen on the main display only"));
+                }
             }
             accent(l);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
@@ -423,6 +436,7 @@ fn rows(l: &mut List, p: Page) {
                 "",
                 picks!(cfg.bar.start_at, bar.start_at; tr("Apps") => StartAt::Apps, tr("Pill") => StartAt::Pill, tr("Left") => StartAt::Left, tr("Middle") => StartAt::Middle, tr("Right") => StartAt::Right),
             );
+            l.toggle(tr("Keep the Start menu of Windows"), tr("The Start button and the Windows key open it. Search stays here"), cfg.bar.windows_start, |c| c.bar.windows_start ^= true);
             l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
             l.pick(
                 tr("Hide by itself"),
@@ -439,6 +453,10 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("Drag islands along the bar to arrange them."));
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
             l.toggle(tr("Show new tray icons by themselves"), tr("Those you switch off stay off"), cfg.bar.tray_auto, |c| c.bar.tray_auto ^= true);
+            l.toggle(tr("Pill"), tr("Without it, it still comes out for notifications, screenshots, the timer and the volume"), cfg.bar.show_pill, |c| c.bar.show_pill ^= true);
+            l.toggle(tr("Weather"), "", cfg.bar.show_weather, |c| c.bar.show_weather ^= true);
+            l.toggle(tr("Quick settings"), "", cfg.bar.show_quick, |c| c.bar.show_quick ^= true);
+            l.toggle(tr("Date and time"), "", cfg.bar.show_clock, |c| c.bar.show_clock ^= true);
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
                 let on = cfg.bar.order.contains(&i);
                 l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.put(i) })));
@@ -489,7 +507,7 @@ fn rows(l: &mut List, p: Page) {
         }
         // Utility: the island at the top of the screen.
         Page::Notch => {
-            use smooth_core::notch::{Activity, Look as Kind, Notch, Screens, Small, When};
+            use smooth_core::notch::{Activity, Form, Look as Kind, Notch, Screens, Small, When};
             l.toggle(tr("Motion island"), tr("At the top of the screen, for what goes on right now"), cfg.notch.on, |c| c.notch.on ^= true);
             if cfg.notch.on || l.find.is_some() {
                 l.section(tr("What it shows"));
@@ -509,6 +527,7 @@ fn rows(l: &mut List, p: Page) {
                 l.pick(tr("How long it stays"), tr("For news, and when it says something"), picks!(cfg.notch.seconds, notch.seconds; tr("5 s") => 5, tr("10 s") => 10, tr("20 s") => 20, tr("30 s") => 30));
                 l.toggle(tr("Calls over full screen"), tr("Everything else waits until a game or a video is over"), cfg.notch.games, |c| c.notch.games ^= true);
                 l.section(tr("Appearance"));
+                l.pick(tr("Shape of the island"), "", picks!(cfg.notch.form, notch.form; tr("Automatic") => Form::Auto, tr("Wide") => Form::Wide, tr("Tall") => Form::Tall));
                 l.pick(tr("What the pill shows"), tr("With icons only, it says for a moment what is new"), picks!(cfg.notch.small, notch.small; tr("Icons only") => Small::Icons, tr("Icons and text") => Small::Text));
                 l.pick(tr("Background"), "", picks!(cfg.notch.look, notch.look; tr("Black") => Kind::Black, tr("Glass") => Kind::Glass));
                 if let Some(mut q) = l.row(tr("Size"), "", 280.0) {

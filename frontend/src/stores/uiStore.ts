@@ -1,6 +1,7 @@
 import { create } from 'zustand';
-import { MODE_HOME, routeFor } from '../components/app-shell/routes';
+import { MODE_HOME, ROUTES, routeFor } from '../components/app-shell/routes';
 import type { AppMode } from '../components/app-shell/routes';
+import { placeLeft } from '../lib/place';
 import type { ViewId } from '../types/models';
 
 /** How many pages Back can step through. */
@@ -41,6 +42,12 @@ function placeView(view: ViewId, state: Pick<UiState, 'mode' | 'lastView'>): Pic
   return { view, mode: pageMode, lastView: { ...state.lastView, [pageMode]: view } };
 }
 
+/** The page that was open when the window went to rest in the tray, else the dashboard. */
+function firstView(): ViewId {
+  const left = placeLeft().get('view');
+  return ROUTES.find((route) => route.id === left)?.id ?? 'dashboard';
+}
+
 export const useUiStore = create<UiState>((set, get) => {
   const navigate = (view: ViewId) => {
     const state = get();
@@ -48,9 +55,7 @@ export const useUiStore = create<UiState>((set, get) => {
     set({ ...placeView(view, state), back: [...state.back, state.view].slice(-HISTORY_LIMIT), forward: [] });
   };
   return {
-    view: 'dashboard',
-    mode: 'utility',
-    lastView: { ...MODE_HOME },
+    ...placeView(firstView(), { mode: 'utility', lastView: { ...MODE_HOME } }),
     back: [],
     forward: [],
     pendingSearch: null,

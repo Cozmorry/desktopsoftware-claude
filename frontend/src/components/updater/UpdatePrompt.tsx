@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '../../lib/bridge';
 import { formatReleaseDate } from '../../lib/changelog';
+import { askLater, isForLater } from '../../lib/place';
 import { useInsights } from '../../stores/insightsStore';
 import { saveSettings, useSettingsStore } from '../../stores/settingsStore';
 import type { UpdateInfo, UpdaterInfo, UpdateStatus } from '../../types/update';
@@ -76,7 +77,7 @@ export function UpdatePrompt() {
       void Promise.all([check, invoke<UpdaterInfo>('updater_info')])
         .then(([status, updater]) => {
           const info = status.available;
-          if (info && info.version !== settings.skippedVersion) setOffer({ info, updater });
+          if (info && info.version !== settings.skippedVersion && !isForLater(info.version)) setOffer({ info, updater });
         })
         .catch(() => {});
     }, CHECK_DELAY_MS);
@@ -84,5 +85,9 @@ export function UpdatePrompt() {
   }, [loaded]);
 
   if (!offer) return null;
-  return <PromptBody info={offer.info} updater={offer.updater} onClose={() => setOffer(null)} />;
+  const close = () => {
+    askLater(offer.info.version);
+    setOffer(null);
+  };
+  return <PromptBody info={offer.info} updater={offer.updater} onClose={close} />;
 }

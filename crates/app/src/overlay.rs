@@ -394,6 +394,14 @@ pub fn sync_hud(app: &AppHandle) {
     let _ = app.emit(SCREENS_EVENT, ());
 }
 
+/// The key of the monitor a HUD window covers: empty for the main one, and for
+/// one that is parked. `None`: that is no HUD window.
+pub fn monitor_of(label: &str) -> Option<String> {
+    let huds = HUDS.lock().unwrap();
+    let hud = huds.iter().find(|(name, ..)| name == label)?;
+    Some(hud.1.clone())
+}
+
 /// What the HUD window that asks draws, and where on its monitor.
 #[tauri::command]
 pub async fn overlay_screen(window: WebviewWindow) -> Result<HudScreen, String> {

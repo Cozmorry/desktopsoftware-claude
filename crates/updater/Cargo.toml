@@ -16,6 +16,9 @@ path = "src/main.rs"
 core-update = { path = "../core-update" }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
+[build-dependencies]
+tauri-winres = "0.3"
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
     "Win32_Foundation",

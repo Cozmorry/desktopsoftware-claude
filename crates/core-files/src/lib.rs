@@ -13,6 +13,7 @@
 //! Deletions always go through the Recycle Bin ([`delete_to_recycle_bin`]).
 
 pub mod analyze;
+pub mod bin;
 pub mod duplicates;
 pub mod shell;
 pub mod walk;
@@ -482,6 +483,13 @@ pub(crate) fn unix_ms(time: std::time::SystemTime) -> Option<i64> {
 /// Moves a file or folder to the Recycle Bin. Recoverable by design; there is
 /// no permanent-delete helper in this crate.
 pub fn delete_to_recycle_bin(path: &Path) -> Result<(), FileError> {
+    bin::recycle_many(&[path.to_path_buf()], &mut |_| {})
+        .pop()
+        .map_or(Ok(()), |item| item.result)
+}
+
+/// The same through Windows' own engine, which takes everything a bin can.
+fn recycle_with_windows(path: &Path) -> Result<(), FileError> {
     #[cfg(windows)]
     {
         recycle(path)
@@ -507,6 +515,13 @@ fn recycle(path: &Path) -> Result<(), FileError> {
     };
     use windows::core::PCWSTR;
 
+    if bin::name_is_changed_by_windows(path) {
+        return Err(FileError::Io {
+            path: path.display().to_string(),
+            message: "its name ends with a dot or a space, which Windows' Recycle Bin can't take"
+                .to_owned(),
+        });
+    }
     // Normalize: absolute path, no trailing separators (except a drive root).
     let mut absolute = std::path::absolute(path).map_err(|error| FileError::Io {
         path: path.display().to_string(),

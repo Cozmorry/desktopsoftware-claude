@@ -12,9 +12,13 @@ const W: f32 = 456.0;
 const PAD: f32 = 18.0;
 const LIST: f32 = 186.0;
 
+/// Utility: is the day behind the clock, and not in here?
+fn shared(st: &State) -> bool {
+    st.day() == What::Day
+}
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
-    [(h.stash, Tab::Stash), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
+    [(h.stash, Tab::Stash), (h.todo, Tab::Todo), (h.notifications && !shared(st), Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
 }
 /// The tab on show; the chosen one may have been switched off.
 fn tab(st: &State) -> Option<Tab> {
@@ -50,10 +54,77 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     if tab(st).is_some() {
         y += 36.0 + 10.0 + LIST + 10.0;
     }
-    if h.calendar {
-        y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
+    if h.calendar && !shared(st) {
+        y += calendar_height(st) + PAD - 4.0;
     }
     (W, y.min(ctx.h - 24.0))
+}
+fn calendar_height(st: &State) -> f32 {
+    34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0
+}
+
+/// Utility: what the clock opens.
+pub fn day_size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let h = &st.cfg.home;
+    let mut y = PAD * 2.0 + 54.0;
+    if h.calendar {
+        y += 12.0 + calendar_height(st);
+    }
+    if h.notifications {
+        // As high as there is something to read.
+        y += 16.0 + 30.0 + if st.notes.is_empty() { 132.0 } else { (st.notes.len() as f32 * row_height(Tab::Notes) + 34.0).min(220.0) };
+    }
+    (W, y.min(ctx.h - 24.0))
+}
+pub fn day_draw(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let h = &st.cfg.home;
+    let mut a = ui.p.area().inset(PAD, PAD);
+    let mut head = a.cut_top(54.0);
+    let set = head.cut_right(36.0);
+    ui.icon_button(set.center(34.0, 34.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Home)));
+    if let Some(w) = &st.weather {
+        let r = head.cut_right(92.0);
+        ui.right(&format!("{} {}", super::bar::sky_glyph(w.sky, w.day), super::bar::degrees(st, w.temp)), r.inset(8.0, 0.0), 17.0, 600, c.text);
+        ui.spot(r.inset(0.0, 9.0), tr("Weather"), 12.0, Act::Open(What::Weather));
+    }
+    ui.text(&st.clock(minutes(st.now)), rect(head.x, head.y - 3.0, head.w, 38.0), 32.0, 600, c.text);
+    ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 35.0, head.w, 18.0), 12.5, 400, c.dim);
+    if h.calendar {
+        a.cut_top(12.0);
+        calendar(ui, a.cut_top(calendar_height(st)));
+    }
+    if h.notifications {
+        a.cut_top(16.0);
+        let mut top = a.cut_top(30.0);
+        let n = st.unread();
+        ui.p.fill(rect(top.x, top.y - 9.0, top.w, 1.0), 0.0, c.line);
+        if n > 0 {
+            ui.right(&n.to_string(), top.cut_right(40.0).inset(4.0, 0.0), 13.0, 600, c.accent);
+        }
+        ui.text(tr("Notifications"), top, 14.0, 600, c.text);
+        list_of(ui, a, Tab::Notes);
+    }
+}
+/// The rows of a tab, or why there are none.
+fn list_of(ui: &mut Ui, list: Rect, on: Tab) {
+    let st = ui.st;
+    let rows = rows(st, on);
+    if rows > 0 {
+        let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
+        ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
+        return;
+    }
+    match on {
+        Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
+        Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
+        Tab::Notes if st.notes_denied => {
+            ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
+            let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
+            ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
+        }
+        Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
+    }
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -106,29 +177,14 @@ pub fn draw(ui: &mut Ui) {
             ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
             list.cut_bottom(6.0);
         }
-        let rows = rows(st, on);
-        if rows == 0 {
-            match on {
-                Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
-                Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
-                Tab::Notes if st.notes_denied => {
-                    ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
-                    let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
-                    ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
-                }
-                Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
-            }
-        } else {
-            let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
-            ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
-        }
+        list_of(ui, list, on);
     }
-    if h.calendar {
+    if h.calendar && !shared(st) {
         calendar(ui, a);
     }
 }
 
-fn player_target(st: &State, source: &str) -> Option<Act> {
+pub fn player_target(st: &State, source: &str) -> Option<Act> {
     if source.is_empty() {
         return None;
     }
@@ -162,6 +218,8 @@ fn media(ui: &mut Ui, r: Rect) {
     }
     a.cut_left(14.0);
     let mut top = a.cut_top(40.0);
+    let b = top.cut_right(30.0);
+    ui.icon_button(rect(b.x, b.y, 28.0, 28.0), super::player::LYRICS, tr("Large player with lyrics"), Act::Open(What::Player)).tip = Some(tr("Large player with lyrics").into());
     if t.sources > 1 {
         let b = top.cut_right(30.0);
         ui.icon_button(rect(b.x, b.y, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Source(t.source.map_or(0, |i| (i + 1) % t.sources))));
@@ -279,8 +337,15 @@ pub fn ago(st: &State, utc: i64) -> String {
 }
 
 pub fn body(ui: &mut Ui) {
+    if let Some(t) = tab(ui.st) {
+        body_of(ui, t);
+    }
+}
+pub fn day_body(ui: &mut Ui) {
+    body_of(ui, Tab::Notes);
+}
+fn body_of(ui: &mut Ui, t: Tab) {
     let (st, c) = (ui.st, ui.c);
-    let Some(t) = tab(st) else { return };
     let mut a = ui.p.area();
     let h = row_height(t);
     match t {

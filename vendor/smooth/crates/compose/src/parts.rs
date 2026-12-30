@@ -36,6 +36,17 @@ pub fn glide(v: &impl Interface, x: f32, y: f32, on: Option<Spring>) -> Result<(
     }
 }
 
+/// Let a visual go on up or down as fast as it was pushed, in pixels per second.
+pub fn push(v: &impl Interface, y: f32, speed: f32, s: Spring) -> Result<()> {
+    let v: CompositionObject = v.cast()?;
+    let a = v.Compositor()?.CreateSpringScalarAnimation()?;
+    a.SetDampingRatio(s.zeta)?;
+    a.SetPeriod(span(s.period()))?;
+    a.SetInitialVelocity(speed)?;
+    a.SetFinalValue(&windows::Foundation::PropertyValue::CreateSingle(y)?.cast::<windows::Foundation::IReference<f32>>()?)?;
+    v.StartAnimation(h!("Offset.Y"), &a)
+}
+
 /// A rounded outline or highlight that glides from place to place.
 pub struct Frame {
     pub visual: ShapeVisual,

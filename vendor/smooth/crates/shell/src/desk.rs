@@ -16,9 +16,10 @@ use smooth_compose::Bitmap;
 use smooth_core::config::Config;
 use smooth_core::desk::{self, CardSize, CardStyle, Item, Kind};
 use smooth_core::edit::TextBox;
+use smooth_core::lattice::{covers, Lattice};
 use smooth_core::{rect, Rect};
 use smooth_platform::util::{self, Monitor};
-use smooth_platform::{clipboard, glassed, wins};
+use smooth_platform::{clipboard, deskgrid, glassed, wins};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -39,6 +40,12 @@ pub enum Do {
     Write(usize),
     /// Another picture.
     Choose(usize),
+    /// Folders: a new one with a name and these apps, more of them, one less, one to the front, and another name.
+    NewFolder(String, Vec<String>),
+    Put(usize, Vec<String>),
+    Take(usize, String),
+    First(usize, String),
+    Rename(usize),
     /// Sleep at once; the others are asked for twice.
     Session(usize, Session),
 }
@@ -53,6 +60,35 @@ pub struct DeskState {
     pub chosen: Option<usize>,
     /// Clicked once.
     pub asked: Option<(usize, Session)>,
+    /// Something is being held over this folder, which would keep it.
+    pub over: Option<usize>,
+    /// Folders in which something is moving.
+    pub play: Vec<Play>,
+    /// This one is open: its icon has become the window, until that is back.
+    pub open: Option<usize>,
+    /// How much of its cell an icon of Windows takes; 0 while nobody knows.
+    pub icon: f32,
+}
+/// A folder that is as large as an icon, on its way.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Play {
+    pub n: usize,
+    /// Swollen, because something is held over it: 0 to 1.
+    pub grow: f32,
+    /// How far the last app is on its way to its place.
+    pub land: Option<f32>,
+}
+impl Play {
+    /// One step of `dt` seconds. `over`: something is held over it. `false` once it has come to rest.
+    fn step(&mut self, dt: f32, over: bool, landing: f32) -> bool {
+        let to = if over { 1.0 } else { 0.0 };
+        self.grow += (to - self.grow) * (1.0 - (-dt * 20.0).exp());
+        if (self.grow - to).abs() < 0.01 {
+            self.grow = to;
+        }
+        self.land = self.land.map(|l| l + dt / landing.max(0.001)).filter(|l| *l < 1.0);
+        self.grow != to || self.land.is_some()
+    }
 }
 
 /// How long a second click counts as "yes".
@@ -81,17 +117,35 @@ struct Pane {
     stale: bool,
     /// What was painted last, for cards that are asked more often than they change.
     stamp: u64,
+    /// Utility: its screen stays as it is while nobody uses the computer.
+    awake: bool,
 }
 impl Pane {
+    /// Utility: a folder that is as large as an icon of Windows, and lies among them.
+    fn small(&self) -> bool {
+        self.card.small_folder()
+    }
+    /// The window: such a folder has some room around it, to grow into.
+    fn frame(&self) -> Rect {
+        whole(self.card.frame(self.r))
+    }
     /// The same card at the same place, so that it need not be painted again.
     fn lies_like(&self, o: &Pane) -> bool {
         (self.card.n, &self.card.item, &self.screen, self.area, self.r, self.unit) == (o.card.n, &o.card.item, &o.screen, o.area, o.r, o.unit)
     }
     fn point(&self, x: i32, y: i32) -> (f32, f32) {
-        ((x as f32 - self.r.x) / self.unit, (y as f32 - self.r.y) / self.unit)
+        {
+            let f = self.frame();
+            ((x as f32 - f.x) / self.unit, (y as f32 - f.y) / self.unit)
+        }
+    }
+    /// Utility: a folder is there to be used, so it does not wait until nobody is.
+    fn stays(&self) -> bool {
+        self.card.item.kind == Kind::Folder
     }
     fn units(&self) -> (f32, f32) {
-        (self.r.w / self.unit, self.r.h / self.unit)
+        let f = self.frame();
+        (f.w / self.unit, f.h / self.unit)
     }
 }
 struct Tools {
@@ -131,15 +185,46 @@ pub struct Desk {
     watch: Option<smooth_platform::idle::Watch>,
     /// Utility: the cards are there, or on their way in.
     here: bool,
+    /// Utility: only because nobody uses the computer, so not on the screens that stay as they are.
+    by_idle: bool,
+    /// Utility: those screens.
+    awake: Vec<isize>,
+    /// Utility: the folders have left, together with the icons of Windows.
+    away: bool,
+    /// Utility: the window of ours that was open when nobody was there any more, its screen, and what it came from.
+    put_away: Option<(What, isize, Rect)>,
     /// Utility: all but them and the bar is blurred, and they lie over it.
     pub mist: bool,
+    /// Utility: where the icons of Windows are, as far as anybody has asked.
+    grid: Option<deskgrid::Grid>,
+    /// Utility: where the left button went down, and when the folders were painted last while something moves in them.
+    pressed: Option<(i32, i32)>,
+    frame: Option<Instant>,
 }
 impl Desk {
     pub fn is_empty(&self) -> bool {
         self.panes.is_empty()
     }
-    fn windows(&self) -> Vec<isize> {
-        self.panes.iter().map(|p| p.win).collect()
+    /// Is this one there now? A folder is there as the icons are, whatever the cards do.
+    fn there(&self, p: &Pane) -> bool {
+        if p.stays() {
+            !self.away || p.awake
+        } else {
+            self.here && !(self.by_idle && p.awake)
+        }
+    }
+    /// The folders that leave with the icons.
+    fn folders(&self) -> Vec<isize> {
+        self.panes.iter().filter(|p| p.stays() && !p.awake).map(|p| p.win).collect()
+    }
+    /// The cards that are there, with their places.
+    fn cards(&self) -> Vec<(isize, i32, i32)> {
+        self.panes.iter().filter(|p| !p.stays() && self.there(p)).map(|p| (p.win, p.r.x as i32, p.r.y as i32)).collect()
+    }
+    /// Utility: one that lies where they all belong. Those that are not there have been left behind somewhere, below windows
+    /// that are below the desktop by now: seen from them, everything would be covered.
+    fn laid_down(&self) -> Option<isize> {
+        self.panes.iter().find(|p| self.there(p)).map(|p| p.win)
     }
     /// Is one of these being looked at?
     pub fn shows(&self, kind: Kind) -> bool {
@@ -152,6 +237,11 @@ impl Desk {
     }
 }
 
+/// The windows people know in front of this one of ours, with their places.
+fn above(ours: isize) -> Vec<glassed::Place> {
+    let before = cards::before(ours);
+    glassed::on_top().into_iter().filter(|w| before.contains(&w.0)).map(|w| w.1).collect()
+}
 /// The parts of the state a card shows.
 fn topics(k: Kind) -> u32 {
     use topic::*;
@@ -166,6 +256,8 @@ fn topics(k: Kind) -> u32 {
         Kind::Batteries => POWER,
         Kind::Power => VIEW,
         Kind::Picture => ICONS,
+        Kind::Folder => ICONS | APPS | VIEW,
+        Kind::Lyrics => MEDIA | WORDS | VIEW,
     }
 }
 /// Takes in what something says about itself, without writing it down first.
@@ -208,6 +300,21 @@ fn stamp(st: &State, card: &Card, world: u64, r: Rect, unit: f32) -> u64 {
         Kind::Batteries => drop(s.add(st.battery).add(&st.devices).add(&st.cfg.bar.device_names)),
         Kind::Power => drop(s.add(st.desk.asked.filter(|a| a.0 == card.n))),
         Kind::Picture => st.icons.borrow().get(&format!("{}{}", view::PICTURE, i.file)).map(|b| b.as_ref().map(Rc::as_ptr)).hash(h),
+        Kind::Lyrics => {
+            let on = crate::views::player::to_show(st);
+            s.add(on);
+            if on {
+                s.add((crate::views::player::step(st), st.track.as_ref().map(|t| &t.title), st.lyrics.as_ref().map(|l| l.lines.len())));
+            }
+        }
+        Kind::Folder => {
+            s.add(st.desk.over == Some(card.n)).add(st.desk.open == Some(card.n)).add(st.desk.play.iter().find(|p| p.n == card.n)).add(st.desk.icon);
+            let icons = st.icons.borrow();
+            for id in &i.apps {
+                let own = st.cfg.bar.icons.get(id);
+                s.add((own, st.app(id).map(|a| &a.name), icons.get(own.unwrap_or(id)).map(|b| b.as_ref().map(Rc::as_ptr))));
+            }
+        }
         Kind::Calendar => {
             let today = st.today();
             today.days().hash(h);
@@ -253,7 +360,7 @@ pub fn paint(gfx: &smooth_compose::Gfx, st: &State, card: &Card, r: Rect, unit: 
     let ctx = Ctx { apps: 0, monitor: 0, w: desk::MEANT.0, h: desk::MEANT.1 };
     let bgra = gfx.offscreen(r.w as u32, r.h as u32, unit, |p| {
         let behind = wall.map(|(b, all)| (b, rect((all.x - r.x) / unit, (all.y - r.y) / unit, all.w / unit, all.h / unit)));
-        view::ground(p, &card.palette(st), card.item.style, p.area(), behind);
+        view::ground(p, &card.palette(st), card.item.style, view::glass_of(st, card, p.area()), behind);
         let mut ui = Ui::new(p, st, ctx);
         view::draw(&mut ui, card);
         out = ui.out;
@@ -300,12 +407,14 @@ impl App {
 
     /// The cards, or the screens, are different now: have the right windows in the right places.
     pub fn desk_sync(&mut self) {
+        self.who_rests();
         let d = &self.st.cfg.desktop;
         if !d.on || self.run.hands_off {
             self.desk.clear();
             self.st.desk = DeskState::default();
-            self.desk.here = false;
+            (self.desk.here, self.desk.by_idle, self.desk.away) = (false, false, false);
             cards::be(&[], true);
+            cards::back(&[]);
             return;
         }
         let wanted: Vec<(usize, Item)> = d.on(false).map(|(n, i)| (n, i.clone())).collect();
@@ -319,37 +428,45 @@ impl App {
             let area = free_part(&screen);
             let unit = unit_of(area, screen.scale);
             let card = Card { item, n, light_ink: true };
-            let (w, h) = view::size(&self.st, &self.gfx.shared, &card);
-            let r = whole(desk::place(&card.item, (w * unit, h * unit), area));
-            let new = Pane { card, win: 0, screen, area, r, unit, out: Out::default(), seen: true, stale: true, stamp: 0 };
+            let (w, h) = self.card_px(&card, unit);
+            let r = desk::place(&card.item, (w, h), area);
+            let r = whole(if card.small_folder() { self.lattice(&screen).near(r) } else { r });
+            let awake = !self.idles(screen.id);
+            let new = Pane { card, win: 0, screen, area, r, unit, out: Out::default(), seen: true, stale: true, stamp: 0, awake };
             let same = old.iter().position(|p| p.lies_like(&new)).map(|k| old.remove(k));
-            slots.push(same.unwrap_or(new));
+            slots.push(same.map(|p| Pane { awake, ..p }).unwrap_or(new));
         }
         let mut free: std::collections::VecDeque<isize> = old.into_iter().map(|p| p.win).collect();
         for p in slots.iter_mut().filter(|p| p.win == 0) {
-            p.win = free.pop_front().or_else(|| cards::create(view::kind_name(p.card.item.kind)).ok()).unwrap_or(0);
+            p.win = free.pop_front().or_else(|| cards::create(view::kind_name(p.card.item.kind)).ok().inspect(|h| crate::drop::accept(*h))).unwrap_or(0);
         }
         slots.retain(|p| p.win != 0);
         free.into_iter().for_each(win::destroy);
+        slots.iter().filter(|p| p.small()).for_each(|p| crate::drop::call(p.win, crate::views::start::desk_name(&p.card.item)));
         self.desk.panes = slots;
-        if !self.desk.here && !self.desk_wanted() && cards::here() == 255 {
+        if self.desk.panes.iter().any(Pane::small) {
+            self.after(Tick::Grid, if self.desk.grid.is_none() { 10 } else { GRID });
+        }
+        if !self.desk.here && !self.desk_wanted().0 && cards::here() == 255 {
             // They were never there; the first time they come softly, too.
             cards::be(&[], false);
         }
         self.desk_presence();
+        self.folders_presence();
         self.desk_look();
         self.desk_order();
     }
 
     /// Right on top of the desktop, or over everything while they are being arranged.
     pub fn desk_order(&mut self) {
-        if self.desk.is_empty() || self.st.desk.arranging || !self.desk.here {
+        if self.desk.is_empty() || self.st.desk.arranging {
             return;
         }
         if self.desk.mist {
             return self.desk_lift();
         }
-        let moved = cards::settle(&self.desk.windows());
+        let all: Vec<isize> = self.desk.panes.iter().filter(|p| self.desk.there(p)).map(|p| p.win).collect();
+        let moved = cards::settle(&all);
         self.desk.laid = if moved { self.desk.laid.saturating_add(1) } else { 0 };
         if moved && self.desk.laid < PATIENCE {
             self.after(Tick::DeskOrder, 300);
@@ -363,17 +480,16 @@ impl App {
         }
         let awake = self.desk_awake();
         // While the desktop is being shown, the other windows are still there, but behind it.
-        let above: Vec<glassed::Place> = if awake && !self.st.desk.arranging && !self.desk.mist {
-            let before = cards::before(self.desk.panes[0].win);
-            glassed::on_top().into_iter().filter(|w| before.contains(&w.0)).map(|w| w.1).collect()
-        } else {
-            vec![]
-        };
-        for n in 0..self.desk.panes.len() {
+        let ours = self.desk.laid_down().filter(|_| awake && !self.st.desk.arranging && !self.desk.mist);
+        let above = ours.map_or(vec![], above);
+        let there: Vec<bool> = self.desk.panes.iter().map(|p| self.desk.there(p)).collect();
+        for (n, there) in there.into_iter().enumerate() {
             let p = &mut self.desk.panes[n];
-            let at = glassed::Place { x: p.r.x as i32, y: p.r.y as i32, w: p.r.w as i32, h: p.r.h as i32, corners: glassed::Corners::Square };
-            p.seen = awake && self.desk.here && !glassed::covered(&at, &above);
-            if p.seen && p.stale {
+            let f = p.frame();
+            let at = glassed::Place { x: f.x as i32, y: f.y as i32, w: f.w as i32, h: f.h as i32, corners: glassed::Corners::Square };
+            p.seen = awake && there && !glassed::covered(&at, &above);
+            // A folder took the place of an icon: from the first moment on there is something in its window, whatever lies over it.
+            if p.stale && (p.seen || p.stays() && p.stamp == 0) {
                 self.desk_paint(n);
             }
         }
@@ -438,10 +554,11 @@ impl App {
         }
         // Without transparency in Windows the glass is a plain colour.
         let glass = wall.as_deref().filter(|_| st.look.transparency).map(|b| (b, all));
-        let painted = paint(&gfx, st, &p.card, p.r, p.unit, glass, st.desk.arranging);
+        let f = p.frame();
+        let painted = paint(&gfx, st, &p.card, f, p.unit, glass, st.desk.arranging);
         let done = painted.and_then(|(bgra, out)| {
             p.out = out;
-            cards::show(p.win, (p.r.x as i32, p.r.y as i32), (p.r.w as u32, p.r.h as u32), &bgra, cards::here())
+            cards::show(p.win, (f.x as i32, f.y as i32), (f.w as u32, f.h as u32), &bgra, if p.stays() { cards::folders() } else { cards::here() })
         });
         p.stale = done.is_err();
         p.stamp = stamp(st, &p.card, world, p.r, p.unit);
@@ -492,6 +609,26 @@ impl App {
             Ev::Release(h, b, x, y) if ours(h) => self.desk_release(*h, *b, *x, *y),
             Ev::Leave(h) if ours(h) => win::text_cursor(false),
             Ev::Wheel(h, ..) if ours(h) => {}
+            Ev::Drag(h, at) if ours(h) => {
+                let over = self.pane_of(*h).filter(|_| at.is_some()).map(|n| self.desk.panes[n].card.n).filter(|n| self.st.desk_folder(*n).is_some());
+                let was = std::mem::replace(&mut self.st.desk.over, over);
+                if was != over {
+                    self.dirty |= topic::VIEW;
+                    was.into_iter().chain(over).for_each(|n| self.desk_play(n, false));
+                }
+            }
+            Ev::Drop(h, files, text) if ours(h) => {
+                if let Some(n) = self.st.desk.over.take() {
+                    self.desk_play(n, false);
+                }
+                self.dirty |= topic::VIEW;
+                match self.pane_of(*h).map(|n| self.desk.panes[n].card.n).filter(|n| self.st.desk_folder(*n).is_some()) {
+                    Some(n) if !files.is_empty() => self.desk_do(Do::Put(n, files.clone())),
+                    Some(_) => {}
+                    // Any other card is part of the desktop, where files cannot be put by us; the stash keeps them.
+                    None => self.dropped(*h, files.clone(), text.clone()),
+                }
+            }
             Ev::Active(h, on) if ours(h) => {
                 if !on && self.st.desk.writing.is_some() {
                     self.set_field(None);
@@ -511,7 +648,7 @@ impl App {
         let (out, r, unit) = match self.pane_of(h) {
             Some(n) => {
                 let p = &self.desk.panes[n];
-                (&p.out, p.r, p.unit)
+                (&p.out, p.frame(), p.unit)
             }
             None => self.desk.tools.as_ref().filter(|t| t.win == h).map(|t| (&t.out, t.r, t.unit))?,
         };
@@ -529,6 +666,13 @@ impl App {
                     self.desk_point_caret(n, x, y, true);
                 }
             }
+            // Utility: a folder that looks like an icon goes along with the pointer like one.
+            Grab::Press(from, _) if from == h && self.desk.pressed.is_some_and(|p| (x - p.0).abs().max(y - p.1).abs() > CARRY) => {
+                let Some(n) = self.pane_of(h).filter(|n| self.desk.panes[*n].small()) else { return };
+                let (p, r) = (self.desk.pressed.take().unwrap_or((x, y)), self.desk.panes[n].r);
+                self.desk.grab = Grab::Move(n, p.0 as f32 - r.x, p.1 as f32 - r.y);
+                self.desk_moved(h, x, y);
+            }
             Grab::Press(..) => {}
             Grab::None => {
                 let field = !self.st.desk.arranging && self.spot_at(h, x, y).is_some_and(|s| s.0.role == Role::Field);
@@ -541,10 +685,11 @@ impl App {
             return self.close_menu();
         }
         // As a click anywhere else would.
-        if !self.soft && self.panel().is_some_and(|p| !crate::overlay::in_the_middle(p)) {
+        if !self.soft && self.panel().is_some_and(|p| !crate::overlay::stays(p)) {
             self.close(false);
         }
         let pane = self.pane_of(h);
+        self.desk.pressed = (b == Button::Left).then_some((x, y));
         let spot = self.spot_at(h, x, y).map(|s| s.0);
         if let (Some(n), Button::Left, true) = (pane, b, self.st.desk.arranging) {
             let p = &self.desk.panes[n];
@@ -602,6 +747,12 @@ impl App {
                     return;
                 }
                 if let (Some(n), Button::Right) = (item, b) {
+                    // One of the apps in a folder has a menu of its own.
+                    let own = self.spot_at(h, x, y).filter(|s| s.0.label == label).map(|s| s.0.alt);
+                    if let Some((Act::Open(m), s)) = own.zip(self.screen(util::monitor_at(x, y))) {
+                        let ((px, py), monitor) = (s.desktop_point(x, y), s.m.id);
+                        return self.open_menu(m, monitor, px, py);
+                    }
                     return self.card_menu(n, h, x, y);
                 }
                 let Some((spot, r)) = self.spot_at(h, x, y).filter(|s| s.0.label == label && b == Button::Left) else { return };
@@ -778,15 +929,29 @@ impl App {
             let p = &mut self.desk.panes[n];
             p.area = free_part(&m);
             p.unit = unit_of(p.area, m.scale);
-            (p.r.w, p.r.h) = ((size.0 * p.unit).round(), (size.1 * p.unit).round());
+            if !p.small() {
+                (p.r.w, p.r.h) = ((size.0 * p.unit).round(), (size.1 * p.unit).round());
+            }
             p.screen = m;
         }
         let others = self.others(n, monitor);
         let p = &mut self.desk.panes[n];
-        p.r = whole(desk::snap(rect(x, y, p.r.w, p.r.h), &others, p.area, p.unit));
-        cards::move_to(p.win, p.r.x as i32, p.r.y as i32);
+        let to = rect(x, y, p.r.w, p.r.h);
+        // One like an icon goes into the grid when it is let go.
+        p.r = whole(if p.small() { desk::inside(to, p.area) } else { desk::snap(to, &others, p.area, p.unit) });
+        let f = p.frame();
+        cards::move_to(p.win, f.x as i32, f.y as i32);
     }
     fn drop_card(&mut self, n: usize) {
+        if self.desk.panes.get(n).is_some_and(Pane::small) {
+            let p = &self.desk.panes[n];
+            let (screen, r) = (p.screen.clone(), p.r);
+            let to = self.lattice(&screen).free(&self.cells_taken(&screen, Some(n), &[]), Some(r)).unwrap_or(r);
+            let p = &mut self.desk.panes[n];
+            p.r = whole(to);
+            let f = p.frame();
+            cards::move_to(p.win, f.x as i32, f.y as i32);
+        }
         let Some(p) = self.desk.panes.get(n) else { return };
         let (item, r, area) = (p.card.n, p.r, p.area);
         let main = util::monitors().first().map(|m| m.id) == Some(p.screen.id);
@@ -883,13 +1048,24 @@ impl App {
                 let Some(m) = all.iter().find(|m| Some(m.id) == monitor).or(all.first()) else { return };
                 let main = all.first().is_some_and(|f| f.id == m.id);
                 let screen = if main { None } else { util::screen_names().into_iter().find(|s| s.device == m.name).map(|s| s.key) };
-                let style = if matches!(kind, Kind::Title | Kind::Power) { CardStyle::Plain } else { CardStyle::Dark };
+                let style = match kind {
+                    Kind::Title | Kind::Power => CardStyle::Plain,
+                    Kind::Folder => CardStyle::Glass,
+                    Kind::Lyrics => CardStyle::Plain,
+                    _ => CardStyle::Dark,
+                };
                 let mut item = Item { kind, style, seconds: kind == Kind::Clock, screen: screen.unwrap_or_default(), ..Default::default() };
+                if kind == Kind::Folder {
+                    // As on a phone: one more icon among the others.
+                    item.size = CardSize::Small;
+                }
                 let area = free_part(m);
                 let unit = unit_of(area, m.scale);
-                let (w, h) = view::size(&self.st, &self.gfx.shared, &Card { item: item.clone(), n: 0, light_ink: true });
+                let card = Card { item: item.clone(), n: 0, light_ink: true };
+                let (w, h) = self.card_px(&card, unit);
                 let others = self.others(usize::MAX, m.id);
-                desk::put(&mut item, desk::free((w * unit, h * unit), &others, area), area);
+                let place = if card.small_folder() { self.lattice(m).free(&self.cells_taken(m, None, &[]), None) } else { None };
+                desk::put(&mut item, place.unwrap_or_else(|| desk::free((w, h), &others, area)), area);
                 if self.st.cfg.desktop.items.len() < desk::MOST {
                     self.st.desk.chosen = Some(self.st.cfg.desktop.items.len());
                     self.items(|all| all.push(item));
@@ -916,6 +1092,95 @@ impl App {
                     }
                 });
             }
+            Do::NewFolder(name, apps) => {
+                let d = &self.st.cfg.desktop;
+                if !d.on {
+                    // Whoever wants a folder there does not ask for all the other cards.
+                    let own = d.items != desk::Desktop::default().items;
+                    self.set(|c| {
+                        c.desktop.on = true;
+                        if !own {
+                            c.desktop.items.clear();
+                        }
+                    });
+                }
+                self.look_at_icons();
+                // As on a phone, it takes the place of the first app that goes into it.
+                let first = apps.iter().find_map(|a| self.desk.grid.as_ref()?.icons.iter().find(|i| i.0.eq_ignore_ascii_case(a)).map(|i| i.1));
+                let n = self.st.cfg.desktop.items.len();
+                let text = desk::clean(&name);
+                match first.and_then(|at| self.cell_of(at)) {
+                    // All at once, so that it is never seen anywhere else.
+                    Some((r, area, screen)) if n < desk::MOST => {
+                        let mut item = Item { kind: Kind::Folder, style: CardStyle::Glass, size: CardSize::Small, text, screen, ..Default::default() };
+                        desk::put(&mut item, r, area);
+                        self.items(|all| all.push(item));
+                    }
+                    _ => {
+                        self.desk_do(Do::Add(Kind::Folder));
+                        self.items(|all| {
+                            if let Some(i) = all.get_mut(n) {
+                                i.text = text;
+                            }
+                        });
+                    }
+                }
+                if self.st.desk_folder(n).is_some() {
+                    self.desk_do(Do::Put(n, apps));
+                }
+            }
+            Do::Put(n, what) => {
+                // Utility: a shortcut from the desktop moves in, as on a phone. That of all users stays: only an administrator may.
+                let ids: Vec<String> = what.iter().map(|p| smooth_platform::deskfolders::take_in(p).unwrap_or_else(|| self.app_of(p))).filter(|id| desk::kept(id)).collect();
+                let had = |i: &Item| ids.iter().all(|id| i.apps.iter().any(|a| a.eq_ignore_ascii_case(id)));
+                if self.st.desk_folder(n).is_some_and(|i| !had(i) && i.apps.len() < desk::APPS_MOST) {
+                    // Before it is painted with that app in its place already.
+                    self.desk_play(n, true);
+                }
+                self.items(|all| {
+                    if let Some(i) = all.get_mut(n).filter(|i| i.kind == Kind::Folder) {
+                        for id in ids {
+                            if i.apps.len() < desk::APPS_MOST && !i.apps.iter().any(|a| a.eq_ignore_ascii_case(&id)) {
+                                i.apps.push(id);
+                            }
+                        }
+                    }
+                });
+                if let Some(g) = &mut self.desk.grid {
+                    g.icons.retain(|i| !what.contains(&i.0));
+                }
+                // Windows may have put something else there meanwhile.
+                self.later(Tick::Grid, 1500);
+            }
+            Do::Take(n, id) => {
+                let last = self.st.desk_folder(n).is_some_and(|i| i.apps == [id.clone()]);
+                if last && self.panel() == Some(&What::Folder(n)) {
+                    self.close(false);
+                }
+                self.items(|all| {
+                    if last {
+                        // A folder with nothing in it goes, as on a phone.
+                        all.remove(n);
+                    } else if let Some(i) = all.get_mut(n) {
+                        i.apps.retain(|a| *a != id);
+                    }
+                });
+                self.later(Tick::Grid, 1500);
+            }
+            Do::First(n, id) => self.items(|all| {
+                if let Some(i) = all.get_mut(n).filter(|i| i.apps.contains(&id)) {
+                    i.apps.retain(|a| *a != id);
+                    i.apps.insert(0, id);
+                }
+            }),
+            Do::Rename(n) => {
+                let Some(name) = self.st.desk_folder(n).map(|i| crate::views::start::desk_name(i).to_string()) else { return };
+                if self.panel() != Some(&What::Folder(n)) {
+                    let (monitor, from) = self.folder_place(n);
+                    self.open(What::Folder(n), Some(monitor), from);
+                }
+                self.name_folder(Naming::Desk(n), &name);
+            }
             Do::Session(n, s) => {
                 if s != Session::Sleep && self.st.desk.asked != Some((n, s)) {
                     self.st.desk.asked = Some((n, s));
@@ -932,6 +1197,31 @@ impl App {
             }
         }
     }
+    /// A folder on the desktop gets another name.
+    pub fn name_card(&mut self, n: usize, name: String) {
+        if !name.is_empty() && self.st.desk_folder(n).is_some() {
+            self.items(|all| all[n].text = desk::clean(&name));
+        }
+    }
+    /// The app a file that was dropped stands for, or else the file itself.
+    fn app_of(&self, path: &str) -> String {
+        if !path.contains(":\\") {
+            return path.into();
+        }
+        let lower = path.to_lowercase();
+        let of = |target: &str| self.st.apps.iter().find(|a| !a.target.is_empty() && a.target.eq_ignore_ascii_case(target)).map(|a| a.id.clone());
+        if lower.ends_with(".exe") {
+            return of(path).unwrap_or_else(|| path.into());
+        }
+        if !lower.ends_with(".lnk") {
+            return path.into();
+        }
+        // By its name first: several programs may have the same target, such as the apps of a browser.
+        let stem = util::file_stem(path);
+        let named = stem.strip_suffix(" - Shortcut").unwrap_or(&stem);
+        let named = self.st.apps.iter().find(|a| a.name.eq_ignore_ascii_case(named)).map(|a| a.id.clone());
+        named.or_else(|| of(&smooth_platform::apps::plain_target(path)?)).unwrap_or_else(|| path.into())
+    }
     /// Another picture was chosen in the dialog.
     pub fn desk_picture(&mut self, n: usize, file: String) {
         if !desk::photo(&file) {
@@ -944,25 +1234,58 @@ impl App {
         });
     }
     fn desk_lift(&self) {
-        self.desk.windows().into_iter().chain(self.desk.tools.as_ref().map(|t| t.win)).for_each(cards::lift);
+        // Over the blur come the cards. Folders are blurred with the icons they lie among.
+        // On a screen that stays as it is there is no blur, and they stay below its windows.
+        let up = self.desk.panes.iter().filter(|p| self.st.desk.arranging || !p.stays() && !p.awake && self.desk.there(p)).map(|p| p.win);
+        up.chain(self.desk.tools.as_ref().map(|t| t.win)).for_each(cards::lift);
     }
     /// Utility: are the cards to be there now? While they are arranged or written on in any case.
-    fn desk_wanted(&self) -> bool {
-        self.st.cfg.desktop.shown == desk::Shown::Always || self.desk.idle || self.st.desk.arranging || self.st.desk.writing.is_some()
+    /// And is that only because nobody uses the computer?
+    fn desk_wanted(&self) -> (bool, bool) {
+        let anyway = self.st.cfg.desktop.shown == desk::Shown::Always || self.st.desk.arranging || self.st.desk.writing.is_some();
+        (anyway || self.desk.idle, !anyway && self.desk.idle)
+    }
+    /// Utility: does this screen go idle?
+    pub fn idles(&self, monitor: isize) -> bool {
+        !self.desk.awake.contains(&monitor)
+    }
+    /// Utility: find out which screens do not. Their names are asked only if one of them was chosen.
+    fn who_rests(&mut self) {
+        let d = &self.st.cfg.desktop;
+        if d.idle_off.is_empty() {
+            return self.desk.awake.clear();
+        }
+        let names = util::screen_names();
+        let here: Vec<(isize, String)> = util::monitors().iter().filter_map(|m| Some((m.id, names.iter().find(|n| n.device == m.name)?.key.clone()))).collect();
+        let awake = d.awake_here(&here.iter().map(|h| h.1.clone()).collect::<Vec<_>>());
+        self.desk.awake = here.into_iter().filter(|h| awake.contains(&h.1)).map(|h| h.0).collect();
+    }
+    /// Utility: the icons of Windows are one window over all screens, so they do what the main one does, where most of them are.
+    fn icons_rest(&self) -> bool {
+        util::monitors().first().is_none_or(|m| self.idles(m.id))
     }
     /// Utility: let them come or go.
     fn desk_presence(&mut self) {
-        let here = self.desk_wanted();
-        if here == self.desk.here {
+        let (here, by_idle) = self.desk_wanted();
+        if (here, by_idle) == (self.desk.here, self.desk.by_idle) {
             return;
         }
-        self.desk.here = here;
+        let (were, before) = (self.desk.here, self.desk.cards());
+        (self.desk.here, self.desk.by_idle) = (here, by_idle);
+        if here == were {
+            // They are wanted for another reason now, on more screens or on fewer.
+            let now = self.desk.cards();
+            cards::be(&now, here);
+            cards::hide(&before.iter().filter(|c| !now.contains(c)).map(|c| c.0).collect::<Vec<_>>());
+            self.desk_look();
+            return self.desk_order();
+        }
         // Nobody watches what lies behind other windows.
-        let seen = |a: &Self| a.desk.panes.iter().any(|p| p.seen);
+        let seen = |a: &Self| a.desk.panes.iter().any(|p| p.seen && !p.stays());
         let was = seen(self);
         self.desk_look();
         self.desk_order();
-        let places: Vec<_> = self.desk.panes.iter().map(|p| (p.win, p.r.x as i32, p.r.y as i32)).collect();
+        let places = if here { self.desk.cards() } else { before };
         if self.motion.reduced || !(was || seen(self)) {
             cards::be(&places, here);
             if !here {
@@ -980,35 +1303,100 @@ impl App {
     /// Utility: they have faded. What cannot be seen is not in the way of the mouse either.
     pub fn desk_gone(&mut self) {
         if !self.desk.here {
-            cards::hide(&self.desk.windows());
+            let gone: Vec<isize> = self.desk.panes.iter().filter(|p| !p.stays()).map(|p| p.win).collect();
+            cards::hide(&gone);
         }
+        if self.desk.away && cards::folders() == 0 {
+            cards::hide(&self.desk.folders());
+        }
+    }
+    /// Utility: the folders come and go with the icons of Windows, so they leave when nobody uses the computer.
+    fn folders_presence(&mut self) {
+        let away = folders_leave(&self.st.cfg.desktop, self.desk.idle) && self.icons_rest() && !self.st.desk.arranging && self.st.desk.writing.is_none();
+        if away == self.desk.away {
+            return;
+        }
+        if away && matches!(self.panel(), Some(What::Folder(_))) {
+            self.close(false);
+        }
+        self.desk.away = away;
+        let all = self.desk.folders();
+        if away {
+            let link = self.link.clone();
+            cards::leave(all, !self.motion.reduced, move || link.send(crate::jobs::Msg::DeskGone));
+        } else {
+            cards::back(&all);
+        }
+        self.desk_look();
+        self.desk_order();
     }
     /// Utility: nobody uses the computer any more, or somebody does again.
     pub fn desk_idle(&mut self, on: bool) {
         self.desk.idle = on;
+        self.folders_presence();
         self.mist();
         self.desk_presence();
     }
-    /// Utility: blur all but the cards and the bar while nobody uses the computer. Not while a film is running or something
-    /// fills a screen: then somebody may well be looking.
+    /// Utility: does somebody play, with a gamepad perhaps, which Windows does not count as using the computer? Also in a window.
+    fn plays(&self) -> bool {
+        let known = &self.st.cfg.games.exes;
+        let seen = |w: &&wins::Win| !w.minimized;
+        // What lies in front on each screen.
+        let screens: std::collections::HashSet<isize> = self.st.wins.iter().map(|w| w.monitor).filter(|m| self.idles(*m)).collect();
+        let tops = screens.into_iter().filter_map(|m| self.st.wins.iter().filter(seen).find(|w| w.monitor == m));
+        let game = self.game && (self.covered.is_empty() || self.covered.iter().any(|m| self.idles(*m)));
+        game || tops.into_iter().any(|w| glassed::is_game(&wins::class_of(w.hwnd), &w.exe, known))
+    }
+    /// Utility: is a film running that somebody may be looking at?
+    fn film(&self) -> bool {
+        // On a screen that stays as it is anybody can go on watching.
+        let playing = self.st.players.iter().filter(|p| p.playing && !only_on(&self.st.wins, &p.app, |m| !self.idles(m))).map(|p| p.app.as_str());
+        let open = self.st.wins.iter().filter(|w| !w.minimized && self.idles(w.monitor)).map(|w| w.exe.as_str());
+        smooth_platform::idle::film(smooth_platform::idle::watching(), playing, open)
+    }
+    /// Utility: blur all but the cards and the bar while nobody uses the computer, windows too. Not while a film is running, in
+    /// a game, or while something fills a screen: then somebody may well be looking.
     pub fn mist(&mut self) {
-        let waits = self.st.cfg.desktop.blur && self.desk.idle && !self.run.hands_off;
-        let on = waits && self.desk_awake() && !self.st.desk.arranging && !self.busy_screen() && !smooth_platform::idle::watching();
+        let d = &self.st.cfg.desktop;
+        let (blur, cards) = (d.blur, d.on && d.shown == desk::Shown::Idle);
+        let waits = (blur || cards) && self.desk.idle && !self.run.hands_off;
+        let calm = waits && self.desk_awake() && !self.st.desk.arranging && !self.covered.iter().any(|m| self.idles(*m)) && !self.plays() && !self.film();
+        let on = calm && blur;
         if waits {
             self.later(Tick::Mist, 3000);
         }
+        self.put_away(calm);
         self.lay_mist(on);
         if std::mem::replace(&mut self.desk.mist, on) != on {
+            // The largest pictures there are, and nothing of them is needed once they are there, or gone.
+            self.later(Tick::Trim, 4000);
             self.desk_look();
             self.desk_order();
+        }
+    }
+    /// Utility: a window of ours that is open would stand among the cards while nobody is there. The settings come back with
+    /// whoever does; what hangs on the bar just closes, as after a click beside it.
+    fn put_away(&mut self, calm: bool) {
+        if calm {
+            if let Some(p) = self.shown.panel.clone().filter(|p| leaves_when_idle(&p.what) && self.idles(p.monitor)) {
+                self.close(false);
+                if crate::overlay::stays(&p.what) {
+                    self.desk.put_away = Some((p.what, p.monitor, p.from));
+                }
+            }
+        } else if let Some((what, monitor, from)) = self.desk.put_away.take() {
+            if self.shown.panel.is_none() && !self.run.hands_off && self.desk_awake() {
+                self.open(what, Some(monitor), Some(from));
+            }
         }
     }
     /// Utility: whether anybody has to look for that.
     pub fn idle_wish(&mut self) {
         let d = &self.st.cfg.desktop;
         let (after, awake) = (d.icons_after, self.desk_awake());
-        if !(d.blur || d.on && d.shown == desk::Shown::Idle) || self.run.hands_off {
+        if !(d.blur || d.on && (d.shown == desk::Shown::Idle || folders_leave(d, true))) || self.run.hands_off {
             (self.desk.watch, self.desk.idle) = (None, false);
+            self.folders_presence();
             self.mist();
         } else if let Some(w) = &self.desk.watch {
             w.tell(after, awake);
@@ -1024,16 +1412,223 @@ impl App {
         let d = &self.st.cfg.desktop;
         let mode = match d.icons {
             Icons::Show => Mode::Show,
-            Icons::Idle => Mode::Idle(d.icons_after),
+            Icons::Idle if self.icons_rest() => Mode::Idle(d.icons_after),
+            Icons::Idle => Mode::Show,
             Icons::Hide => Mode::Hide,
         };
         set(Wish { mode, smooth: !self.motion.reduced, awake: self.desk_awake() });
     }
 
+    /// Utility: the entry in the menu Windows has for a shortcut.
+    pub fn desk_menu(&self) {
+        if self.run.hands_off || self.run.trial {
+            return;
+        }
+        let says = smooth_core::i18n::tr("Create a folder with this app").to_string();
+        util::thread("menu", move || {
+            if let Ok(exe) = std::env::current_exe() {
+                smooth_platform::deskmenu::add(&says, &exe.to_string_lossy());
+            }
+        });
+    }
+    /// Utility: a folder with all the shortcuts that entry was used on, in the place of the first one.
+    pub fn desk_wished(&mut self) {
+        let all = smooth_platform::deskfolders::wished();
+        // With no room for another card nothing happens, and the shortcuts stay where they are.
+        if all.is_empty() || self.st.cfg.desktop.items.len() >= desk::MOST {
+            return;
+        }
+        self.desk_do(Do::NewFolder(String::new(), all));
+    }
+    // Utility: folders among the icons of Windows.
+
+    /// How large a card is, in pixels. A folder like an icon is as large as those of Windows, whatever the others are.
+    fn card_px(&self, card: &Card, unit: f32) -> (f32, f32) {
+        if card.small_folder() {
+            return self.desk.grid.as_ref().map_or((desk::ICON_CELL.0 * unit, desk::ICON_CELL.1 * unit), |g| (g.cell.0 as f32, g.cell.1 as f32));
+        }
+        let (w, h) = view::size(&self.st, &self.gfx.shared, card);
+        (w * unit, h * unit)
+    }
+    /// The grid of one screen.
+    fn lattice(&self, m: &Monitor) -> Lattice {
+        let area = free_part(m);
+        match &self.desk.grid {
+            Some(g) => {
+                let icons: Vec<(f32, f32)> = g.icons.iter().map(|i| (i.1 .0 as f32, i.1 .1 as f32)).collect();
+                Lattice::new((g.cell.0 as f32, g.cell.1 as f32), g.icon as f32 * m.scale, &icons, area)
+            }
+            None => Lattice::new((desk::ICON_CELL.0 * m.scale, desk::ICON_CELL.1 * m.scale), 48.0 * m.scale, &[], area),
+        }
+    }
+    /// The cells that are in use there, but for the folder `but` and these icons.
+    fn cells_taken(&self, m: &Monitor, but: Option<usize>, without: &[String]) -> Vec<Rect> {
+        let l = self.lattice(m);
+        let icons = self.desk.grid.iter().flat_map(|g| &g.icons).filter(|i| !without.contains(&i.0)).map(|i| l.of((i.1 .0 as f32, i.1 .1 as f32)));
+        icons.chain(self.desk.panes.iter().enumerate().filter(|(k, p)| Some(*k) != but && p.screen.id == m.id).map(|p| p.1.r)).collect()
+    }
+    /// The cell an icon of Windows is in: with the free part of its screen, and the name of that.
+    fn cell_of(&self, at: (i32, i32)) -> Option<(Rect, Rect, String)> {
+        let id = util::monitor_at(at.0, at.1);
+        let all = util::monitors();
+        let m = all.iter().find(|m| m.id == id)?;
+        let screen = if all.first().is_some_and(|f| f.id == m.id) { String::new() } else { util::screen_names().into_iter().find(|s| s.device == m.name).map(|s| s.key)? };
+        Some((self.lattice(m).of((at.0 as f32, at.1 as f32)), free_part(m), screen))
+    }
+    /// Ask Explorer now. It answers in a few hundredths of a second, and nobody waits for one that does not.
+    fn look_at_icons(&mut self) {
+        let (to, from) = std::sync::mpsc::channel();
+        util::thread("icons", move || drop(to.send(deskgrid::read())));
+        if let Ok(Some(g)) = from.recv_timeout(Duration::from_millis(400)) {
+            self.keep_grid(g);
+        }
+    }
+    fn keep_grid(&mut self, g: deskgrid::Grid) -> bool {
+        let looks = |g: &deskgrid::Grid| (g.cell, g.icon);
+        let other = self.desk.grid.as_ref().map(looks) != Some(looks(&g));
+        let scale = util::monitors().first().map_or(1.0, |m| m.scale);
+        self.st.desk.icon = (g.icon as f32 * scale / (g.cell.0 as f32).max(1.0)).clamp(0.3, 0.92);
+        self.desk.grid = Some(g);
+        other
+    }
+    /// From time to time while a folder can be seen: the icons of Windows may be larger now, or one of them lies under a folder.
+    pub fn grid_tick(&mut self) {
+        if !self.desk.panes.iter().any(|p| p.small() && p.seen) {
+            return;
+        }
+        let link = self.link.clone();
+        util::thread("icons", move || link.send(crate::jobs::Msg::Grid(deskgrid::read())));
+        self.after(Tick::Grid, GRID);
+    }
+    pub fn gridded(&mut self, g: Option<deskgrid::Grid>) {
+        let Some(g) = g.filter(|_| matches!(self.desk.grab, Grab::None)) else { return };
+        let auto = g.auto;
+        if self.keep_grid(g) {
+            self.desk_sync();
+        }
+        let mut moves: Vec<(String, (i32, i32))> = vec![];
+        let mut screens: Vec<Monitor> = vec![];
+        for p in self.desk.panes.iter().filter(|p| p.small()) {
+            if !screens.iter().any(|m| m.id == p.screen.id) {
+                screens.push(p.screen.clone());
+            }
+        }
+        for m in &screens {
+            let l = self.lattice(m);
+            let mut taken = self.cells_taken(m, None, &[]);
+            let folders: Vec<Rect> = self.desk.panes.iter().filter(|p| p.small() && p.screen.id == m.id).map(|p| p.r).collect();
+            for (path, at) in self.desk.grid.iter().flat_map(|g| &g.icons) {
+                let cell = l.of((at.0 as f32, at.1 as f32));
+                if folders.iter().any(|f| covers(*f, cell)) {
+                    if let Some(to) = l.free(&taken, Some(cell)) {
+                        taken.push(to);
+                        moves.push((path.clone(), (at.0 + (to.x - cell.x) as i32, at.1 + (to.y - cell.y) as i32)));
+                    }
+                }
+            }
+        }
+        // Where Windows arranges them by itself it would only put them back.
+        if !moves.is_empty() && !auto && !self.run.hands_off && !self.run.trial {
+            util::thread("icons", move || deskgrid::make_room(&moves));
+        }
+    }
+    /// Something begins to move in a folder. `land`: the last app goes to its place.
+    fn desk_play(&mut self, n: usize, land: bool) {
+        if self.motion.reduced || !self.st.desk_folder(n).is_some_and(|i| i.size == CardSize::Small) {
+            return;
+        }
+        let play = &mut self.st.desk.play;
+        let at = play.iter().position(|p| p.n == n).unwrap_or_else(|| {
+            play.push(Play { n, grow: 0.0, land: None });
+            play.len() - 1
+        });
+        if land {
+            play[at].land = Some(0.0);
+        }
+        self.desk.frame.get_or_insert_with(Instant::now);
+        self.after(Tick::Folders, 1);
+    }
+    /// The next picture of what moves in the folders.
+    pub fn desk_frame(&mut self) {
+        let now = Instant::now();
+        let dt = self.desk.frame.replace(now).map_or(0.0, |t| (now - t).as_secs_f32().min(0.05));
+        let (over, landing) = (self.st.desk.over, self.motion.landing().as_secs_f32());
+        let moved: Vec<usize> = self.st.desk.play.iter().map(|p| p.n).collect();
+        // One that is held open stays as it is until something is different.
+        let mut rest = true;
+        for p in &mut self.st.desk.play {
+            rest &= !p.step(dt, over == Some(p.n), landing);
+        }
+        self.st.desk.play.retain(|p| p.grow > 0.0 || p.land.is_some());
+        for n in moved {
+            if let Some(k) = self.desk.panes.iter().position(|p| p.card.n == n && p.seen) {
+                self.desk_paint(k);
+            }
+        }
+        if rest {
+            self.desk.frame = None;
+        } else {
+            self.after(Tick::Folders, 10);
+        }
+    }
+    /// The icon of an open folder is gone while its window is there, and comes back when that has shrunk into it.
+    pub fn desk_opened(&mut self) {
+        let open = match self.panel() {
+            Some(What::Folder(n)) => Some(*n),
+            _ => None,
+        };
+        if open == self.st.desk.open {
+            self.cancel(Tick::Shut);
+        } else if open.is_some() {
+            self.cancel(Tick::Shut);
+            self.st.desk.open = open;
+            self.dirty |= topic::VIEW;
+        } else {
+            self.after(Tick::Shut, self.motion.tuck().mul_f32(0.72).as_millis() as u64);
+        }
+    }
+    pub fn desk_shut(&mut self) {
+        if !matches!(self.panel(), Some(What::Folder(_))) && self.st.desk.open.take().is_some() {
+            self.dirty |= topic::VIEW;
+        }
+    }
+
+    /// Utility: the screen a folder is on, and its card there, in units of the bar.
+    pub fn folder_place(&self, n: usize) -> (isize, Option<Rect>) {
+        let Some((p, s)) = self.desk.panes.iter().find(|p| p.card.n == n).and_then(|p| Some((p, self.screen(p.screen.id)?))) else { return (self.here(), None) };
+        let f = p.frame();
+        // What it opens from is the glass, without its name.
+        let (g, _) = view::glass_at(&self.st, &p.card, rect(0.0, 0.0, f.w / p.unit, f.h / p.unit));
+        let q = rect(f.x + g.x * p.unit, f.y + g.y * p.unit, g.w * p.unit, g.h * p.unit);
+        let ((l, t), (r, b)) = (s.desktop_point(q.x as i32, q.y as i32), s.desktop_point(q.right() as i32, q.bottom() as i32));
+        (s.m.id, Some(rect(l, t, r - l, b - t)))
+    }
+    /// Utility: the shortcuts that wait in our folder belong to one of those on the desktop, or back there.
+    pub fn desk_shortcuts(&self, again: bool) {
+        if self.run.hands_off || self.run.trial {
+            return;
+        }
+        let d = &self.st.cfg.desktop;
+        let held: Vec<String> = d.items.iter().filter(|i| i.kind == Kind::Folder).flat_map(|i| i.apps.iter().filter(|a| smooth_platform::deskfolders::kept(a)).cloned()).collect();
+        let on = d.on;
+        util::thread("shortcuts", move || {
+            if on && again {
+                smooth_platform::deskfolders::gather(&held);
+            }
+            smooth_platform::deskfolders::settle(on, &held);
+        });
+    }
     /// After the settings have changed.
     pub fn desk_changed(&mut self, was: &smooth_core::desk::Desktop) {
         let now = self.st.cfg.desktop.clone();
-        if (was.icons, was.icons_after, was.on, was.shown, was.blur) != (now.icons, now.icons_after, now.on, now.shown, now.blur) {
+        let held = |d: &smooth_core::desk::Desktop| -> Vec<String> { d.items.iter().flat_map(|i| i.apps.clone()).collect() };
+        if was.on != now.on || held(was) != held(&now) {
+            self.desk_shortcuts(was.on != now.on);
+        }
+        if was.idle_off != now.idle_off {
+            self.desk_sync();
+        }
+        if (was.icons, was.icons_after, was.on, was.shown, was.blur, &was.idle_off) != (now.icons, now.icons_after, now.on, now.shown, now.blur, &now.idle_off) {
             self.icons_wish();
         }
         if was.on != now.on || was.lock != now.lock || was.blur != now.blur {
@@ -1045,8 +1640,11 @@ impl App {
             if self.st.desk.arranging {
                 self.desk_lift();
             }
+            // The first folder has to know when nobody is there.
+            self.idle_wish();
         }
         self.desk_presence();
+        self.folders_presence();
         let locked = |d: &desk::Desktop| (d.lock, d.on(true).map(|i| i.1.clone()).collect::<Vec<_>>());
         if (was.lock || now.lock) && locked(was) != locked(&now) {
             self.lock_changed(now.lock && now.on(true).next().is_some());
@@ -1057,12 +1655,120 @@ impl App {
         self.after(Tick::DeskOrder, 80);
     }
 }
+/// Utility: has this player windows, and all of them on such screens? Windows calls it by the id of its app or its file.
+fn only_on(all: &[wins::Win], app: &str, those: impl Fn(isize) -> bool) -> bool {
+    let file = |p: &str| p.rsplit(['\\', '/']).next().unwrap_or(p).to_lowercase();
+    let mut its = all.iter().filter(|w| !w.minimized && (w.aumid.eq_ignore_ascii_case(app) || file(&w.exe) == file(app))).peekable();
+    its.peek().is_some() && its.all(|w| those(w.monitor))
+}
+/// Utility: are there folders, and do they leave once nobody uses the computer? As the icons do.
+fn folders_leave(d: &desk::Desktop, idle: bool) -> bool {
+    idle && d.icons != desk::Icons::Show && d.on(false).any(|i| i.1.kind == Kind::Folder)
+}
+/// Utility: does this close while nobody uses the computer? Not the first steps, which would count as done, and not what is
+/// chosen with a key that is held.
+fn leaves_when_idle(w: &What) -> bool {
+    !matches!(w, What::Welcome(_) | What::Switcher)
+}
+/// How often the icons of Windows are looked at while a folder lies among them, and how far the pointer goes before a folder
+/// comes along.
+const GRID: u64 = 20_000;
+const CARRY: i32 = 6;
 /// The name of the button that takes a card away; no spot is called like this.
 const REMOVE: &str = "\u{0}remove";
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// "Show desktop" leaves the windows where they are, below the desktop. A card that is not there lies below them, so
+    /// it must not be asked what covers a folder.
+    #[test]
+    #[ignore = "makes windows on a desktop that is never shown"]
+    fn a_folder_is_not_covered_by_windows_below_the_desktop() {
+        use windows::core::w;
+        crate::hidden::there(w!("SmoothCoverTest"), || {
+            use windows::Win32::UI::WindowsAndMessaging::*;
+            let title = cards::create("title").unwrap();
+            let big = unsafe { CreateWindowExW(WS_EX_APPWINDOW, w!("STATIC"), w!("A program"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 900, 700, None, None, None, None) }.unwrap();
+            let folder = cards::create("folder").unwrap();
+            cards::show(folder, (200, 150), (76, 99), &[90, 60, 30, 255].repeat(76 * 99), 255).unwrap();
+            unsafe {
+                let up = SetWindowPos(big, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                up.unwrap();
+                let _ = ShowWindow(smooth_platform::util::hwnd(folder), SW_SHOWNA);
+            }
+            cards::lift(folder);
+            let at = glassed::Place { x: 200, y: 150, w: 76, h: 99, corners: glassed::Corners::Square };
+            assert!(glassed::covered(&at, &above(title)), "this is what made folders vanish");
+            assert!(!glassed::covered(&at, &above(folder)));
+            [title, folder, smooth_platform::util::id(big)].into_iter().for_each(win::destroy);
+        });
+    }
+    #[test]
+    fn a_film_on_another_screen_does_not_count() {
+        let win = |aumid: &str, exe: &str, monitor| wins::Win { hwnd: 1, title: String::new(), aumid: aumid.into(), exe: exe.into(), pid: 1, minimized: false, monitor };
+        let all = [win("MSEdge", r"C:\Edge\msedge.exe", 2), win("", r"C:\Pot\PotPlayer64.exe", 1), win("MSEdge", r"C:\Edge\msedge.exe", 2)];
+        let second = |m| m == 2;
+        assert!(only_on(&all, "MSEdge", second) && only_on(&all, "msedge.exe", second));
+        assert!(!only_on(&all, "PotPlayer64.exe", second));
+        assert!(!only_on(&all, "Spotify.exe", second), "one without a window may be anywhere");
+        assert!(!only_on(&[win("MSEdge", "", 2), win("MSEdge", "", 1)], "MSEdge", second));
+    }
+    #[test]
+    fn the_settings_leave_and_come_back() {
+        for (w, leaves, back) in [(What::Settings(Page::Bar), true, true), (What::Start, true, false), (What::Home, true, false), (What::Folder(0), true, false), (What::Welcome(1), false, true), (What::Switcher, false, true)] {
+            assert_eq!((leaves_when_idle(&w), crate::overlay::stays(&w)), (leaves, back), "{w:?}");
+        }
+    }
+    #[test]
+    fn folders_are_there_as_the_icons_are() {
+        let pane = |kind, win| Pane { card: Card { item: Item { kind, ..Default::default() }, n: 0, light_ink: true }, win, screen: crate::hidden::screen(), area: rect(0.0, 0.0, 9.0, 9.0), r: rect(0.0, 0.0, 9.0, 9.0), unit: 1.0, out: Out::default(), seen: false, stale: true, stamp: 0, awake: false };
+        let mut d = Desk { panes: vec![pane(Kind::Title, 1), pane(Kind::Folder, 2)], ..Default::default() };
+        // Cards only when nobody is there, as many have it: the folder is there all the same, and is the one to ask.
+        assert_eq!((d.there(&d.panes[0]), d.there(&d.panes[1]), d.laid_down()), (false, true, Some(2)));
+        (d.here, d.away) = (true, true);
+        assert_eq!((d.there(&d.panes[0]), d.there(&d.panes[1]), d.laid_down()), (true, false, Some(1)));
+        assert_eq!((d.folders(), d.cards().len()), (vec![2], 1));
+        // On a screen that stays as it is nothing comes and nothing goes, unless the cards are there for another reason.
+        d.panes.iter_mut().for_each(|p| p.awake = true);
+        d.by_idle = true;
+        assert_eq!((d.there(&d.panes[0]), d.there(&d.panes[1]), d.folders()), (false, true, vec![]));
+        d.by_idle = false;
+        assert!(d.there(&d.panes[0]));
+
+        let mut c = desk::Desktop { on: true, items: vec![Item { kind: Kind::Folder, ..Default::default() }], icons: desk::Icons::Idle, ..Default::default() };
+        assert!(folders_leave(&c, true) && !folders_leave(&c, false));
+        c.icons = desk::Icons::Show;
+        assert!(!folders_leave(&c, true), "with the icons they stay");
+        c.icons = desk::Icons::Hide;
+        assert!(folders_leave(&c, true) && !folders_leave(&c, false));
+        c.items.clear();
+        assert!(!folders_leave(&c, true));
+    }
+    #[test]
+    fn a_folder_swells_and_takes_an_app_in() {
+        let mut p = Play { n: 0, grow: 0.0, land: None };
+        let mut run = |over: bool, land: bool| {
+            if land {
+                p.land = Some(0.0);
+            }
+            let mut last = p;
+            for n in 1..200 {
+                let on = p.step(0.016, over, 0.34);
+                assert!((0.0..=1.0).contains(&p.grow) && p.land.is_none_or(|l| (0.0..1.0).contains(&l)), "{p:?}");
+                assert!(if over { p.grow >= last.grow } else { p.grow <= last.grow }, "never back and forth");
+                last = p;
+                if !on {
+                    return (n as f32 * 0.016, p);
+                }
+            }
+            panic!("it never comes to rest: {p:?}");
+        };
+        let (time, held) = run(true, false);
+        assert!(time < 0.4 && held.grow == 1.0, "{time}");
+        let (time, done) = run(false, true);
+        assert!((0.3..0.45).contains(&time) && done == Play { n: 0, grow: 0.0, land: None }, "{time} {done:?}");
+    }
     use smooth_core::desk::Desktop;
 
     #[test]
@@ -1128,6 +1834,7 @@ mod tests {
             seen: true,
             stale: false,
             stamp: 0,
+            awake: false,
         };
         let one = pane(1, "a", 0.0, 1);
         let mut same = pane(1, "a", 0.0, 1);

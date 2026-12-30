@@ -18,8 +18,8 @@ asked otherwise.
 
 ## Trust model (summary)
 
-- The UI is native GPUI with no WebView or scripting layer; the service functions it
-  calls still validate their arguments (paths, plan ids, confirmations).
+- The UI is a local page in WebView2 (Tauri). It loads nothing from the internet, and the
+  commands it calls validate their arguments (paths, plan ids, confirmations).
 - Destructive actions are allowlist-based, previewed, confirmed and audited.
 - Updates are only installed after verifying a signed checksum file (minisign) and the
   SHA-256 of the downloaded asset.

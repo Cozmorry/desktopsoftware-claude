@@ -47,6 +47,9 @@ pub struct Lister {
     owners: RefCell<HashMap<isize, Owner>>,
 }
 
+pub fn class_of(h: isize) -> String {
+    class(hwnd(h))
+}
 pub(crate) fn class(h: HWND) -> String {
     let mut b = [0u16; 128];
     let n = unsafe { GetClassNameW(h, &mut b) };
@@ -470,6 +473,35 @@ fn is_fullscreen_window(class: &str, style: WINDOW_STYLE, zoomed: bool, r: RECT,
     r.left <= q.left && r.top <= q.top && r.right >= q.right && r.bottom >= q.bottom
 }
 
+/// Utility: part of the desktop, whoever has put it there: what Explorer lays over the whole screen, and what holds its icons.
+fn is_desktop(h: HWND) -> bool {
+    unsafe {
+        let mut pid = 0;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        desktop_class(&class(h), pid != 0 && is_shell(pid)) || FindWindowExW(Some(h), None, w!("SHELLDLL_DefView"), None).is_ok_and(|v| !v.is_invalid())
+    }
+}
+fn desktop_class(class: &str, shell: bool) -> bool {
+    // A window with a folder can fill the screen like that of any program, with F11.
+    matches!(class, "Progman" | "WorkerW") || shell && !matches!(class, "CabinetWClass" | "ExploreWClass")
+}
+/// Utility: a window somebody has made fully transparent.
+fn unseen(h: HWND) -> bool {
+    let (mut alpha, mut how) = (255, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
+    unsafe { GetLayeredWindowAttributes(h, None, Some(&mut alpha), Some(&mut how)) }.is_ok() && how.contains(LWA_ALPHA) && alpha == 0
+}
+/// Utility: somebody has just clicked the desktop on this monitor, so nothing covers it there, whatever else says so: programs
+/// lay windows over the whole screen that nobody can see.
+pub fn bare(front: isize) -> Option<isize> {
+    unsafe {
+        let mut p = POINT::default();
+        if front == 0 || !is_desktop(hwnd(front)) || GetCursorPos(&mut p).is_err() {
+            return None;
+        }
+        let under = GetAncestor(WindowFromPoint(p), GA_ROOT);
+        (!under.is_invalid() && is_desktop(under)).then(|| MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST).0 as isize)
+    }
+}
 /// The monitor a window covers completely, taskbar area included.
 pub fn fullscreen(h: isize) -> Option<isize> {
     unsafe {
@@ -479,7 +511,7 @@ pub fn fullscreen(h: isize) -> Option<isize> {
         }
         let mut pid = 0;
         GetWindowThreadProcessId(w, Some(&mut pid));
-        if pid == GetCurrentProcessId() {
+        if pid == GetCurrentProcessId() || is_desktop(w) || unseen(w) {
             return None;
         }
         let ex = WINDOW_EX_STYLE(GetWindowLongW(w, GWL_EXSTYLE) as u32);
@@ -587,10 +619,14 @@ fn is_bubble(h: HWND) -> bool {
     }
 }
 /// Utility: is this the window switcher of Windows? Its Task View has the same window, so Alt has to be held, too. The title
-/// says it better, but in the language of Windows.
+/// says it better, but in the language of Windows. Only for a window that has come to the front, which a bubble never does.
+/// Neither its size nor whether it is visible counts: a new one comes to the front small and hidden, and grows only then.
 pub fn task_switching(h: isize) -> bool {
     let w = hwnd(h);
-    is_shell(pid(w)) && h != 0 && unsafe { IsWindowVisible(w) }.as_bool() && matches!(class(w).as_str(), "MultitaskingViewFrame" | ISLAND) && !is_bubble(w)
+    h != 0 && is_shell(pid(w)) && is_switcher(&class(w))
+}
+fn is_switcher(class: &str) -> bool {
+    matches!(class, "MultitaskingViewFrame" | "TaskSwitcherWnd" | ISLAND)
 }
 /// Hide it, if it is still what it was. Explorer shows it again by itself the next time, whether we are there or not.
 pub fn hide_bubble(h: isize) {
@@ -801,6 +837,12 @@ mod tests {
         assert!(!overlay_style(WS_EX_TOPMOST));
     }
     #[test]
+    fn the_switcher_of_windows_is_known_by_its_window() {
+        assert!(["MultitaskingViewFrame", "TaskSwitcherWnd", "XamlExplorerHostIslandWindow"].into_iter().all(is_switcher));
+        assert!(!["CabinetWClass", "Progman", "Shell_TrayWnd", "ForegroundStaging", ""].into_iter().any(is_switcher));
+        assert!(!task_switching(0));
+    }
+    #[test]
     fn shell_overlay_identifies_windows_start_and_excludes_desktop_and_apps() {
         assert!(is_shell_overlay("Windows.UI.Core.CoreWindow", r"C:\Windows\SystemApps\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\StartMenuExperienceHost.exe"));
         assert!(is_shell_overlay("Windows.UI.Core.CoreWindow", r"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe"));
@@ -812,5 +854,14 @@ mod tests {
         assert!(!is_shell_overlay("CabinetWClass", r"C:\Windows\explorer.exe"));
         assert!(!is_shell_overlay("Chrome_WidgetWin_1", r"C:\Program Files\Google\Chrome\Application\chrome.exe"));
         assert!(!is_shell_overlay("GLFW30", r"C:\Program Files\Java\bin\javaw.exe"));
+    }
+    /// Utility
+    #[test]
+    fn the_desktop_never_fills_the_screen() {
+        assert!(desktop_class("Progman", true) && desktop_class("WorkerW", false));
+        assert!(desktop_class("XamlDesktopSomethingNew", true), "whatever Explorer lays there next");
+        assert!(!desktop_class("CabinetWClass", true), "a folder with F11");
+        assert!(!desktop_class("UnityWndClass", false));
+        assert_eq!(bare(0), None);
     }
 }

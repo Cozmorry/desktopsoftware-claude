@@ -44,9 +44,14 @@ pub fn watch(pid: u32, trial: bool) {
         let _ = CloseHandle(p);
         (code, util::now() - started)
     };
+    // Utility: one that is to follow at once needs a moment, and finds the taskbar hidden already.
+    while !running() && taskbar::next_expected() {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    taskbar::next_is_here();
     // The next copy may be there already. It looks after the taskbar itself.
     if !running() {
-        taskbar::restore();
+        taskbar::restore_unless(running);
         smooth_platform::glassed::restore();
         smooth_platform::deskicons::restore();
     }
@@ -72,7 +77,7 @@ pub fn watch(pid: u32, trial: bool) {
             break;
         }
         std::thread::sleep(second);
-        taskbar::restore();
+        taskbar::restore_unless(running);
         if !taskbar::hidden() {
             std::thread::sleep(second * 2);
             taskbar::settle();

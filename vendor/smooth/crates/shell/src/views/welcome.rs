@@ -87,5 +87,5 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, sub: &str) {
 }
 /// The mark of the app: four drops around a point.
 pub fn mark(ui: &Ui, r: Rect) {
-    crate::ui::draw_sprite(ui.p, &ui.c, &crate::ui::Drawn::Mark, r);
+    crate::ui::draw_sprite(ui.p, &ui.c, &crate::ui::Drawn::Mark(crate::ui::Mark::Smooth), r);
 }

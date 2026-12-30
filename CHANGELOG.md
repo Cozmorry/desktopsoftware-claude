@@ -6,6 +6,100 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-30
+
+### Added
+
+- **A large player with lyrics.** Click the letters beside the music in the home panel or in the
+  motion island: the cover or the picture of the video, all buttons, and how loud that player is.
+  With lyrics switched on, the line that is sung is large and its words light up one after the
+  other; click a line to go there. The motion island shows the line, too. It works with whatever
+  plays, in any browser and in Spotify, Apple Music, Media Player and others. The words come from
+  [LRCLIB](https://lrclib.net), which gets title and artist, so this is off until you switch it on,
+  and not every song has them. For everything else, a button turns on the live captions of
+  Windows 11, which write down what is said in any video.
+- **App folders, as on a phone.** In Start, drag one app onto another and they become a folder;
+  drag others into it, drag them out over its name, and click the name to change it. That works for
+  the pinned apps and in *All apps*, where folders come first. On the
+  desktop, right-click a shortcut and choose *Create a folder with this app* (in the new menu of
+  Windows 11 it is under *Show more options*); with several selected, all of them go into it. The
+  folder takes the place of the app, is as large as an icon, and shows small pictures of what is in
+  it. Drag more shortcuts onto it: it swells, and the app goes to its place. A click lets the folder
+  grow into a small window, and it shrinks back into its icon when you close it. Drag an app out of
+  the window to have it on the desktop again; the last one takes the folder with it. You can move the
+  folder like any icon, and folders disappear and come back with the icons when the PC is idle. Other
+  files stay where they are.
+- **A music button on the bar.** The cover as a round button with the bars of the music on it, next
+  to the one for voice chats, there only while something plays. It opens the player. Switch it on
+  under Widgets > Bar; if the motion island shows your music, it is there already.
+- **Apps you used last come first**, in Start and in the panel of the search button, and a little
+  higher among what you search for. The list stays on your PC and can be switched off.
+- **The motion island goes to any edge of the screen.** Drag it to the top, the bottom, the left
+  or the right, wherever along that edge you like, so it no longer covers tabs or the close
+  button of a maximised window. Or choose the place under Widgets > Motion island.
+- **A tall motion island.** At the left and the right edge it stands upright, and music and the day
+  open as a tall card. You can also have it tall or wide at every edge.
+- **Lyrics on the desktop.** Large words of the song as a card of the desktop, also while the PC is
+  idle. The switch is under Widgets, *When you are away*.
+- **Take the pill and the clock off the bar.** The greeting, the weather, the symbols for network,
+  sound and battery, and the date each have a switch under Widgets > Bar. The place goes to your
+  apps. Without the pill, notifications, screenshots, the volume and a running timer still show for as
+  long as they are needed.
+- **The clock has its own panel**: the calendar, your appointments and your notifications. The pill
+  keeps music, timer, copied things and to-dos. Until now both opened the same.
+- **Choose which screens go idle**: all of them, or only those you pick, under Widgets > Desktop & lock
+  screen. The others stay as they are, and a film there no longer keeps the picked ones awake. The desktop
+  icons do what the main screen does. The lock screen is always on the main one: Windows allows no other.
+- **Keep the Start menu of Windows.** With this switch the Start button and the Windows key open the menu
+  of Windows; searching and all other shortcuts stay with the widgets. Under Widgets > Bar.
+- **Your own icon on the Start button**: Smooth, Windows, dots, or any picture. Under Widgets > Bar,
+  or with a right-click on the bar.
+
+### Changed
+
+- **Much less memory in the tray.** Three minutes after you close the window to the tray, the
+  app lets go of its page and the memory it needs. When you open it again you are on the same
+  page, and the charts show the last minutes. It waits while something still runs or a change
+  is not saved. Started with Windows in the tray, it does not load the page at all.
+- **The widgets give memory back more often**: after the start, after idle, after the motion island and
+  every few minutes, not only after a panel was closed. The app in the tray hands back what its page has used.
+- **Faster deleting to the Recycle Bin**, above all for large folders and many files. You can
+  restore everything from there as before.
+- The performance overlay loads only its own part of the app.
+- In the task manager of the widgets the app and its widgets are one entry, with one line for each when it is opened.
+  Their small helpers count in those; under *Details* every process is listed as before.
+- The sliders for the sound and the brightness in quick settings say how much it is, in percent.
+- The Start button and the Widgets section have the icon of
+  [Smooth](https://github.com/fursonek/smooth) again.
+- File Explorer has more colour with a dark wallpaper, and no more rings and blocks in it. Discord
+  and other apps with colours of their own are no longer tinted by the glass.
+- `utility-updater.exe` and `utility-uninstaller.exe` say in their properties what they are and who
+  they are from.
+
+### Fixed
+
+- **Late notifications in the widgets.** New ones show within about two seconds again.
+- A click on a notification of Discord and similar programs opens the right chat.
+- **Restart** in the widgets could shut the PC down instead. It now always asks Windows for a
+  restart, also when an earlier shutdown was still waiting for a program.
+- **The bar and the taskbar of Windows no longer take turns** for some seconds after signing in,
+  after a restart of the widgets and after an update.
+- **Idle with a window open.** Any program that kept the screen on, such as a call in Discord, stopped
+  the widgets from hiding the windows. Now only films and games do. Coming back is immediate.
+- **Folders on the desktop** are there the moment they are made, also while the desktop itself is in use, and
+  the icon of the app that went into them is gone at once.
+- **The bar and the settings of the widgets vanished** for some after a click on the empty desktop, until
+  another window was clicked: a program that lays something invisible over the whole screen was taken for a
+  game or a film.
+- **Settings of the widgets in idle.** Their window, or a panel that was open, stood among the widgets
+  while nobody was there. It closes now, and the settings are back when you are.
+- **Alt+Tab** showed the switcher of Windows now and then. When that happens, it is closed at once and
+  ours opens in its place.
+- **Touch screens.** The bar, its panels, the motion island and the widgets on the desktop answer
+  to a finger: tap, hold for the right-click menu, and swipe to scroll.
+- **Wallpaper Engine and Lively.** The glass of windows and the background of Alt+Tab show the
+  wallpaper that is really there, not the one set in Windows.
+
 ## [1.6.0] - 2026-12-29
 
 ### Added

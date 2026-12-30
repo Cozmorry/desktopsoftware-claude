@@ -34,6 +34,13 @@ export class BridgeError extends Error {
   }
 }
 
+let answersDue = 0;
+
+/** Whether a backend call has not answered yet (a scan, an installation, ...). */
+export function callsAreRunning(): boolean {
+  return answersDue > 0;
+}
+
 /**
  * Typed entry point for all backend calls. Components never touch
  * `window.chrome.webview` or Tauri internals directly.
@@ -45,10 +52,13 @@ export async function invoke<T>(command: string, args?: Record<string, unknown>)
   if (!isTauri) {
     throw new BridgeError('E_NO_BRIDGE', 'The application bridge is unavailable outside the desktop app.');
   }
+  answersDue += 1;
   try {
     return await tauriInvoke<T>(command, args);
   } catch (error) {
     throw new BridgeError('E_INVOKE', typeof error === 'string' ? error : String(error));
+  } finally {
+    answersDue -= 1;
   }
 }
 
@@ -62,6 +72,10 @@ async function mockInvoke<T>(command: string, args?: Record<string, unknown>): P
       return { version: '0.1.0-mock', platform: 'browser' } as T;
     case 'window_apply_backdrop':
       return 'none' as T;
+    case 'window_let_go':
+      return false as T;
+    case 'metrics_recent':
+      return [] as T;
     case 'get_settings':
       return { ...mockSettingsState } as T;
     case 'update_settings': {

@@ -663,7 +663,8 @@ fn find_height(st: &State) -> f32 {
         // Room for the message when there is nothing.
         top + (st.results.len().min(start::ROWS) as f32 * start::ROW).max(2.0 * start::ROW) + 12.0 + 20.0
     } else {
-        top + 52.0 + 6.0 + 34.0 + if start::pinned(st).is_empty() { 0.0 } else { 8.0 + 24.0 + start::TILE }
+        let part = |some: bool| if some { 8.0 + 24.0 + start::TILE } else { 0.0 };
+        top + part(!start::used(st, FIND_PINS).is_empty()) + 52.0 + 6.0 + 34.0 + part(!start::pinned(st).is_empty())
     }
 }
 
@@ -685,6 +686,15 @@ fn find(ui: &mut Ui, mut a: Rect) {
         ui.out.body = Some((a, st.results.len() as f32 * start::ROW));
         ui.out.bar = st.results.len() > start::ROWS;
         return;
+    }
+    // Utility: what was used last is most likely what is looked for.
+    let last = start::used(st, FIND_PINS);
+    if !last.is_empty() {
+        ui.text(tr("Recently used"), a.cut_top(24.0).inset(6.0, 0.0), 12.5, 600, c.dim);
+        for (id, r) in last.iter().zip(a.cut_top(start::TILE).columns(FIND_PINS, 0.0)) {
+            start::tile(ui, r, id);
+        }
+        a.cut_top(8.0);
     }
     let chosen = st.browsers.iter().find(|b| b.kind.id == st.cfg.search.browser);
     let r = a.cut_top(52.0);

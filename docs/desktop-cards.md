@@ -142,8 +142,11 @@ blur of what is there, the blurred wallpaper over it at 70 %, because the cards 
 text by the wallpaper, and a little shade. The cards are lifted above that window for as long (`App::mist`) and
 laid back on the desktop afterwards. Without transparency in Windows it is the wallpaper alone.
 
-It does not come while a program keeps the display on, which is how players tell Windows that a film is running
-(`idle::watching`), nor in a game or with something in full screen. That is looked at again every three seconds.
+It does not come during a film, a game or with something in full screen. Many programs keep the display on, also
+Discord in a call, so that alone is no sign of a film: `idle::film` wants a player or a browser that plays something,
+too. A game counts on any screen, also in a window. That is looked at again every three seconds. At the first movement
+the live blur goes at once and only the picture of the wallpaper fades, in 130 ms: blurring every frame of the fade
+was what made it lag.
 
 ## The shortcuts of Windows
 

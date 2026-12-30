@@ -3,6 +3,7 @@
 use crate::effect::Effect;
 use crate::gfx::{Gfx, Layer};
 use crate::painter::Bitmap;
+use std::cell::OnceCell;
 use std::rc::Rc;
 use std::time::Duration;
 use windows::core::*;
@@ -20,19 +21,34 @@ pub struct Tone {
     pub dark: bool,
     /// In stops of light, only behind a dark window. More is more glass, but takes contrast from grey text.
     pub glow: f32,
+    /// A program with colours of its own, which are not to be changed: nothing is made stronger or lighter.
+    pub quiet: bool,
 }
 
 /// The wallpaper of one screen, blurred once, and where that screen is.
 pub struct Wall {
     pub at: (i32, i32, i32, i32),
-    picture: Layer,
+    gfx: Rc<Gfx>,
+    small: Rc<Bitmap>,
+    /// For behind a light window and a dark one, made when the first of them needs it.
+    pictures: [OnceCell<Layer>; 2],
 }
 impl Wall {
-    pub fn new(gfx: &Rc<Gfx>, at: (i32, i32, i32, i32), b: &Bitmap) -> Result<Wall> {
-        let picture = gfx.layer()?;
-        picture.paint(b.w as f32, b.h as f32, 1.0, |p| p.image(b, p.area(), 0.0, 1.0))?;
+    pub fn new(gfx: &Rc<Gfx>, at: (i32, i32, i32, i32), small: &Rc<Bitmap>) -> Wall {
+        Wall { at, gfx: gfx.clone(), small: small.clone(), pictures: Default::default() }
+    }
+    fn picture(&self, dark: bool) -> Result<&Layer> {
+        let slot = &self.pictures[dark as usize];
+        if let Some(l) = slot.get() {
+            return Ok(l);
+        }
+        // Half as large as the screen is fine enough for the grain, and takes a quarter of the memory.
+        let to = ((self.at.2 / 2).max(1) as u32, (self.at.3 / 2).max(1) as u32);
+        let b = Bitmap::new(to.0, to.1, crate::wall::behind(&self.small.bgra, (self.small.w, self.small.h), to, dark));
+        let picture = self.gfx.layer()?;
+        picture.paint(b.w as f32, b.h as f32, 1.0, |p| p.image(&b, p.area(), 0.0, 1.0))?;
         picture.stretch()?;
-        Ok(Wall { at, picture })
+        Ok(slot.get_or_init(|| picture))
     }
 }
 
@@ -61,7 +77,9 @@ impl Pane {
         // The window in front lets only a little through, so that its text stays bright. What is behind it makes up for
         // that with more colour: unlike more light, that takes little from the text.
         let colour = |amount| Ok::<_, Error>(Effect::saturation(src()?, amount));
-        let factory = if tone.dark {
+        let factory = if tone.quiet {
+            c.CreateEffectFactory(&colour(1.0)?)?
+        } else if tone.dark {
             let glow = Effect::exposure(colour(2.0)?.cast()?, tone.glow);
             c.CreateEffectFactory(&glow).or_else(|_| c.CreateEffectFactory(&colour(1.8)?))?
         } else {
@@ -82,7 +100,7 @@ impl Pane {
         for w in walls {
             let v = c.CreateSpriteVisual()?;
             v.SetSize(Vector2 { X: w.at.2 as f32, Y: w.at.3 as f32 })?;
-            v.SetBrush(&brush(&w.picture.brush().cast()?)?)?;
+            v.SetBrush(&brush(&w.picture(tone.dark && !tone.quiet)?.brush().cast()?)?)?;
             kids.InsertAtTop(&v)?;
             self.walls.push((v, (w.at.0, w.at.1)));
         }

@@ -55,6 +55,9 @@ pub fn run(args: &[String]) -> Result<()> {
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let hours = |st: &mut State| {
             use smooth_core::config::Clock;
+            if let Some(icon) = val("start") {
+                st.cfg.bar.start_icon = icon.into();
+            }
             st.cfg.general.clock = match val("clock") {
                 Some("h12") => Clock::H12,
                 Some("h24") => Clock::H24,
@@ -111,7 +114,19 @@ pub fn run(args: &[String]) -> Result<()> {
             let high = val("area").and_then(|a| a.split_once('x')?.1.parse().ok()).unwrap_or(1080.0);
             st.cfg.desktop.items = gallery(&gfx, &st, style, high - 62.0);
         }
-        if name == "desk" || name == "lockscreen" || name.starts_with("gallery-") {
+        if name == "desk-folders" || name == "desk-film" {
+            folders(&mut st);
+        }
+        // One folder at one moment after the other: something is held over it, it is dropped, and its place in the window.
+        if name == "desk-film" {
+            use crate::desk::Play;
+            let first = st.cfg.desktop.items[1].clone();
+            let moments = [(0.0, None), (0.5, None), (1.0, None), (0.9, Some(0.05)), (0.5, Some(0.25)), (0.2, Some(0.5)), (0.0, Some(0.8)), (0.0, None)];
+            st.cfg.desktop.items = (0..=moments.len()).map(|n| smooth_core::desk::Item { x: 200 + 1050 * n as i32, ..first.clone() }).collect();
+            st.desk.play = moments.iter().enumerate().map(|(n, m)| Play { n, grow: m.0, land: m.1 }).collect();
+            st.desk.open = Some(moments.len());
+        }
+        if name == "desk" || name == "desk-folders" || name == "desk-film" || name == "lockscreen" || name.starts_with("gallery-") {
             let out = args.get(1).cloned().unwrap_or("out.png".into());
             // `arrange`: while they are being moved.
             if has("arrange") {
@@ -314,7 +329,19 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
-        "home" => What::Home,
+        // Utility: with all of its parts, as it is without the pill or the clock. The app cuts out of these what is shown.
+        "home" => {
+            st.cfg.bar.show_pill = false;
+            What::Home
+        }
+        "home-shared" => What::Home,
+        "day" => What::Day,
+        // Utility: without the pill, and with only the clock on the right.
+        "bar-bare" => {
+            st.code = None;
+            (st.cfg.bar.show_pill, st.cfg.bar.show_quick, st.cfg.bar.show_weather) = (false, false, false);
+            return Some(vec![]);
+        }
         "processes" | "many" | "details" | "startup" | "services" | "history" | "users" | "ending" => {
             use crate::views::taskman::{Do, Key, Sheet};
             st.tm.sheet = match name {
@@ -344,13 +371,67 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "month" => {
             st.month = true;
             st.tab = Tab::Todo;
+            st.cfg.bar.show_pill = false;
             What::Home
         }
         "notes" => {
             st.tab = Tab::Notes;
+            st.cfg.bar.show_pill = false;
             What::Home
         }
         "start" => What::Start,
+        // Utility: all apps, and the same after one of them was dropped onto another.
+        "start-list" | "start-list-folder" => {
+            (st.cfg.search.recent, st.cfg.search.recent_apps) = (false, false);
+            if name == "start-list-folder" {
+                let mut p = st.all_tiles();
+                let ids: Vec<String> = st.apps.iter().map(|a| a.id.clone()).collect();
+                p.group(&smooth_core::start::Tile::App(ids[5].clone()), &smooth_core::start::Tile::App(ids[1].clone()), tr("New folder"));
+                st.cfg.bar.all_folders = p.only_folders();
+            }
+            What::Start
+        }
+        // Utility: folders in Start, one of them open, one on the desktop, and what is playing.
+        "start-folders" | "start-folder" | "start-drag" | "start-all" | "start-all-drag" => {
+            folders(st);
+            if name.starts_with("start-all") {
+                // Utility: folders among all apps.
+                let ids: Vec<String> = st.apps.iter().map(|a| a.id.clone()).collect();
+                let mut p = st.all_tiles();
+                p.new_folder("Work", ids[1..4].to_vec());
+                p.new_folder("Tools", vec![ids[5].clone(), ids[7].clone()]);
+                st.cfg.bar.all_folders = p.only_folders();
+                (st.cfg.search.recent, st.cfg.search.recent_apps) = (false, false);
+            }
+            if name == "start-all-drag" {
+                let p = st.all_tiles();
+                let mut d = smooth_core::start::Drag::new(&p, true, None, p.tiles(None)?.last()?)?;
+                d.aim(Some(smooth_core::start::Zone::Over(2)), false);
+                d.arm();
+                st.pin_drag = Some(d);
+            }
+            if name == "start-folder" {
+                st.start_folder = Some(1);
+            }
+            if name == "start-drag" {
+                let mut d = smooth_core::start::Drag::new(&st.start_pins(), false, None, &smooth_core::start::Tile::App("Notes".into()))?;
+                d.aim(Some(smooth_core::start::Zone::at(3, 0.95, 0.5)), false);
+                st.pin_drag = Some(d);
+            }
+            What::Start
+        }
+        "desk-folder" => {
+            folders(st);
+            What::Folder(0)
+        }
+        "player" | "player-lyrics" | "player-none" => {
+            if name != "player" {
+                st.cfg.home.lyrics = true;
+                st.lyrics = Some(if name == "player-none" { Default::default() } else { sung(st) });
+            }
+            st.can_caption = true;
+            What::Player
+        }
         "search" => {
             st.drafts.insert(Field::Search, TextBox::new("no"));
             st.field = Some(Field::Search);
@@ -410,6 +491,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "carried" => What::Carried(61),
         "quick" => What::Quick(Quick::Main),
+        // Utility: the numbers on the sliders, where the filled part ends in the middle of one.
+        "quick-levels" => {
+            st.sound.volume = 0.9;
+            st.screens.iter_mut().for_each(|s| s.level = 0.08);
+            What::Quick(Quick::Main)
+        }
         "tray-quick" | "tray-pins" | "tray-bar" => {
             tray(st);
             match name {
@@ -472,6 +559,22 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.field = Some(Field::Search);
             What::Widget(Island::Find)
         }
+        // Utility: the button of the music, while it plays, paused, and without a cover.
+        "bar-music" | "bar-music-paused" | "bar-music-plain" | "widget-music" => {
+            st.cfg.bar.order = vec![Island::Memory, Island::Find, Island::Pill, Island::Apps, Island::Music, Island::Voice, Island::Status];
+            call(st, false);
+            if name == "bar-music-paused" {
+                st.track.as_mut().unwrap().playing = false;
+                st.music_paused = Some(Instant::now());
+            }
+            if name == "bar-music-plain" {
+                st.cover = None;
+            }
+            if name != "widget-music" {
+                return Some(vec![]);
+            }
+            What::Widget(Island::Music)
+        }
         "widget-steam" => {
             steam(st);
             What::Widget(Island::Steam)
@@ -528,11 +631,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         // Utility: one download, several, one of several, none; and the bar with them.
         "widget-downloads" | "widget-downloads-many" | "widget-downloads-one" | "widget-downloads-none" | "bar-downloads" | "bar-downloads-many" => {
-            downloads(st, match name {
-                "widget-downloads" | "bar-downloads" => 1,
-                "widget-downloads-none" => 0,
-                _ => 3,
-            });
+            downloads(
+                st,
+                match name {
+                    "widget-downloads" | "bar-downloads" => 1,
+                    "widget-downloads-none" => 0,
+                    _ => 3,
+                },
+            );
             if name.ends_with("-one") {
                 st.download_open = st.downloads.first().map(|d| d.key.clone());
             }
@@ -645,6 +751,51 @@ fn card(name: &str) -> Option<Card> {
 }
 const NOTE: &str = "Milk, bread, tea\nAsk Ola about Saturday";
 
+/// Utility: some folders, with apps that are there on every computer.
+fn folders(st: &mut State) {
+    use smooth_core::desk::{Anchor, CardSize, CardStyle, Item, Kind};
+    let ids: Vec<String> = st.apps.iter().map(|a| a.id.clone()).collect();
+    let mut p = smooth_core::start::StartPins::from_bar(&ids[..2]);
+    p.new_folder("Office", ids[2..5].to_vec());
+    p.new_folder("Internet", vec![ids[5].clone(), ids[7].clone()]);
+    p.set_pin("Notes", true);
+    st.cfg.bar.start_pins = Some(p);
+    for n in [2, 5, 0, 1, 4] {
+        st.used.add(&ids[n]);
+    }
+    let folder = |name: &str, n: usize, x: i32, size| Item {
+        kind: Kind::Folder,
+        text: name.into(),
+        size,
+        style: CardStyle::Glass,
+        anchor: Anchor::TopLeft,
+        x,
+        y: 600,
+        apps: ids[..n].to_vec(),
+        ..Default::default()
+    };
+    st.cfg.desktop.on = true;
+    st.cfg.desktop.items = vec![
+        folder("Entertainment", 7, 300, CardSize::Small),
+        folder("Photography", 4, 1000, CardSize::Small),
+        folder("Main Programs", 1, 1700, CardSize::Small),
+        folder("Tools", 0, 2400, CardSize::Small),
+        folder("Games", 6, 3400, CardSize::Medium),
+        folder("Work", 8, 4800, CardSize::Large),
+    ];
+    let words = |size, y| Item { kind: Kind::Lyrics, style: CardStyle::Plain, size, anchor: Anchor::Bottom, y, ..Default::default() };
+    st.cfg.desktop.items.extend([words(CardSize::Medium, -800), words(CardSize::Small, -4000)]);
+    st.cfg.home.lyrics = true;
+    st.lyrics = Some(sung(st));
+}
+/// Utility: words that belong to no song, as far as the example is sung.
+fn sung(st: &State) -> smooth_core::lyrics::Words {
+    let now = st.track.as_ref().map_or(0.0, |t| t.now());
+    let all = ["The city sleeps, the lamps are low", "And every street is made of snow", "I hear the quiet hours call", "They leave a light along the wall", "", "So walk with me until the sun"];
+    let lines: Vec<_> = all.iter().enumerate().map(|(n, t)| smooth_core::lyrics::Line { at: (now - 11.4 + n as f64 * 4.0).max(0.0), text: t.to_string() }).collect();
+    smooth_core::lyrics::Words { lines: lines.into(), timed: true }
+}
+
 /// Utility: every card in every size, side by side, for a screen of `area=1920x1960`.
 fn gallery(gfx: &Rc<Gfx>, st: &State, style: &str, high: f32) -> Vec<smooth_core::desk::Item> {
     use smooth_core::desk::*;
@@ -700,6 +851,7 @@ fn desktop(gfx: &Rc<Gfx>, st: &mut State, lock: bool, wall: Option<&str>, (w, h)
             let mut card = Card { item: item.clone(), n, light_ink: true };
             let (cw, ch) = views::desk::size(st, &gfx.shared, &card);
             let r = smooth_core::desk::place(item, (cw * unit, ch * unit), area);
+            let r = card.frame(r);
             let r = rect(r.x.round(), r.y.round(), r.w.round(), r.h.round());
             card.light_ink = views::desk::light_behind(&small, rect(r.x / screen.w, r.y / screen.h, r.w / screen.w, r.h / screen.h)) < views::desk::LIGHT;
             let from = Instant::now();
@@ -745,7 +897,12 @@ fn cards(gfx: &Rc<Gfx>, st: &mut State, dir: &std::path::Path, items: Option<&st
         };
         let card = Card { item, n, light_ink: light };
         let (w, h) = views::desk::size(st, &gfx.shared, &card);
-        let paint = |st: &State| gfx.offscreen((w * scale).ceil() as u32, (h * scale).ceil() as u32, scale, |p| views::desk::draw(&mut Ui::new(p, st, Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1040.0 }), &card));
+        let paint = |st: &State| {
+            gfx.offscreen((w * scale).ceil() as u32, (h * scale).ceil() as u32, scale, |p| {
+                // The editor has no room around a folder like an icon.
+                p.inner(card.frame(rect(0.0, 0.0, w, h)), |p| views::desk::draw(&mut Ui::new(p, st, Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1040.0 }), &card))
+            })
+        };
         let mut bgra = paint(st)?;
         if fetch(st) {
             bgra = paint(st)?;
@@ -753,7 +910,8 @@ fn cards(gfx: &Rc<Gfx>, st: &mut State, dir: &std::path::Path, items: Option<&st
         let file = format!("card-{n}.png");
         os::image::save_png(&dir.join(&file), &Pixels { w: (w * scale).ceil() as u32, h: (h * scale).ceil() as u32, bgra })?;
         let c = card.palette(st);
-        let plain = card.item.style == smooth_core::desk::CardStyle::Plain;
+        // One like an icon brings its own.
+        let plain = card.item.style == smooth_core::desk::CardStyle::Plain || card.small_folder();
         said.push(serde_json::json!({ "file": file, "size": [w, h], "radius": card.radius(), "ground": (!plain).then(|| serde_json::json!({ "top": hex(c.tint.0), "bottom": hex(c.tint.1), "rim": hex(c.rim) })) }));
     }
     let _ = std::fs::write(dir.join("cards.json"), serde_json::Value::Array(said).to_string());
@@ -1196,7 +1354,11 @@ pub fn steam(st: &mut State) {
 fn steam_with(st: &mut State, own: Vec<os::steam::Game>) {
     st.steam = Some(os::steam::now().map_or(os::steam::Steam { exe: r"C:\Windows\System32\notepad.exe".into(), online: true }, |s| os::steam::Steam { online: true, ..s }));
     let made_up = |(n, name): (usize, &str)| os::steam::Game { id: n as u32, name: name.into(), installed: n < 4, played: 10 - n as i64, tall: None, wide: None };
-    let games = if own.is_empty() { ["Ocean Depths", "Night Drive", "Paper Kingdom", "Orbit", "Quiet Hills", "Copper Town", "Low Tide", "Skyline", "Last Lantern", "Snowfall"].into_iter().enumerate().map(made_up).collect() } else { own };
+    let games = if own.is_empty() {
+        ["Ocean Depths", "Night Drive", "Paper Kingdom", "Orbit", "Quiet Hills", "Copper Town", "Low Tide", "Skyline", "Last Lantern", "Snowfall"].into_iter().enumerate().map(made_up).collect()
+    } else {
+        own
+    };
     st.games = Some(games);
     if !st.cfg.bar.order.contains(&Island::Steam) {
         st.cfg.bar.put(Island::Steam);
@@ -1219,7 +1381,8 @@ pub fn call(st: &mut State, muted: bool) {
 fn browsers(st: &mut State) {
     let one = |id: &str, exe: &str, default| os::browsers::KINDS.iter().find(|k| k.id == id).map(|kind| os::browsers::Browser { kind, exe: exe.into(), default });
     let edge = one("msedge", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", true);
-    st.browsers = [edge, one("firefox", r"C:\Program Files\Mozilla Firefox\firefox.exe", false), one("chrome", r"C:\Program Files\Google\Chrome\Application\chrome.exe", false)].into_iter().flatten().collect();
+    st.browsers =
+        [edge, one("firefox", r"C:\Program Files\Mozilla Firefox\firefox.exe", false), one("chrome", r"C:\Program Files\Google\Chrome\Application\chrome.exe", false)].into_iter().flatten().collect();
     st.cfg.search.browser = "msedge".into();
     st.drafts.insert(Field::Search, TextBox::default());
 }
@@ -1355,7 +1518,15 @@ pub fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.plans = vec![os::power::Plan { id: 1, name: "Balanced".into(), active: true }, os::power::Plan { id: 2, name: "High performance".into(), active: false }];
     const GB: u64 = 1 << 30;
     let disk = |letter, label: &str, free, total, busy| os::stats::Disk { letter, label: label.into(), free: free * GB, total: total * GB, busy };
-    st.stats = os::stats::Stats { cpu: 0.41, mem_used: 27 * GB, mem_total: 32 * GB, disks: vec![disk('C', "", 296, 953, 0.23), disk('D', "Games", 120, 1862, 0.04)], down: 1.4e6, up: 9.2e4, ..Default::default() };
+    st.stats = os::stats::Stats {
+        cpu: 0.41,
+        mem_used: 27 * GB,
+        mem_total: 32 * GB,
+        disks: vec![disk('C', "", 296, 953, 0.23), disk('D', "Games", 120, 1862, 0.04)],
+        down: 1.4e6,
+        up: 9.2e4,
+        ..Default::default()
+    };
     st.cpu = (0..60).map(|i| 0.25 + 0.2 * (i as f32 * 0.35).sin().abs() + if i % 13 == 0 { 0.25 } else { 0.0 }).collect();
     st.traffic = (0..60).map(|i| (6e5 + 5e5 * (i as f32 * 0.3).sin(), 1e5 + 8e4 * (i as f32 * 0.5).cos())).collect();
     st.top = [("explorer", 0.12, 900), ("notepad", 0.06, 420), ("regedit", 0.02, 300), ("write", 0.01, 210), ("hh", 0.01, 120), ("splwow64", 0.0, 80)]
@@ -1404,8 +1575,27 @@ pub fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         humidity: 62.0,
         sky: Sky::Partly,
         day: true,
-        hours: (0..24).map(|i| Hour { date: day.add((16 + i) / 24), hour: ((16 + i) % 24) as u8, temp: 17.0 - i as f32 * 0.4, sky: if i % 5 == 3 { Sky::Rain } else { Sky::Partly }, rain: i as f32 * 7.0 % 60.0, light: (6..21).contains(&((16 + i) % 24)) }).collect(),
-        days: (0..7).map(|i| Day { date: day.add(i), low: 6.0 + i as f32, high: 15.0 + (i % 3) as f32 * 2.0, sky: [Sky::Partly, Sky::Rain, Sky::Clear][i as usize % 3], rain: i as f32 * 9.0, uv: Some(3.0), sun: Some((300, 1230)) }).collect(),
+        hours: (0..24)
+            .map(|i| Hour {
+                date: day.add((16 + i) / 24),
+                hour: ((16 + i) % 24) as u8,
+                temp: 17.0 - i as f32 * 0.4,
+                sky: if i % 5 == 3 { Sky::Rain } else { Sky::Partly },
+                rain: i as f32 * 7.0 % 60.0,
+                light: (6..21).contains(&((16 + i) % 24)),
+            })
+            .collect(),
+        days: (0..7)
+            .map(|i| Day {
+                date: day.add(i),
+                low: 6.0 + i as f32,
+                high: 15.0 + (i % 3) as f32 * 2.0,
+                sky: [Sky::Partly, Sky::Rain, Sky::Clear][i as usize % 3],
+                rain: i as f32 * 9.0,
+                uv: Some(3.0),
+                sun: Some((300, 1230)),
+            })
+            .collect(),
     });
     let win = |label: &str, used, left, length| Window { label: label.into(), used, resets_at: utc + left, length };
     let plan = |id: &str, name: &str, maker: &str, windows, ago| Plan { id: id.into(), name: name.into(), maker: maker.into(), windows, seen: utc - ago, spare: 0 };

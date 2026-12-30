@@ -7,6 +7,8 @@ mod desk;
 mod drop;
 mod guard;
 mod hall;
+#[cfg(test)]
+mod hidden;
 mod icons;
 mod input;
 mod install;
@@ -14,10 +16,8 @@ mod jobs;
 mod layout;
 mod lock;
 mod notch;
-mod notes;
-#[cfg(test)]
-mod hidden;
 mod notch_picture;
+mod notes;
 mod overlay;
 mod pick;
 mod render;
@@ -26,6 +26,7 @@ mod sheets;
 mod state;
 mod surface;
 mod take;
+mod touch;
 mod ui;
 mod uia;
 mod update;
@@ -41,10 +42,11 @@ use windows::Win32::UI::HiDpi::*;
 const HELP: &str = "smooth [option]
   (nothing)     start, or open the settings of the running copy
   --try         start beside the Windows taskbar: nothing is hidden, no keys are taken
-  --quit        end the running copy
+  --quit        end the running copy; with next: another one follows at once
   --restore     bring the Windows taskbar back
   --reload      let the running copy read its settings again
   --arrange     let the running copy arrange the cards on the desktop
+  --folder      make a folder on the desktop with this shortcut in it
   --notch       open or close the motion island, with the keyboard
   --notch-test  show a sample in it: call, music, download or message
   --forget      no longer start with Windows, and disconnect from Claude Code
@@ -83,12 +85,19 @@ fn main() {
             smooth_platform::deskicons::restore();
         }
         "--quit" => {
+            // Utility: `--quit next`: a newer copy takes its place at once.
+            if arg(1) == "next" {
+                taskbar::next_comes();
+            }
             // Come back only when it is gone, so that whatever follows can start a new one.
             if let Some(pid) = win::call(win::Call::Quit) {
                 guard::ended(pid, Duration::from_secs(10));
             }
         }
         "--forget" => {
+            // Utility: shortcuts in folders of ours go back to the desktop.
+            smooth_platform::deskfolders::settle(false, &[]);
+            smooth_platform::deskmenu::remove();
             lock::restore_now(Duration::from_secs(5));
             if let Err(e) = install::forget() {
                 eprintln!("{e}");
@@ -102,6 +111,13 @@ fn main() {
         }
         "--arrange" => {
             if win::call(win::Call::Arrange).is_none() {
+                std::process::exit(1);
+            }
+        }
+        "--folder" => {
+            let Some(note) = smooth_platform::deskfolders::wish(arg(1)) else { std::process::exit(2) };
+            if win::call(win::Call::Folder).is_none() {
+                let _ = std::fs::remove_file(note);
                 std::process::exit(1);
             }
         }
@@ -146,8 +162,13 @@ fn run(trial: bool, signin: bool) {
     let how = app::Run { trial, hands_off: var("SMOOTH_TEST").is_some(), screens };
     if !trial {
         install::note_off(false);
-        // A copy that did not end properly may have left the taskbar hidden.
-        taskbar::give_back(PATIENCE);
+        // A copy that did not end properly may have left the taskbar hidden. Utility: only if this one is not going to hide it as
+        // well: it would come into view for nothing.
+        let hides = smooth_core::config::Config::load(&util::data_dir().join("config.toml")).general.replace_taskbar;
+        if !(hides && taskbar::hidden()) {
+            taskbar::give_back(PATIENCE);
+        }
+        taskbar::next_is_here();
     }
     guard::start(trial);
     let before = std::panic::take_hook();

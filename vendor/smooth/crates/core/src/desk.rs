@@ -18,7 +18,7 @@ macro_rules! names {
 }
 names!(
     /// `Title`: the day of the week, or a text of one's own, in very large letters.
-    Kind { Title, Clock, Calendar, Todo, Note, Weather, Music, System, Batteries, Power, Picture }
+    Kind { Title, Clock, Calendar, Todo, Note, Weather, Music, System, Batteries, Power, Picture, Folder, Lyrics }
 );
 names!(
     /// Utility: the shortcuts of Windows on the desktop. `Idle`: gone while nobody uses the computer.
@@ -77,6 +77,9 @@ pub struct Item {
     pub seconds: bool,
     /// When a note was written, in local seconds; 0 if nobody knows.
     pub edited: i64,
+    /// In a folder: apps by their ids, programs, shortcuts and files by their paths. Its name is `text`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub apps: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -92,6 +95,8 @@ pub struct Desktop {
     pub blur: bool,
     /// With `Icons::Idle`, `Shown::Idle` or `blur`: after so many seconds without a key or the mouse.
     pub icons_after: u32,
+    /// Utility: `ScreenName::key` of those that stay as they are while nobody uses the computer. All others go idle.
+    pub idle_off: Vec<String>,
     #[serde(deserialize_with = "tolerant")]
     pub items: Vec<Item>,
 }
@@ -129,7 +134,7 @@ pub fn photo(path: &str) -> bool {
 
 impl Default for Desktop {
     fn default() -> Self {
-        Self { on: false, lock: false, icons: Icons::Show, shown: Shown::Always, blur: false, icons_after: 30, items: first() }
+        Self { on: false, lock: false, icons: Icons::Show, shown: Shown::Always, blur: false, icons_after: 30, idle_off: vec![], items: first() }
     }
 }
 
@@ -154,6 +159,8 @@ impl Desktop {
     pub fn repair(&mut self) {
         self.icons_after = self.icons_after.clamp(3, 3600);
         self.items.truncate(MOST);
+        self.idle_off.retain(|k| !k.is_empty() && k.len() <= 200);
+        self.idle_off.truncate(32);
         let whole = WHOLE as i32;
         for i in &mut self.items {
             (i.x, i.y) = (i.x.clamp(-whole, whole), i.y.clamp(-whole, whole));
@@ -162,13 +169,68 @@ impl Desktop {
                 i.file.clear();
             }
             i.lock &= i.kind.on_lock_screen();
+            let mut seen = std::collections::HashSet::new();
+            i.apps.retain(|a| i.kind == Kind::Folder && kept(a) && seen.insert(a.to_lowercase()));
+            i.apps.truncate(APPS_MOST);
         }
+    }
+    /// Utility: which of these screens stay as they are. One goes idle in any case, the first: otherwise all of it could be
+    /// switched off.
+    pub fn awake_here(&self, here: &[String]) -> Vec<String> {
+        let off: Vec<String> = here.iter().filter(|k| self.idle_off.contains(k)).cloned().collect();
+        if !here.is_empty() && off.len() == here.len() {
+            off[1..].to_vec()
+        } else {
+            off
+        }
+    }
+    /// Utility: let one of the screens go idle, or no longer. Those that are not connected keep what was chosen for them.
+    pub fn toggle_idle(&mut self, key: &str, here: &[String]) {
+        let mut off = self.awake_here(here);
+        if off.iter().any(|k| k == key) {
+            off.retain(|k| k != key);
+        } else if off.len() + 1 < here.len() {
+            off.push(key.to_owned());
+        } else {
+            return;
+        }
+        off.extend(self.idle_off.iter().filter(|k| !here.contains(k)).cloned());
+        self.idle_off = off;
     }
     /// The cards of the desktop or of the lock screen, with their numbers in `items`.
     pub fn on(&self, lock: bool) -> impl Iterator<Item = (usize, &Item)> {
         self.items.iter().enumerate().filter(move |i| i.1.lock == lock)
     }
 }
+/// No folder needs more.
+pub const APPS_MOST: usize = 200;
+/// What a folder may keep. Nothing from the network: looking for its picture would tell the other side who is asking.
+pub fn kept(id: &str) -> bool {
+    !id.trim().is_empty() && id.len() <= 1000 && !id.starts_with("\\\\") && !id.starts_with("//") && !id.chars().any(char::is_control)
+}
+/// How many of its apps a folder shows, in columns and rows. The last place has the rest in small, if there are more.
+pub fn cells(s: CardSize) -> (usize, usize) {
+    match s {
+        // As large as an icon, with small pictures of what is in it.
+        CardSize::Small => (3, 3),
+        CardSize::Medium => (2, 2),
+        CardSize::Large => (4, 2),
+    }
+}
+/// How large the small one is where nobody knows how large the icons of Windows are: one of their cells.
+pub const ICON_CELL: (f32, f32) = (76.0, 99.0);
+/// What stands below the glass of a folder: its name.
+pub const NAME: f32 = 26.0;
+/// How many are shown large, and how many small in the last place.
+pub fn shown(s: CardSize, all: usize) -> (usize, usize) {
+    let (c, r) = cells(s);
+    if all <= c * r {
+        (all, 0)
+    } else {
+        (c * r - 1, (all - (c * r - 1)).min(4))
+    }
+}
+
 /// Lines are fine, other signs that cannot be seen are not.
 pub fn clean(s: &str) -> String {
     if !s.chars().any(|c| c.is_control() && c != '\n') && s.chars().count() <= TEXT_MOST {
@@ -193,6 +255,8 @@ pub fn size(kind: Kind, size: CardSize) -> (f32, f32) {
         Kind::Calendar => of((ONE, ONE), (258.0, 258.0), (TWO, TWO)),
         Kind::Music => of((ONE, ONE), (TWO, 132.0), (TWO, TWO)),
         Kind::System => of((ONE, ONE), (TWO, ONE), (TWO, 258.0)),
+        Kind::Folder => of(ICON_CELL, (ONE, ONE + NAME), (TWO, ONE + NAME)),
+        Kind::Lyrics => of((460.0, 132.0), (720.0, 176.0), (1040.0, 232.0)),
         Kind::Power => of((40.0, 120.0), (54.0, 162.0), (74.0, 222.0)),
         Kind::Picture => of((ONE, ONE), (TWO, 258.0), (528.0, TWO)),
         Kind::Todo | Kind::Note | Kind::Weather | Kind::Batteries => of((ONE, ONE), (TWO, ONE), (TWO, TWO)),
@@ -266,9 +330,7 @@ pub fn snap(r: Rect, others: &[Rect], area: Rect, unit: f32) -> Rect {
 /// A place for a new card that covers as little of the others as possible, looking from the middle outwards.
 pub fn free(size: (f32, f32), others: &[Rect], area: Rect) -> Rect {
     let step = (area.w / 24.0).max(1.0);
-    let covers = |r: &Rect| {
-        others.iter().map(|o| (r.right().min(o.right()) - r.x.max(o.x)).max(0.0) * (r.bottom().min(o.bottom()) - r.y.max(o.y)).max(0.0)).sum::<f32>()
-    };
+    let covers = |r: &Rect| others.iter().map(|o| (r.right().min(o.right()) - r.x.max(o.x)).max(0.0) * (r.bottom().min(o.bottom()) - r.y.max(o.y)).max(0.0)).sum::<f32>();
     let middle = rect(area.cx() - size.0 / 2.0, area.cy() - size.1 / 2.0, size.0, size.1);
     let mut best = (f32::MAX, inside(middle, area));
     for row in -8i32..=8 {
@@ -308,6 +370,17 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn a_folder_shows_what_it_can_and_the_rest_in_small() {
+        use CardSize::*;
+        assert_eq!([0, 3, 4, 5, 40].map(|n| shown(Medium, n)), [(0, 0), (3, 0), (4, 0), (3, 2), (3, 4)]);
+        assert_eq!([8, 9].map(|n| shown(Large, n)), [(8, 0), (7, 2)]);
+        let folder = |apps: &[&str]| Item { kind: Kind::Folder, apps: apps.iter().map(|a| a.to_string()).collect(), ..Default::default() };
+        let mut d = Desktop { items: vec![folder(&["MSEdge", "msedge", r"C:\a.lnk", r"\\server\b.exe", "", "a\nb"]), Item { apps: vec!["x".into()], ..Default::default() }], ..Default::default() };
+        d.repair();
+        assert_eq!(d.items[0].apps, ["MSEdge", r"C:\a.lnk"]);
+        assert!(d.items[1].apps.is_empty(), "only a folder has any");
     }
     #[test]
     fn a_card_keeps_its_place_when_it_is_put_down() {
@@ -402,5 +475,26 @@ mod tests {
     fn nothing_that_cannot_be_seen_stays_in_a_text() {
         assert_eq!(clean("a\r\nb\tc\u{0}"), "a\nb c ");
         assert_eq!(clean(&"x".repeat(5000)).len(), TEXT_MOST);
+    }
+
+    /// Utility: all screens, or only some of them.
+    #[test]
+    fn some_screens_can_stay_awake() {
+        let (here, k) = (["A".to_string(), "B".into(), "C".into()], |d: &Desktop| d.idle_off.clone());
+        let mut d = Desktop::default();
+        assert!(d.awake_here(&here).is_empty(), "all of them at first");
+        d.idle_off = vec!["Z".into()];
+        d.toggle_idle("B", &here);
+        assert_eq!(k(&d), ["B", "Z"], "one that is not connected is remembered");
+        d.toggle_idle("A", &here);
+        d.toggle_idle("C", &here);
+        assert_eq!(d.awake_here(&here), ["A", "B"], "the last one goes on being idle");
+        d.toggle_idle("B", &here);
+        assert_eq!(k(&d), ["A", "Z"]);
+        // Only those that stay awake are connected now.
+        assert_eq!(d.awake_here(&here[..1]), [] as [String; 0]);
+        d.idle_off = vec!["B".into(), "A".into()];
+        assert_eq!(d.awake_here(&here[..2]), ["B"]);
+        assert!(d.awake_here(&[]).is_empty());
     }
 }

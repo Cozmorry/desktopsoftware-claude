@@ -25,7 +25,7 @@ use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Shape};
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::Edge;
 use smooth_core::layout::input_bounds;
-use smooth_core::notch::{self as core, arrange, Activity, Look, Places, Scene, Screens, View};
+use smooth_core::notch::{self as core, arrange, Activity, Berth, Look, Places, Scene, Screens, Side, View};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::batteries::{Device, Kind};
@@ -205,11 +205,6 @@ struct Piece {
     s: Surface,
 }
 
-/// What stays free around the largest form, for shadows and for going a little too far.
-const AROUND: f32 = 44.0;
-/// How far below the bar it floats, if that is at the top as well.
-const BELOW: f32 = 6.0;
-
 struct Pane {
     m: Monitor,
     /// Pixels for one unit.
@@ -217,7 +212,8 @@ struct Pane {
     ctx: Ctx,
     /// The window, in pixels of the desktop.
     at: (i32, i32, i32, i32),
-    /// The bar is at the top there: it floats below that instead of hanging from the edge.
+    /// The edge it is at, and where. It floats there, or hangs from it.
+    berth: Berth,
     floats: bool,
     show: isize,
     input: isize,
@@ -260,14 +256,11 @@ fn style(gfx: &Rc<Gfx>, st: &State, k: f32, m: &Monitor, at: (i32, i32, i32, i32
 }
 
 impl Pane {
-    fn new(gfx: &Rc<Gfx>, st: &State, m: &Monitor, floats: bool, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<Pane> {
+    fn new(gfx: &Rc<Gfx>, st: &State, m: &Monitor, bar: Option<Edge>, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<Pane> {
         let k = scale_of(st, m);
-        // Its bubbles push the pill to the left, and it stays in the middle all the same.
-        let w = (((core::MOST.0 + 2.0 * (AROUND + 2.0 * (core::HIGH + core::GAP))) * k).ceil() as i32).min(m.w);
-        let h = (((core::MOST.1 + AROUND + BELOW) * k).ceil() as i32).min(m.h);
-        // Below the bar the window begins where that ends, so it comes out from behind it.
-        let y = if floats { (layout::STRIP * crate::overlay::scale_of(st, m)).round() as i32 } else { 0 };
-        let at = (m.x + (m.w - w) / 2, m.y + y, w, h);
+        let berth = berth(st, m, bar);
+        let (at, floats) = (berth.at, berth.floats());
+        let (w, h) = (at.2, at.3);
         let (show, input) = win::pair(at.0, at.1, w, h)?;
         let made = || -> Result<Pane> {
             let c = &gfx.compositor;
@@ -280,6 +273,7 @@ impl Pane {
                 k,
                 ctx: Ctx { apps: 0, monitor: m.id, w: w as f32 / k, h: h as f32 / k },
                 at,
+                berth,
                 floats,
                 show,
                 input,
@@ -359,7 +353,7 @@ impl Pane {
         let sh = gfx.shared.clone();
         let what = What::Notch(face);
         let beside = if view.has_bubbles() { st.notch.places.beside(open.and_then(Tab::activity)) } else { vec![] };
-        let g = arrange(view::size(st, &sh, &face), beside.len(), view::beside(st, &face), self.ctx.w, if self.floats { BELOW } else { 0.0 });
+        let g = arrange(view::size(st, &sh, &face), beside.len(), view::beside(st, &face), &self.berth);
         let cx = Cx { gfx, st, motion, ctx: self.ctx, scale: self.k, lens: &self.lens };
         let turned = self.gone.take().is_some();
         let hidden = self.main.is_none();
@@ -375,7 +369,7 @@ impl Pane {
                 (p.what, p.facts) = (face, facts);
                 hang(&p.s, self.floats, self.k)?;
             }
-            None => self.main = Some(come(&cx, &self.style, &self.root, self.at, face, facts, g.main, self.floats)?),
+            None => self.main = Some(come(&cx, &self.style, &self.root, &self.berth, face, facts, g.main)?),
         }
         let mut old = std::mem::take(&mut self.bubbles);
         for (a, r) in beside.into_iter().zip(g.bubbles) {
@@ -389,11 +383,11 @@ impl Pane {
                     p.facts = facts;
                     self.bubbles.push((a, p));
                 }
-                None => self.bubbles.push((a, come(&cx, &self.style, &self.root, self.at, face, facts, r, self.floats)?)),
+                None => self.bubbles.push((a, come(&cx, &self.style, &self.root, &self.berth, face, facts, r)?)),
             }
         }
         for (_, p) in old {
-            let t = rise(&p.s, motion, self.k)?;
+            let t = rise(&p.s, motion, self.k, &self.berth)?;
             self.leaving.push((p.s, t));
         }
         self.mask();
@@ -409,7 +403,7 @@ impl Pane {
         }
         let mut last = Instant::now();
         for (_, s) in self.parts() {
-            last = last.max(rise(s, motion, self.k)?);
+            last = last.max(rise(s, motion, self.k, &self.berth)?);
         }
         self.gone = Some(last);
         Ok(())
@@ -427,8 +421,8 @@ impl Pane {
             }
         }
         if v.is_empty() && self.listens {
-            let (l, r) = core::doorstep(self.at.2, k);
-            v.push((l, 0, r, 1, 0));
+            let (l, t, r, b) = self.berth.doorstep(k);
+            v.push((l, t, r, b, 0));
         }
         if v == self.region {
             return;
@@ -446,6 +440,13 @@ impl Pane {
             }
         }
         self.region = v;
+    }
+    /// Somebody drags it: the windows go along as they are.
+    fn carry(&mut self, x: i32, y: i32) {
+        (self.at.0, self.at.1) = (x, y);
+        win::place(self.show, x, y, self.at.2, self.at.3);
+        let b = self.bounds;
+        win::place(self.input, x + b.0, y + b.1, b.2, b.3);
     }
     fn raise(&self) {
         if self.main.is_some() {
@@ -497,13 +498,21 @@ impl Drop for Pane {
 pub fn scale_of(st: &State, m: &Monitor) -> f32 {
     m.scale * st.cfg.general.size.factor() * st.cfg.notch.size
 }
+/// `bar`: the edge a bar of ours is at on that screen. It begins where that ends, so it comes out from behind it.
+fn berth(st: &State, m: &Monitor, bar: Option<Edge>) -> Berth {
+    let n = &st.cfg.notch;
+    let strip = bar.map_or(0, |_| (layout::STRIP * crate::overlay::scale_of(st, m)).round() as i32).min(m.h / 3);
+    let area = (m.x, m.y + if bar == Some(Edge::Top) { strip } else { 0 }, m.w, m.h - strip);
+    let there = matches!((n.side, bar), (Side::Top, Some(Edge::Top)) | (Side::Bottom, Some(Edge::Bottom)));
+    Berth::new(area, n.side, n.upright(), n.along, scale_of(st, m), there)
+}
 /// The glass goes on above the edge, further than it ever swings.
 fn hang(s: &Surface, floats: bool, k: f32) -> Result<()> {
     s.glass.hang(if floats { 0.0 } else { (crate::views::radius(&s.what, s.rect.h) + 24.0) * k })
 }
 /// A new part comes down over the edge.
-#[allow(clippy::too_many_arguments)]
-fn come(cx: &Cx, style: &GlassStyle, root: &ContainerVisual, at: (i32, i32, i32, i32), face: Face, facts: String, r: Rect, floats: bool) -> Result<Piece> {
+fn come(cx: &Cx, style: &GlassStyle, root: &ContainerVisual, berth: &Berth, face: Face, facts: String, r: Rect) -> Result<Piece> {
+    let (at, floats) = (berth.at, berth.floats());
     let s = Surface::new(cx, style, (at.2 as f32, at.3 as f32), &What::Notch(face), r, (0.5, 0.0))?;
     hang(&s, floats, cx.scale)?;
     if !floats && cx.st.cfg.notch.look == Look::Black && !matches!(face, Face::Bubble(_)) {
@@ -513,18 +522,20 @@ fn come(cx: &Cx, style: &GlassStyle, root: &ContainerVisual, at: (i32, i32, i32,
     root.Children()?.InsertAtBottom(&s.glass.root)?;
     let to = s.glass.target();
     if cx.motion.island().is_some() {
-        s.glass.move_to(above(to, cx.scale), None)?;
+        s.glass.move_to(beyond(to, cx.scale, berth), None)?;
     }
     s.glass.show()?;
     s.glass.move_to(to, cx.motion.island())?;
     Ok(Piece { what: face, facts, s })
 }
-fn above(s: Shape, k: f32) -> Shape {
-    Shape { rect: rect(s.rect.x, -s.rect.h - 14.0 * k, s.rect.w, s.rect.h), ..s }
+fn beyond(s: Shape, k: f32, berth: &Berth) -> Shape {
+    let r = s.rect;
+    let to = berth.away(rect(r.x / k, r.y / k, r.w / k, r.h / k));
+    Shape { rect: rect(to.x * k, to.y * k, r.w, r.h), ..s }
 }
 /// Go back over the edge. Says when nothing of it is left to see.
-fn rise(s: &Surface, motion: Motion, k: f32) -> Result<Instant> {
-    s.glass.move_to(above(s.glass.target(), k), motion.retreat())?;
+fn rise(s: &Surface, motion: Motion, k: f32, berth: &Berth) -> Result<Instant> {
+    s.glass.move_to(beyond(s.glass.target(), k, berth), motion.retreat())?;
     let now = Instant::now();
     Ok(now + s.glass.left(now))
 }
@@ -540,11 +551,23 @@ struct Held {
     slide: Option<(Slide, Rect)>,
 }
 
+/// The mouse or a finger has it, and may take it to another edge.
+struct Grip {
+    win: isize,
+    /// Where that came down, and where the window was then.
+    from: (i32, i32),
+    at: (i32, i32),
+    going: bool,
+}
+/// How far that has to go until it is meant, in units.
+const DRAG: f32 = 9.0;
+
 #[derive(Default)]
 pub struct Notch {
     panes: Vec<Pane>,
     hover: Option<(isize, Part, Option<Place>)>,
     held: Option<Held>,
+    grip: Option<Grip>,
     /// The pointer has rested on it long enough then: this opens.
     opens: Option<(Instant, isize, Wish)>,
     /// The pointer has left it: it closes then.
@@ -658,11 +681,17 @@ impl App {
     /// A second hand is needed: something with seconds on it can be seen.
     pub fn notch_counts(&self) -> bool {
         let n = &self.st.notch;
-        self.notch.seen() && (n.open == Some(Tab::One(Activity::Music)) && view::track(&self.st).is_some_and(|t| t.playing) || self.st.voice.is_some() && n.places.all().any(|a| a == Activity::Voice) && (n.open.is_some() || view::pill(&self.st, Instant::now()) == Face::Pill))
+        self.notch.seen()
+            && (n.open == Some(Tab::One(Activity::Music)) && view::track(&self.st).is_some_and(|t| t.playing)
+                || self.st.voice.is_some() && n.places.all().any(|a| a == Activity::Voice) && (n.open.is_some() || view::pill(&self.st, Instant::now()) == Face::Pill))
     }
     /// Utility: the card with the song is open: it can be made louder there.
     pub fn notch_plays(&self) -> bool {
         self.notch.seen() && self.st.notch.open == Some(Tab::One(Activity::Music)) && view::track(&self.st).is_some()
+    }
+    /// Utility: the words of a song can be seen in it, or their line in the pill.
+    pub fn notch_sings(&self) -> bool {
+        self.notch.seen() && self.st.notch.places.all().any(|a| a == Activity::Music)
     }
     /// Utility: somebody holds a slider that says how loud something is.
     pub fn notch_slides(&self) -> bool {
@@ -696,9 +725,9 @@ impl App {
     }
     /// Have windows on the right screens, and nowhere else.
     pub fn notch_sync(&mut self) {
-        let top = self.st.cfg.bar.edge == Edge::Top;
-        let want: Vec<(Monitor, bool)> = self.notch_screens().into_iter().map(|m| (m.clone(), top && self.screen(m.id).is_some())).collect();
-        let fits = |p: &Pane, (m, floats): &(Monitor, bool), st: &State| p.m == *m && p.floats == *floats && (p.k - scale_of(st, m)).abs() < 1e-3;
+        let edge = self.st.cfg.bar.edge;
+        let want: Vec<(Monitor, Option<Edge>)> = self.notch_screens().into_iter().map(|m| (m.clone(), self.screen(m.id).map(|_| edge))).collect();
+        let fits = |p: &Pane, (m, bar): &(Monitor, Option<Edge>), st: &State| p.m == *m && p.berth == berth(st, m, *bar) && (p.k - scale_of(st, m)).abs() < 1e-3;
         if self.notch.panes.len() == want.len() && self.notch.panes.iter().zip(&want).all(|(p, w)| fits(p, w, &self.st)) {
             return;
         }
@@ -713,7 +742,7 @@ impl App {
             }
         });
         drop(old);
-        (self.notch.hover, self.notch.held, self.notch.opens, self.notch.peeks) = (None, None, None, None);
+        (self.notch.hover, self.notch.held, self.notch.opens, self.notch.peeks, self.notch.grip) = (None, None, None, None, None);
         self.notch_look();
     }
     /// Without transparency in Windows it is a plain colour, and some glass is made of the wallpaper.
@@ -801,12 +830,11 @@ impl App {
         let waits = self.notch.from.is_some_and(|t| t > now);
         let (gfx, motion, game, awake) = (self.gfx.clone(), self.motion, self.game, self.awake());
         let cfg = self.st.cfg.notch.clone();
-        let top = self.st.cfg.bar.edge == Edge::Top;
         self.in_black(|a| {
             for i in 0..a.notch.panes.len() {
                 let id = a.notch.panes[i].m.id;
                 let panel = a.shown.panel.as_ref().filter(|p| p.monitor == id);
-                let (full, floats) = (a.notch.panes[i].full, a.notch.panes[i].floats);
+                let (full, bar) = (a.notch.panes[i].full, a.notch.panes[i].berth.bar);
                 let mut scene = Scene {
                     ringing: a.st.notch.ringing().is_some(),
                     open: a.st.notch.open.is_some() && a.st.notch.on == id,
@@ -817,13 +845,13 @@ impl App {
                     games: cfg.games,
                     full,
                     game: game && full,
-                    // The panels of a bar at the top grow down from there.
-                    taken: panel.is_some_and(|p| top || p.what == What::Switcher) || a.screen(id).is_some_and(|s| s.staged()),
+                    // The panels of a bar at the same edge grow from there.
+                    taken: panel.is_some_and(|p| bar || p.what == What::Switcher) || a.screen(id).is_some_and(|s| s.staged()),
                 };
                 if waits || off || !awake {
                     scene = Scene { full: true, game: true, ..Default::default() };
                 }
-                let listens = cfg.hover && cfg.on && awake && !full && !scene.taken && !floats && !waits && a.notch.peeks.is_none_or(|p| p.1 != id);
+                let listens = cfg.hover && cfg.on && awake && !full && !scene.taken && !bar && !waits && a.notch.peeks.is_none_or(|p| p.1 != id);
                 let ok = a.notch.panes[i].refresh(&gfx, &a.st, motion, scene, listens);
                 if ok.is_err() && a.gfx.recover() {
                     // Everything has to be painted again.
@@ -978,6 +1006,7 @@ impl App {
         self.dirty |= topic::VIEW;
     }
     fn notch_close(&mut self) {
+        self.later(Tick::Trim, 5000);
         let (was, grown) = (self.st.notch.open.take(), std::mem::take(&mut self.st.notch.grown));
         if was == Some(Tab::One(Activity::Messages)) || grown {
             // Somebody has read them.
@@ -1087,8 +1116,8 @@ impl App {
             let (x, y) = self.pointer();
             let p = self.notch.panes.iter().find(|p| p.m.id == id);
             let there = p.is_some_and(|p| {
-                let (l, r) = core::doorstep(p.at.2, p.k);
-                (p.at.0 + l..p.at.0 + r).contains(&x) && (p.m.y..p.m.y + 2).contains(&y)
+                let (l, t, r, b) = p.berth.doorstep(p.k);
+                (p.at.0 + l - 1..p.at.0 + r + 1).contains(&x) && (p.at.1 + t - 1..p.at.1 + b + 1).contains(&y)
             });
             self.notch.shy |= clicked() || self.notch.keyed.is_some();
             if !there {
@@ -1158,7 +1187,10 @@ impl App {
                     self.volume(steps);
                 }
             }
-            Ev::Lost if self.notch.held.is_some() && !win::captured() => self.notch_drop(),
+            Ev::Lost if (self.notch.held.is_some() || self.notch.grip.is_some()) && !win::captured() => {
+                self.notch_drop();
+                self.notch_land();
+            }
             Ev::Escape(h) if ours(h) => {
                 self.notch_close();
                 (self.notch.shy, self.notch.peeks) = (true, Some((Instant::now() + AGAIN, self.st.notch.on)));
@@ -1178,6 +1210,9 @@ impl App {
         self.last = (x, y);
         win::text_cursor(false);
         let Some(n) = self.notch.index(h) else { return };
+        if self.notch_haul(n, x, y) {
+            return;
+        }
         let id = self.notch.panes[n].m.id;
         if self.notch.panes[n].main.is_none() || self.notch.panes[n].gone.is_some() {
             // At the edge: out of the way at once, and see whether the pointer stays.
@@ -1196,6 +1231,40 @@ impl App {
         self.notch.closes = None;
         let hit = self.notch.panes[n].hit(x, y);
         self.notch_hover(hit.map(|(p, at)| (h, p, at)));
+    }
+    /// It goes along with whoever holds it. `false`: nobody does, or it is only a press so far.
+    fn notch_haul(&mut self, n: usize, x: i32, y: i32) -> bool {
+        let slides = self.notch.held.as_ref().is_some_and(|h| h.slide.is_some());
+        let k = self.notch.panes[n].k;
+        let Some(g) = self.notch.grip.as_mut().filter(|g| !slides && g.win == self.notch.panes[n].input) else { return false };
+        let (dx, dy) = (x - g.from.0, y - g.from.1);
+        if !g.going && (dx as f32).hypot(dy as f32) <= DRAG * k {
+            return false;
+        }
+        let to = (g.at.0 + dx, g.at.1 + dy);
+        if !std::mem::replace(&mut g.going, true) {
+            // What was pressed is not meant.
+            self.notch_drop();
+            (self.notch.opens, self.notch.closes) = (None, None);
+        }
+        self.notch.panes[n].carry(to.0, to.1);
+        true
+    }
+    /// It was let go: from there to the nearest edge, where it stays from now on.
+    fn notch_land(&mut self) {
+        let Some(g) = self.notch.grip.take().filter(|g| g.going) else { return };
+        let Some(p) = self.notch.index(g.win).map(|n| &self.notch.panes[n]) else { return };
+        let main = p.main.as_ref().map_or(rect(0.0, 0.0, 0.0, 0.0), |m| m.s.rect);
+        let mid = (p.at.0 + (main.cx() * p.k) as i32, p.at.1 + (main.cy() * p.k) as i32);
+        // The screen the pointer is on; at its edge the middle of the pill may be beside it.
+        let here = util::monitor_at(self.last.0, self.last.1);
+        let m = util::monitors().into_iter().find(|m| m.id == here).unwrap_or_else(|| p.m.clone());
+        let (side, along) = core::nearest((m.x, m.y, m.w, m.h), mid);
+        self.act(Act::Set(Rc::new(move |c| (c.notch.side, c.notch.along) = (side, along))), At { monitor: m.id, slot: Slot::Pop, from: main, x: 0.0, y: 0.0 });
+        // Its windows are somewhere on the screen now. It comes out of the new edge with new ones.
+        self.notch.panes.clear();
+        (self.notch.sure, self.notch.hover) = (false, None);
+        self.dirty |= topic::VIEW;
     }
     fn notch_hover(&mut self, to: Option<(isize, Part, Option<Place>)>) {
         let was = std::mem::replace(&mut self.notch.hover, to);
@@ -1238,6 +1307,20 @@ impl App {
         self.notch.closes = Some(Instant::now() + LEAVE);
         self.notch_timers(Instant::now());
     }
+    /// What a press there would do.
+    pub fn notch_act_at(&self, h: isize, x: i32, y: i32) -> Option<Act> {
+        let p = &self.notch.panes[self.notch.index(h)?];
+        let (part, place) = p.hit(x, y)?;
+        Some(p.spot(part, place?).map_or(Act::None, |(s, _)| s.act.clone()))
+    }
+    /// The finger is up again. The island stays that long without another one.
+    pub fn notch_untouched(&mut self, h: isize, rests: Duration) {
+        if self.notch.index(h).is_some() && self.notch.held.is_none() {
+            self.notch_hover(None);
+            self.notch.closes = Some(Instant::now() + rests);
+            self.notch_timers(Instant::now());
+        }
+    }
     fn notch_press(&mut self, h: isize, button: Button, x: i32, y: i32) {
         self.notch_moved(h, x, y);
         self.notch.opens = None;
@@ -1245,9 +1328,14 @@ impl App {
             return self.close_menu();
         }
         let Some(n) = self.notch.index(h) else { return };
-        let Some((part, Some(place))) = self.notch.panes[n].hit(x, y) else { return };
-        let Some((spot, r)) = self.notch.panes[n].spot(part, place).map(|(s, r)| (s.clone(), r)) else { return };
+        let Some((part, place)) = self.notch.panes[n].hit(x, y) else { return };
+        if button == Button::Left {
+            let at = self.notch.panes[n].at;
+            self.notch.grip = Some(Grip { win: h, from: (x, y), at: (at.0, at.1), going: false });
+        }
         win::capture(Some(h));
+        let Some(place) = place else { return };
+        let Some((spot, r)) = self.notch.panes[n].spot(part, place).map(|(s, r)| (s.clone(), r)) else { return };
         let slide = match &spot.act {
             Act::Slide(s) if button == Button::Left => Some((s.clone(), r)),
             _ => None,
@@ -1283,6 +1371,7 @@ impl App {
         let held = self.notch.held.as_ref().map(|p| (p.win, p.part, p.place, p.label.clone(), p.button, p.slide.is_some()));
         self.notch_drop();
         win::capture(None);
+        self.notch_land();
         let Some((win, part, place, label, b, slide)) = held else { return };
         let Some(n) = self.notch.index(h).filter(|_| win == h && b == button && !slide) else { return };
         if self.notch.panes[n].hit(x, y) != Some((part, Some(place))) {
@@ -1359,7 +1448,10 @@ impl App {
             VK_RIGHT | VK_DOWN => self.notch_step(1),
             VK_LEFT | VK_UP => self.notch_step(-1),
             VK_RETURN | VK_SPACE => {
-                let at = self.notch.focus.and_then(|(part, place)| self.notch.panes.iter().enumerate().find_map(|(n, p)| p.spot(part, place).filter(|_| p.view == View::Open).map(|(s, r)| (n, s.act.clone(), r))));
+                let at = self
+                    .notch
+                    .focus
+                    .and_then(|(part, place)| self.notch.panes.iter().enumerate().find_map(|(n, p)| p.spot(part, place).filter(|_| p.view == View::Open).map(|(s, r)| (n, s.act.clone(), r))));
                 if let Some((n, act, r)) = at {
                     let name = self.notch_named();
                     self.notch_act(n, act, r);
@@ -1521,7 +1613,7 @@ mod tests {
         // Only music.
         (st.toast, st.code, st.timer, st.agents, st.events, st.own) = (None, None, None, None, vec![], vec![]);
         st.pal = view::palette(&st);
-        let mut p = Pane::new(&gfx, &st, &m, false, false, None).unwrap();
+        let mut p = Pane::new(&gfx, &st, &m, None, false, None).unwrap();
         let go = |p: &mut Pane, st: &mut State, scene: Scene| {
             st.notch.places = Places::of(&view::running(st, Instant::now()));
             st.notch.on = p.m.id;
@@ -1570,13 +1662,34 @@ mod tests {
         rest(&mut p, second);
         assert!(p.main.is_none() && p.bubbles.is_empty() && !visible(p.show), "all of it is gone");
 
+        // At every edge, and somebody drags it a little.
+        for (side, bar) in [(Side::Top, None), (Side::Bottom, Some(Edge::Bottom)), (Side::Left, Some(Edge::Bottom)), (Side::Right, None), (Side::Top, Some(Edge::Top))] {
+            for along in [0.0, 0.3, 1.0] {
+                (st.cfg.notch.side, st.cfg.notch.along) = (side, along);
+                let mut p = Pane::new(&gfx, &st, &m, bar, false, None).unwrap();
+                go(&mut p, &mut st, Scene::default());
+                rest(&mut p, Duration::from_millis(400));
+                let mut r = RECT::default();
+                unsafe { GetWindowRect(hwnd(p.input), &mut r) }.unwrap();
+                assert!(r.left >= m.x && r.top >= m.y && r.right <= m.x + m.w && r.bottom <= m.y + m.h, "{side:?} {along}: {r:?}");
+                let edge = [r.top - m.y, m.y + m.h - r.bottom, r.left - m.x, m.x + m.w - r.right][side as usize];
+                assert!((0..=(m.scale * 90.0) as i32).contains(&edge), "{side:?} {along}: {edge} away from its edge");
+                let main = p.main.as_ref().unwrap().s.rect;
+                let mid = (p.at.0 + (main.cx() * p.k) as i32, p.at.1 + (main.cy() * p.k) as i32);
+                assert_eq!(p.hit(mid.0, mid.1).map(|h| h.0), Some(Part::Main));
+                p.carry(p.at.0 + 25, p.at.1 + 10);
+                assert_eq!(p.hit(mid.0 + 25, mid.1 + 10).map(|h| h.0), Some(Part::Main), "it goes along");
+            }
+        }
+        (st.cfg.notch.side, st.cfg.notch.along) = (Side::Top, 0.5);
+
         // White, so that its outline can be seen on a picture, and on its way.
         if std::env::var_os("SMOOTH_NOTCH_PICTURES").is_some() {
             let mut st = render::demo(false, None, None);
             (st.cfg.notch.on, st.cfg.notch.look) = (true, Look::Glass);
             (st.code, st.agents) = (None, None);
             render::downloads(&mut st, 1);
-            let mut p = Pane::new(&gfx, &st, &m, false, true, None).unwrap();
+            let mut p = Pane::new(&gfx, &st, &m, None, true, None).unwrap();
             go(&mut p, &mut st, Scene::default());
             p.main.as_ref().unwrap().s.glass.flare(6.0, Color::WHITE).unwrap();
             for (n, ms) in [30, 40, 60, 500].into_iter().enumerate() {
@@ -1640,7 +1753,10 @@ mod tests {
             let b = CreateCompatibleBitmap(screen, w, h);
             SelectObject(dc, b.into());
             let _ = PrintWindow(hwnd(p.show), dc, 2);
-            let mut info = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
+            let mut info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() },
+                ..Default::default()
+            };
             let mut bgra = vec![0u8; (w * h * 4) as usize];
             GetDIBits(dc, b, 0, h as u32, Some(bgra.as_mut_ptr() as _), &mut info, DIB_RGB_COLORS);
             eprintln!("{name}: {} bytes are not black", bgra.iter().filter(|x| **x != 0).count());

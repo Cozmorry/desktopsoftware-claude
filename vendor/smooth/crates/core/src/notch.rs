@@ -102,6 +102,28 @@ pub enum Look {
     Glass,
 }
 
+/// The edge of the screen it is at.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Side {
+    #[default]
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+/// Wide as the first one was, or tall, with everything one below the other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Form {
+    /// Along its edge: tall at the left and the right.
+    #[default]
+    Auto,
+    Wide,
+    Tall,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Notch {
@@ -121,10 +143,29 @@ pub struct Notch {
     pub small: Small,
     pub look: Look,
     pub size: f32,
+    pub side: Side,
+    pub form: Form,
+    /// Where along that edge, from the left or from above: 0 to 1.
+    pub along: f32,
 }
 impl Default for Notch {
     fn default() -> Self {
-        Self { on: false, show: Activity::ALL.to_vec(), screens: Screens::Main, when: When::Running, seconds: 10, hover: true, bar_too: false, games: false, small: Small::Icons, look: Look::Black, size: 1.0 }
+        Self {
+            on: false,
+            show: Activity::ALL.to_vec(),
+            screens: Screens::Main,
+            when: When::Running,
+            seconds: 10,
+            hover: true,
+            bar_too: false,
+            games: false,
+            small: Small::Icons,
+            look: Look::Black,
+            size: 1.0,
+            side: Side::Top,
+            form: Form::Auto,
+            along: 0.5,
+        }
     }
 }
 /// A newer version may know more of them. What this one does not know is left out, and the rest stays.
@@ -143,6 +184,13 @@ fn known<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Activity>, D::Error> {
     Ok(all.into_iter().filter_map(known).collect())
 }
 impl Notch {
+    pub fn upright(&self) -> bool {
+        match self.form {
+            Form::Auto => matches!(self.side, Side::Left | Side::Right),
+            Form::Wide => false,
+            Form::Tall => true,
+        }
+    }
     pub const SIZE: (f32, f32) = (0.8, 1.4);
     pub const SECONDS: (u32, u32) = (3, 60);
     pub fn repair(&mut self) {
@@ -151,6 +199,7 @@ impl Notch {
         self.show.retain(|a| seen.insert(*a));
         self.show.sort();
         self.size = if self.size.is_finite() { self.size.clamp(Self::SIZE.0, Self::SIZE.1) } else { 1.0 };
+        self.along = if self.along.is_finite() { self.along.clamp(0.0, 1.0) } else { 0.5 };
     }
     /// Is this to be seen in it?
     pub fn shows(&self, a: Activity) -> bool {
@@ -294,6 +343,100 @@ const MARGIN: f32 = 12.0;
 pub const ROUND: f32 = 15.0;
 /// No form of it is larger.
 pub const MOST: (f32, f32) = (586.0, 250.0);
+/// Upright the pill is this wide, and the largest cards are tall instead of wide.
+pub const UPRIGHT: f32 = 40.0;
+pub const TALL: (f32, f32) = (244.0, 452.0);
+
+/// What stays free around the largest form, for shadows and for going a little too far.
+const AROUND: f32 = 44.0;
+/// How far from the edge it floats, where it does not hang from it.
+const BELOW: f32 = 6.0;
+
+/// Where it belongs on one screen: its window, and where in that the edge is. Only at the upper edge, without a bar there,
+/// it hangs from the edge; everywhere else it floats beside it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Berth {
+    pub side: Side,
+    /// The bar has that edge, so that does not call it.
+    pub bar: bool,
+    /// The window, in pixels of the desktop: `x, y, w, h`.
+    pub at: (i32, i32, i32, i32),
+    /// The middle of the pill, and the size of the window, in units.
+    mid: (f32, f32),
+    size: (f32, f32),
+}
+impl Berth {
+    /// `area`: of the screen, without the bar. `k`: pixels for a unit. `tall`: may it stand upright there?
+    pub fn new((x, y, w, h): (i32, i32, i32, i32), side: Side, tall: bool, along: f32, k: f32, bar: bool) -> Berth {
+        let beside = 2.0 * (HIGH + GAP);
+        let most = if tall { TALL.1 } else { MOST.1 };
+        let (wide, high) = match side {
+            // Its bubbles push the pill to the left, and it stays in the middle all the same.
+            Side::Top | Side::Bottom => (MOST.0 + 2.0 * (AROUND + beside), most + AROUND + BELOW),
+            Side::Left | Side::Right => (MOST.0 + AROUND + BELOW, most + 2.0 * AROUND + 2.0 * (UPRIGHT + GAP)),
+        };
+        let (wide, high) = (((wide * k).ceil() as i32).min(w), ((high * k).ceil() as i32).min(h));
+        // As far along as asked, and on the screen in any case.
+        let place = |from: i32, room: i32, size: i32| {
+            let mid = from + (room as f32 * along) as i32;
+            let at = (mid - size / 2).clamp(from, from + (room - size).max(0));
+            (at, (mid - at) as f32 / k)
+        };
+        let ((left, mx), (top, my)) = (place(x, w, wide), place(y, h, high));
+        let at = match side {
+            Side::Top => (left, y),
+            Side::Bottom => (left, y + h - high),
+            Side::Left => (x, top),
+            Side::Right => (x + w - wide, top),
+        };
+        Berth { side, bar, at: (at.0, at.1, wide, high), mid: (mx, my), size: (wide as f32 / k, high as f32 / k) }
+    }
+    /// Hanging from the middle of an upper edge that is `w` wide, for a picture of it.
+    pub fn plain(w: f32) -> Berth {
+        Berth { side: Side::Top, bar: false, at: (0, 0, w as i32, 0), mid: (w / 2.0, 0.0), size: (w, 0.0) }
+    }
+    pub fn floats(&self) -> bool {
+        self.bar || self.side != Side::Top
+    }
+    /// The same as `r`, but over the edge and out of sight.
+    pub fn away(&self, r: Rect) -> Rect {
+        const FAR: f32 = 14.0;
+        match self.side {
+            Side::Top => rect(r.x, -r.h - FAR, r.w, r.h),
+            Side::Bottom => rect(r.x, self.size.1 + FAR, r.w, r.h),
+            Side::Left => rect(-r.w - FAR, r.y, r.w, r.h),
+            Side::Right => rect(self.size.0 + FAR, r.y, r.w, r.h),
+        }
+    }
+    /// Where the pointer calls it while it is away: a line of one pixel at the edge, as `left, top, right, bottom` in pixels
+    /// of the window.
+    pub fn doorstep(&self, k: f32) -> (i32, i32, i32, i32) {
+        let (w, h) = (self.at.2, self.at.3);
+        let part = |mid: f32, long: i32| {
+            let half = ((110.0 * k) as i32).min(long / 6).max(1);
+            let mid = (mid * k).round() as i32;
+            ((mid - half).max(0), (mid + half).min(long))
+        };
+        let ((l, r), (t, b)) = (part(self.mid.0, w), part(self.mid.1, h));
+        match self.side {
+            Side::Top => (l, 0, r, 1),
+            Side::Bottom => (l, h - 1, r, h),
+            Side::Left => (0, t, 1, b),
+            Side::Right => (w - 1, t, w, b),
+        }
+    }
+}
+/// The edge of a screen that is nearest to a point, and how far along. Close to the middle means the middle.
+pub fn nearest((x, y, w, h): (i32, i32, i32, i32), (px, py): (i32, i32)) -> (Side, f32) {
+    let (l, t) = ((px - x).max(0), (py - y).max(0));
+    let (r, b) = ((x + w - px).max(0), (y + h - py).max(0));
+    let side = [(t, Side::Top), (b, Side::Bottom), (l, Side::Left), (r, Side::Right)].into_iter().min_by_key(|s| s.0).map_or(Side::Top, |s| s.1);
+    let along = match side {
+        Side::Top | Side::Bottom => l as f32 / w.max(1) as f32,
+        Side::Left | Side::Right => t as f32 / h.max(1) as f32,
+    };
+    (side, if (along - 0.5).abs() < 0.02 { 0.5 } else { along.clamp(0.0, 1.0) })
+}
 
 /// Everything in its place, for a screen `w` wide.
 #[derive(Clone, Debug, PartialEq)]
@@ -301,23 +444,40 @@ pub struct Group {
     pub main: Rect,
     pub bubbles: Vec<Rect>,
 }
-/// `size`: of the form it has now. The pill and its bubbles together have the middle of the screen, and whatever the pill
-/// turns into keeps the middle of the pill. `high`: of a bubble, `y`: the edge it hangs from.
-pub fn arrange(size: (f32, f32), bubbles: usize, high: f32, w: f32, y: f32) -> Group {
+/// `size`: of the form it has now. At the upper and the lower edge the pill and its bubbles together have the middle, and
+/// whatever the pill turns into keeps the middle of the pill. `high`: of a bubble.
+pub fn arrange(size: (f32, f32), bubbles: usize, high: f32, on: &Berth) -> Group {
     let beside = |n: usize| n as f32 * (high + GAP);
-    let middle = w / 2.0 - beside(bubbles) / 2.0;
+    let (w, h) = on.size;
     // Whole units, so that text stays sharp.
-    let x = (middle - size.0 / 2.0).round();
-    let x = x.min(w - MARGIN - beside(bubbles) - size.0).max(MARGIN);
-    let main = rect(x, y, size.0, size.1);
-    let bubbles = (0..bubbles).map(|n| rect(main.right() + GAP + beside(n), y, high, high)).collect();
-    Group { main, bubbles }
-}
-
-/// Where the pointer calls it while it is away: the middle of the upper edge. Pixels of the screen, `w` wide.
-pub fn doorstep(w: i32, scale: f32) -> (i32, i32) {
-    let half = ((110.0 * scale) as i32).min(w / 6).max(1);
-    (w / 2 - half, w / 2 + half)
+    let within = |at: f32, room: f32| at.round().min(room - MARGIN).max(MARGIN);
+    let main = match on.side {
+        Side::Top | Side::Bottom => {
+            let middle = on.mid.0 - beside(bubbles) / 2.0;
+            let x = within(middle - size.0 / 2.0, w - beside(bubbles) - size.0);
+            rect(
+                x,
+                if on.side == Side::Bottom {
+                    (h - BELOW - size.1).round()
+                } else if on.bar {
+                    BELOW
+                } else {
+                    0.0
+                },
+                size.0,
+                size.1,
+            )
+        }
+        side => rect(if side == Side::Left { BELOW } else { (w - BELOW - size.0).round() }, within(on.mid.1 - (size.1 + beside(bubbles)) / 2.0, h - beside(bubbles) - size.1), size.0, size.1),
+    };
+    let bubbles = (0..bubbles).map(|n| match on.side {
+        Side::Top => rect(main.right() + GAP + beside(n), main.y, high, high),
+        Side::Bottom => rect(main.right() + GAP + beside(n), main.bottom() - high, high, high),
+        // Below it, at the same edge.
+        Side::Left => rect(main.x, main.bottom() + GAP + beside(n), high, high),
+        Side::Right => rect(main.right() - high, main.bottom() + GAP + beside(n), high, high),
+    });
+    Group { main, bubbles: bubbles.collect() }
 }
 
 /// Something that goes on, by a name of its own.
@@ -492,11 +652,11 @@ mod tests {
     fn it_stands_in_the_middle_and_keeps_its_own() {
         let (pill, w) = (236.0, 1920.0);
         for n in 0..=2 {
-            let g = arrange((pill, HIGH), n, HIGH, w, 0.0);
+            let g = arrange((pill, HIGH), n, HIGH, &Berth::plain(w));
             let right = g.bubbles.last().map_or(g.main.right(), Rect::right);
             assert!(((g.main.x + right) / 2.0 - w / 2.0).abs() <= 1.0, "{n} bubbles");
             // It opens and closes around the same middle.
-            let open = arrange((560.0, 160.0), n, HIGH, w, 0.0);
+            let open = arrange((560.0, 160.0), n, HIGH, &Berth::plain(w));
             assert!((open.main.cx() - g.main.cx()).abs() <= 1.0);
             assert_eq!(open.main.y, 0.0);
             for v in [&g, &open] {
@@ -511,20 +671,77 @@ mod tests {
     #[test]
     fn it_stays_on_a_narrow_screen() {
         for w in [600.0, 640.0, 800.0] {
-            let g = arrange(MOST, 2, HIGH, w, 0.0);
+            let g = arrange(MOST, 2, HIGH, &Berth::plain(w));
             assert!(g.main.x >= MARGIN, "{g:?} on {w}");
         }
-        let g = arrange(MOST, 2, HIGH, 700.0, 0.0);
+        let g = arrange(MOST, 2, HIGH, &Berth::plain(700.0));
         assert!(g.bubbles[1].right() <= 700.0 - MARGIN + 0.5);
     }
+    const SCREEN: (i32, i32, i32, i32) = (1920, 0, 1920, 1032);
+    const SIDES: [Side; 4] = [Side::Top, Side::Bottom, Side::Left, Side::Right];
     #[test]
-    fn the_pointer_calls_it_in_the_middle_only() {
-        assert_eq!(doorstep(1920, 1.0), (850, 1070));
-        assert_eq!(doorstep(3840, 2.0), (1700, 2140));
-        let (l, r) = doorstep(600, 2.0);
-        assert!(l >= 200 && r <= 400, "{l} {r}");
+    fn it_stands_upright_along_the_sides_or_where_the_user_says() {
+        let at = |side, form| Notch { side, form, ..Notch::default() }.upright();
+        assert_eq!(SIDES.map(|s| at(s, Form::Auto)), [false, false, true, true]);
+        assert!(SIDES.iter().all(|s| at(*s, Form::Tall) && !at(*s, Form::Wide)));
     }
-
+    #[test]
+    fn it_can_be_anywhere_along_an_edge_and_never_leaves_the_screen() {
+        for side in SIDES {
+            for along in [0.0, 0.1, 0.5, 0.93, 1.0] {
+                for k in [0.8, 1.0, 1.75] {
+                    let b = Berth::new(SCREEN, side, true, along, k, false);
+                    let (x, y, w, h) = b.at;
+                    assert!(x >= 1920 && y >= 0 && x + w <= 3840 && y + h <= 1032, "{side:?} {along} {k}");
+                    for (size, bubbles) in [((90.0, LITTLE), 0), ((90.0, LITTLE), 2), ((560.0, 240.0), 2), ((UPRIGHT, 120.0), 2), (TALL, 2)] {
+                        let g = arrange(size, bubbles, LITTLE, &b);
+                        for r in g.bubbles.iter().chain([&g.main]) {
+                            assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() * k <= w as f32 + 1.0 && r.bottom() * k <= h as f32 + 1.0, "{side:?} {along} {k}: {r:?}");
+                        }
+                        // At its edge.
+                        let gap = [g.main.y, h as f32 / k - g.main.bottom(), g.main.x, w as f32 / k - g.main.right()][side as usize];
+                        assert!((-0.6..=BELOW + 0.6).contains(&gap), "{side:?}: {gap}");
+                        // The bubbles never lie on it.
+                        assert!(g.bubbles.iter().all(|b| b.x >= g.main.right() || b.y >= g.main.bottom()), "{side:?}: {g:?}");
+                        // And out of sight when it goes.
+                        let o = b.away(g.main);
+                        assert!(o.bottom() <= 0.0 || o.right() <= 0.0 || o.x * k >= w as f32 || o.y * k >= h as f32);
+                    }
+                }
+            }
+        }
+        // To the left of the buttons of a maximised window, say.
+        let b = Berth::new(SCREEN, Side::Top, false, 0.25, 1.0, false);
+        let g = arrange((90.0, LITTLE), 0, LITTLE, &b);
+        assert!((b.at.0 as f32 + g.main.cx() - (1920.0 + 480.0)).abs() <= 1.0);
+    }
+    #[test]
+    fn the_pointer_calls_it_where_it_is() {
+        let door = |side, along, k| Berth::new((0, 0, 1920, 1080), side, false, along, k, false).doorstep(k);
+        let b = Berth::new((0, 0, 1920, 1080), Side::Top, false, 0.5, 1.0, false);
+        let (l, t, r, low) = b.doorstep(1.0);
+        assert_eq!((b.at.0 + l, t, b.at.0 + r, low), (850, 0, 1070, 1), "one pixel high, in the middle");
+        let (l, t, r, b) = door(Side::Left, 0.5, 1.0);
+        assert_eq!((l, r), (0, 1));
+        assert!(b - t > 100);
+        for side in SIDES {
+            for along in [0.0, 1.0] {
+                let (l, t, r, b) = door(side, along, 1.5);
+                assert!(r > l && b > t && (r - l == 1 || b - t == 1), "{side:?}");
+            }
+        }
+    }
+    #[test]
+    fn it_goes_to_the_edge_it_was_dropped_at() {
+        assert_eq!(nearest(SCREEN, (1920 + 400, 60)), (Side::Top, 400.0 / 1920.0));
+        assert_eq!(nearest(SCREEN, (1920 + 965, 1000)), (Side::Bottom, 0.5), "close to the middle is the middle");
+        assert_eq!(nearest(SCREEN, (1930, 700)).0, Side::Left);
+        assert_eq!(nearest(SCREEN, (3839, 258)), (Side::Right, 0.25));
+        assert_eq!(nearest(SCREEN, (100, -50)).1, 0.0, "also from beside the screen");
+        let mut n = Notch { along: f32::NAN, ..Default::default() };
+        n.repair();
+        assert_eq!(n.along, 0.5);
+    }
     #[test]
     fn what_is_shown_leaves_the_bar_and_comes_back() {
         let mut n = Notch::default();

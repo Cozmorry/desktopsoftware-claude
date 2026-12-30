@@ -9,6 +9,7 @@ use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
 use smooth_core::notch::Activity;
 use smooth_core::release::{Release, Version};
+use smooth_core::start::{Drag, Folder, StartPins, Tile, Used};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
 use smooth_core::tasks::Task;
@@ -26,6 +27,8 @@ use std::time::{Duration, Instant};
 pub enum What {
     Island(Island),
     Home,
+    /// Utility: the day and what has come in, behind the clock.
+    Day,
     Start,
     Code,
     /// What was copied, to choose from.
@@ -50,6 +53,10 @@ pub enum What {
     Notch(crate::notch::Face),
     /// Utility: one on the desktop.
     Card(Box<crate::views::desk::Card>),
+    /// Utility: all that is in a folder on the desktop.
+    Folder(usize),
+    /// Utility: what is playing, large and with the words of the song.
+    Player,
     Settings(Page),
     Welcome(u8),
 }
@@ -68,12 +75,19 @@ pub enum Quick {
 pub enum Menu {
     App(String),
     StartApp(String),
+    /// Utility: a folder in Start, and something in a folder on the desktop.
+    StartFolder(u32),
+    /// Utility: an app in the list of all apps.
+    AllApp(String),
+    DeskApp(usize, String),
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
     Bar,
     /// Utility: when glass lies behind the whole bar.
     Shelf,
+    /// Utility: what is on the Start button.
+    StartIcon,
     Power,
     /// The languages to choose from.
     Language,
@@ -146,6 +160,15 @@ pub enum Field {
     Device,
     /// Utility: the note in `DeskState::writing`.
     Desk,
+    /// Utility: the name of the folder that is open, in Start or of the desktop.
+    FolderName,
+}
+
+/// Utility: a folder that is getting a name: one of Start by its number, one of the desktop by that of its card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Naming {
+    Start(u32),
+    Desk(usize),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -213,6 +236,24 @@ pub enum Act {
     Pin(String),
     Unpin(String),
     StartPin(String, bool),
+    /// Utility: an app or a folder in the grid of Start. The names are those of Smooth 0.7.0.
+    StartTile(Tile),
+    /// Utility: the Start menu of Windows.
+    WindowsStart,
+    /// Utility: the same in the list of all apps, and an app that goes to another one or into a folder there.
+    AllTile(Tile),
+    AllGroup(String, Tile),
+    /// Back from a folder to all pins.
+    StartBack,
+    EditFolder(u32),
+    Ungroup(u32),
+    /// Put an app into a folder, or into a new one together with another.
+    Group(String, Tile),
+    MoveOut(u32, String),
+    /// A folder of Start gets a card on the desktop.
+    FolderToDesk(u32),
+    /// A picture of the user for the Start button.
+    StartPicture,
     Uninstall(String),
     HideApp(String),
     ChooseIcon(String),
@@ -274,6 +315,8 @@ pub enum Act {
     Output(String),
     Mixer,
     Mute,
+    /// Utility: the live captions of Windows, on or off.
+    Captions,
     MuteApp(String, bool),
     Mode(os::power::Mode),
     Plan(u128),
@@ -442,6 +485,8 @@ pub struct State {
     pub wanted: RefCell<HashSet<String>>,
 
     pub track: Option<os::media::Track>,
+    /// Utility: when the music stopped.
+    pub music_paused: Option<Instant>,
     pub players: Vec<os::media::Player>,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
     pub levels: [f32; os::audio::BANDS],
@@ -516,6 +561,15 @@ pub struct State {
     pub wallpaper: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,
+    /// Utility: the apps that were used last, and what goes on with the pins of Start.
+    pub used: Used,
+    /// Utility: the words of what is playing; `None` while nobody has answered. And whether Windows can write captions.
+    pub lyrics: Option<smooth_core::lyrics::Words>,
+    pub can_caption: bool,
+    pub start_folder: Option<u32>,
+    pub pin_drag: Option<Drag>,
+    /// Which folder `Field::FolderName` is about.
+    pub naming_folder: Option<Naming>,
     pub timer: Option<Timer>,
 
     // The interface itself.
@@ -647,6 +701,7 @@ impl State {
             icons: Default::default(),
             wanted: Default::default(),
             track: None,
+            music_paused: None,
             players: vec![],
             cover: None,
             levels: Default::default(),
@@ -703,6 +758,12 @@ impl State {
             wallpaper: None,
             wallpapers: vec![],
             recent: vec![],
+            used: Used::default(),
+            lyrics: None,
+            can_caption: false,
+            start_folder: None,
+            pin_drag: None,
+            naming_folder: None,
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),
@@ -800,6 +861,40 @@ impl State {
     pub fn app(&self, id: &str) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.id == id)
     }
+    /// Utility: what is pinned in Start: the user's choice, or else the pins of the taskbar.
+    pub fn start_pins(&self) -> StartPins {
+        self.cfg.bar.start_pins.clone().unwrap_or_else(|| StartPins::from_bar(self.pins()))
+    }
+    pub fn start_folder(&self) -> Option<&Folder> {
+        self.folder_in_start(self.start_folder?)
+    }
+    /// Utility: a folder of the pins or of all apps.
+    pub fn folder_in_start(&self, id: u32) -> Option<&Folder> {
+        if id >= smooth_core::start::AMONG_ALL {
+            self.cfg.bar.all_folders.folder(id)
+        } else {
+            self.cfg.bar.start_pins.as_ref()?.folder(id)
+        }
+    }
+    /// Utility: the list of all apps with its folders; empty while it is switched off or not read yet.
+    pub fn all_tiles(&self) -> StartPins {
+        if !self.cfg.search.all_apps || self.apps.is_empty() {
+            return StartPins::default();
+        }
+        self.cfg.bar.all_folders.among_all(self.apps.iter().map(|a| a.id.as_str()))
+    }
+    /// Utility: the one of both lists a folder is in, or that is meant.
+    pub fn tiles_of(&self, all: bool) -> StartPins {
+        if all {
+            self.all_tiles()
+        } else {
+            self.start_pins()
+        }
+    }
+    /// Utility: a folder on the desktop, by its number among the cards.
+    pub fn desk_folder(&self, n: usize) -> Option<&smooth_core::desk::Item> {
+        self.cfg.desktop.items.get(n).filter(|i| i.kind == smooth_core::desk::Kind::Folder)
+    }
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
     }
@@ -833,6 +928,23 @@ impl State {
             own
         }
     }
+    /// Utility: what the clock opens. The pill and the clock share what there is: the pill has the music, the timer, what was
+    /// kept and what is to be done, the clock has the calendar and the notifications. If one of the two is not there, or would
+    /// have nothing, the other one opens all of it.
+    pub fn day(&self) -> What {
+        let (b, h) = (&self.cfg.bar, &self.cfg.home);
+        let shared = b.show_pill && b.show_clock && (h.media || h.timer || h.stash || h.todo) && (h.calendar || h.notifications);
+        if shared {
+            What::Day
+        } else {
+            What::Home
+        }
+    }
+    /// Utility: is the music button on the bar? It stays for a while after a pause, to go on from there.
+    pub fn music_here(&self) -> bool {
+        self.track.as_ref().is_some_and(|t| t.playing || self.music_paused.is_some_and(|p| p.elapsed() < Self::MUSIC_STAYS))
+    }
+    pub const MUSIC_STAYS: std::time::Duration = std::time::Duration::from_secs(60);
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now && !self.cfg.alerts.island && !self.notch_says());
@@ -850,6 +962,9 @@ impl State {
             Pill::Code
         } else if self.timer.is_some() && !gone(Activity::Timer) {
             Pill::Timer
+        } else if self.cfg.bar.hides(smooth_core::config::Island::Pill) {
+            // Switched off: only what was for a moment, and a timer somebody has set.
+            Pill::Idle
         } else if self.track.as_ref().is_some_and(|t| t.playing) && !gone(Activity::Music) {
             Pill::Media
         } else if let Some((start, title)) = self.next_event().filter(|_| !gone(Activity::Events)) {
@@ -950,8 +1065,23 @@ mod tests {
     fn what_the_top_shows_leaves_the_pill_and_comes_back() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         let soon = Instant::now() + Duration::from_secs(60);
-        let note = os::notify::Note { id: 1, app: "Mail".into(), aumid: "mail".into(), title: "Hello".into(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, asks: false };
-        let track = os::media::Track { app: String::new(), title: "Song".into(), artist: String::new(), cover: None, playing: true, position: 0.0, duration: 9.0, at: Instant::now(), can_next: false, can_prev: false, can_seek: false, source: Some(0), sources: 1 };
+        let note =
+            os::notify::Note { id: 1, app: "Mail".into(), aumid: "mail".into(), title: "Hello".into(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, asks: false };
+        let track = os::media::Track {
+            app: String::new(),
+            title: "Song".into(),
+            artist: String::new(),
+            cover: None,
+            playing: true,
+            position: 0.0,
+            duration: 9.0,
+            at: Instant::now(),
+            can_next: false,
+            can_prev: false,
+            can_seek: false,
+            source: Some(0),
+            sources: 1,
+        };
         (st.volume_until, st.timer, st.track) = (Some(soon), Some(Timer { total: 60, ends: soon, paused: None, focus: false }), Some(track));
         st.toast = Some(Toast { note, until: soon, to: To::Sender });
         // One after the other, as if what is in front were over.

@@ -21,6 +21,10 @@ use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
 pub enum Load {
     Files(Vec<String>),
     Text(String),
+    /// Utility: a shortcut that leaves its folder: whoever takes it gets it, and it is gone here.
+    Shortcut(String),
+    /// Utility: an app, by its id or its program: only a link to it is ever made.
+    App(String),
 }
 
 /// One of ours is under way, so our own windows do not want it.
@@ -96,6 +100,12 @@ unsafe fn drag(load: &Load) -> Result<bool> {
         let data = match load {
             Load::Files(f) => files(f)?,
             Load::Text(t) => text(t)?,
+            Load::Shortcut(p) => files(std::slice::from_ref(p))?,
+            Load::App(id) if id.contains(":\\") => files(std::slice::from_ref(id))?,
+            Load::App(id) => {
+                let i: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(format!("shell:AppsFolder\\{id}")), None)?;
+                i.BindToHandler(None, &BHID_DataObject)?
+            }
         };
         let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
         if GetAsyncKeyState(button.0 as i32) >= 0 {
@@ -104,8 +114,15 @@ unsafe fn drag(load: &Load) -> Result<bool> {
         let source: IDropSource = Source.into();
         let mut effect = DROPEFFECT_NONE;
         // Only ever a copy: the picture belongs to the stash, and what was copied stays where it is.
-        let r = DoDragDrop(&data, &source, DROPEFFECT_COPY, &mut effect);
-        Ok(r == DRAGDROP_S_DROP && effect != DROPEFFECT_NONE)
+        let may = match load {
+            Load::Shortcut(_) => DROPEFFECT_MOVE,
+            Load::App(_) => DROPEFFECT_LINK,
+            _ => DROPEFFECT_COPY,
+        };
+        let r = DoDragDrop(&data, &source, may, &mut effect);
+        // Explorer says "nothing" after it has moved a file by itself.
+        let gone = matches!(load, Load::Shortcut(p) if !std::path::Path::new(p).exists());
+        Ok(r == DRAGDROP_S_DROP && (effect != DROPEFFECT_NONE || gone))
     }
 }
 

@@ -239,17 +239,28 @@ pub async fn delete_many_to_bin(app: AppHandle, paths: Vec<String>) -> Result<Ve
         let audit = app.state::<crate::audit::AuditService>();
         let job = jobs.begin(&app, "recycle", "Move to Recycle Bin");
         let total = paths.len();
+        let items: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+        let sizes: std::collections::HashMap<&PathBuf, u64> = items
+            .iter()
+            .map(|item| (item, std::fs::metadata(item).map_or(0, |meta| meta.len())))
+            .collect();
+        let mut told = Instant::now();
+        let mut progress = |done: usize| {
+            if done < total && told.elapsed() < Duration::from_millis(100) {
+                return;
+            }
+            told = Instant::now();
+            job.progress(
+                Some(done as f32 / total.max(1) as f32 * 100.0),
+                format!("{done} of {total}"),
+            );
+        };
         let mut failed = Vec::new();
         let mut freed = 0u64;
-        for (index, path) in paths.iter().enumerate() {
-            job.progress(
-                Some(index as f32 / total.max(1) as f32 * 100.0),
-                format!("{} of {total}", index + 1),
-            );
-            let size = std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
-            match delete_to_recycle_bin(std::path::Path::new(path)) {
-                Ok(()) => freed += size,
-                Err(_) => failed.push(path.clone()),
+        for item in core_files::bin::recycle_many(&items, &mut progress) {
+            match item.result {
+                Ok(()) => freed += sizes.get(&item.path).copied().unwrap_or(0),
+                Err(_) => failed.push(item.path.display().to_string()),
             }
         }
         let moved = total - failed.len();

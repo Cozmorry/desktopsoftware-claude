@@ -677,8 +677,51 @@ fn icon(exe: &str) -> IconRef {
     }
 }
 
+/// Utility: the app these widgets belong to.
+const APP: &str = "windows-all-in-one-utility.exe";
+/// Utility: the app and its widgets are one thing to whoever uses them, though they are several programs. `us`: our own file, in
+/// small letters. For each of their processes: the key they share, and the one it stands with. The small helpers and the
+/// parts of the browser engine in the app stand with the program that has started them.
+fn ours(all: &[Proc], us: &str) -> HashMap<u32, (String, u32)> {
+    let Some(folder) = us.rfind('\\').map(|n| &us[..=n]) else { return HashMap::new() };
+    let app = format!("{folder}{APP}");
+    let of = |exe: &str| {
+        let mut own: Vec<&Proc> = all.iter().filter(|p| p.exe().to_lowercase() == exe).collect();
+        own.sort_by_key(|p| (p.created, p.pid));
+        own
+    };
+    let mut out = HashMap::new();
+    let (apps, widgets) = (of(&app), of(us));
+    let key = if apps.is_empty() { us.to_string() } else { app };
+    for own in [&apps, &widgets] {
+        let Some(first) = own.first() else { continue };
+        own.iter().for_each(|p| drop(out.insert(p.pid, (key.clone(), first.pid))));
+    }
+    // One below the other, as the browser engine has its own.
+    loop {
+        let more: Vec<(u32, (String, u32))> = all
+            .iter()
+            .filter(|p| p.file.eq_ignore_ascii_case("msedgewebview2.exe") && !out.contains_key(&p.pid))
+            .filter_map(|p| Some((p.pid, out.get(&p.parent)?.clone())))
+            .collect();
+        if more.is_empty() {
+            return out;
+        }
+        out.extend(more);
+    }
+}
+fn own_file() -> &'static str {
+    use std::sync::LazyLock;
+    static US: LazyLock<String> = LazyLock::new(|| std::env::current_exe().unwrap_or_default().to_string_lossy().to_lowercase());
+    &US
+}
+
 /// The processes of each program together; first those with a window, last those that are a part of Windows.
 fn programs(st: &State, find: &str) -> Vec<Item> {
+    programs_of(st, find, own_file())
+}
+fn programs_of(st: &State, find: &str, us: &str) -> Vec<Item> {
+    let ours = ours(&st.tm.procs, us);
     struct Sum<'a> {
         key: String,
         name: String,
@@ -690,7 +733,7 @@ fn programs(st: &State, find: &str) -> Vec<Item> {
     let mut index: HashMap<String, usize> = HashMap::new();
     let mut sums: Vec<Sum> = vec![];
     for p in &st.tm.procs {
-        let key = program_of(p);
+        let key = ours.get(&p.pid).map_or_else(|| program_of(p), |o| o.0.clone());
         let n = *index.entry(key.clone()).or_insert_with(|| {
             sums.push(Sum { key, name: label(st, p), all: vec![], cpu: 0.0, memory: 0, disk: 0.0 });
             sums.len() - 1
@@ -698,6 +741,11 @@ fn programs(st: &State, find: &str) -> Vec<Item> {
         let s = &mut sums[n];
         (s.cpu, s.memory, s.disk) = (s.cpu + p.cpu, s.memory + p.memory, s.disk + p.disk);
         s.all.push(p);
+    }
+    // Utility: the app gives them its name and its icon.
+    for s in sums.iter_mut().filter(|s| s.all.iter().any(|p| ours.contains_key(&p.pid))) {
+        s.all.sort_by_key(|p| (program_of(p) != s.key, ours.get(&p.pid).map(|o| o.1) != Some(p.pid), p.created));
+        s.name = label(st, s.all[0]);
     }
     sums.retain(|s| matching(find, &[&s.name, &s.all[0].file]) || s.all.iter().any(|p| !find.is_empty() && p.pid.to_string() == find));
     let (col, down) = st.tm.sort;
@@ -731,8 +779,9 @@ fn programs(st: &State, find: &str) -> Vec<Item> {
         for s in group {
             let open = st.tm.open.contains(&s.key);
             let first = s.all[0];
-            // Utility: the helper of the widgets is not a second copy of them.
-            let copies = s.all.iter().filter(|p| !is_helper(p)).count();
+            // Utility: what stands with another one is not a second copy.
+            let shown: Vec<&Proc> = s.all.iter().copied().filter(|p| ours.get(&p.pid).is_none_or(|o| o.1 == p.pid)).collect();
+            let copies = shown.len();
             let count = if copies > 1 { format!(" ({copies})") } else { String::new() };
             let all = |f: fn(&Proc) -> bool| s.all.iter().all(|p| f(p));
             let status = if all(|p| p.suspended) {
@@ -745,16 +794,18 @@ fn programs(st: &State, find: &str) -> Vec<Item> {
             out.push(Item::Row(Row {
                 key: Key::Program(s.key.clone()),
                 inset: false,
-                fold: (s.all.len() > 1).then_some(open),
+                fold: (copies > 1).then_some(open),
                 icon: icon(first.exe()),
                 name: format!("{}{count}", s.name),
                 cells: [vec![(status.into(), 0.0)], numbers(s.cpu, s.memory, s.disk).to_vec()].concat(),
                 dim: false,
             }));
-            if open && s.all.len() > 1 {
-                out.extend(s.all.iter().map(|p| {
-                    let cells = [vec![(condition(p).to_string(), 0.0)], numbers(p.cpu, p.memory, p.disk).to_vec()].concat();
-                    Item::Row(Row { key: Key::Process(which(p)), inset: true, fold: None, icon: icon(p.exe()), name: if is_helper(p) { tr("Helper: brings the Windows taskbar back").into() } else { format!("{}  {}", p.file, p.pid) }, cells, dim: p.suspended })
+            if open && copies > 1 {
+                out.extend(shown.into_iter().map(|p| {
+                    let with = s.all.iter().filter(|q| q.pid == p.pid || ours.get(&q.pid).is_some_and(|o| o.1 == p.pid));
+                    let (cpu, memory, disk) = with.fold((0.0, 0, 0.0), |n, q| (n.0 + q.cpu, n.1 + q.memory, n.2 + q.disk));
+                    let cells = [vec![(condition(p).to_string(), 0.0)], numbers(cpu, memory, disk).to_vec()].concat();
+                    Item::Row(Row { key: Key::Process(which(p)), inset: true, fold: None, icon: icon(p.exe()), name: format!("{}  {}", p.file, p.pid), cells, dim: p.suspended })
                 }));
             }
         }
@@ -764,9 +815,7 @@ fn programs(st: &State, find: &str) -> Vec<Item> {
 
 /// Utility: the small second process of the widgets (guard.rs). This one is the first.
 fn is_helper(p: &Proc) -> bool {
-    use std::sync::LazyLock;
-    static US: LazyLock<String> = LazyLock::new(|| std::env::current_exe().unwrap_or_default().to_string_lossy().to_lowercase());
-    p.pid != std::process::id() && !US.is_empty() && p.exe().to_lowercase() == *US
+    p.pid != std::process::id() && !own_file().is_empty() && p.exe().to_lowercase() == own_file()
 }
 /// Black or white, whichever can be read better on that colour.
 fn over(c: Color) -> Color {
@@ -1084,6 +1133,43 @@ mod tests {
         assert_eq!(shown(&st)[1..4], ["Chat (2)", "Chat.exe  10", "chat.exe  11"]);
         st.drafts.insert(Field::Tasks, TextBox::new("20"));
         assert_eq!(shown(&st), ["Background processes (1)", "sync"], "by its number");
+    }
+    /// Utility: one entry for the app with its widgets, and in it one line for each of the two, whatever helps them.
+    #[test]
+    fn the_app_and_its_widgets_are_one_entry() {
+        let us = r"c:\u\utility-widgets.exe";
+        let mut st = example();
+        st.tm.procs = vec![
+            process(50, 1, r"C:\U\utility-widgets.exe", 0.1, 50 << 20),
+            process(51, 1, r"C:\U\utility-widgets.exe", 0.0, 1 << 20),
+            process(60, 1, r"C:\U\windows-all-in-one-utility.exe", 0.1, 20 << 20),
+            process(61, 60, r"C:\U\windows-all-in-one-utility.exe", 0.0, 2 << 20),
+            process(62, 60, r"C:\Edge\msedgewebview2.exe", 0.0, 30 << 20),
+            process(63, 62, r"C:\Edge\msedgewebview2.exe", 0.0, 40 << 20),
+            // Of another program, and one the app has only started.
+            process(70, 1, r"C:\Edge\msedgewebview2.exe", 0.0, 7 << 20),
+            process(71, 60, r"C:\Tools\sync.exe", 0.0, 9 << 20),
+        ];
+        let rows = |st: &State| -> Vec<(String, String)> {
+            let all = programs_of(st, "", us).into_iter();
+            all.filter_map(|i| if let Item::Row(r) = i { Some((r.name, r.cells[2].0.clone())) } else { None }).collect()
+        };
+        let of = |mb: u64| numbers(0.0, mb << 20, 0.0)[1].0.clone();
+        let has = |st: &State, name: &str| rows(st).into_iter().find(|r| r.0 == name).map(|r| r.1);
+        assert_eq!(rows(&st).len(), 3, "{:?}", rows(&st));
+        assert_eq!(has(&st, "windows-all-in-one-utility (2)"), Some(of(143)));
+        assert_eq!(has(&st, "msedgewebview2"), Some(of(7)));
+        assert!(has(&st, "sync").is_some());
+        st.tm.open.insert(r"c:\u\windows-all-in-one-utility.exe".into());
+        assert_eq!(has(&st, "windows-all-in-one-utility.exe  60"), Some(of(92)), "with its helper and the browser engine");
+        assert_eq!(has(&st, "utility-widgets.exe  50"), Some(of(51)));
+        assert_eq!(rows(&st).len(), 5);
+        // Without the app the widgets stand for themselves, in one line.
+        st.tm.procs.retain(|p| p.pid < 60);
+        assert_eq!(rows(&st), [("utility-widgets".to_string(), of(51))]);
+        // Under details there is each of them.
+        st.tm.sheet = Sheet::Details;
+        assert_eq!(shown(&st).len(), 2);
     }
     #[test]
     fn every_process_is_under_details_in_the_chosen_order() {

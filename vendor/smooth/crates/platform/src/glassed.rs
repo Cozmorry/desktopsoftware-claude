@@ -134,6 +134,17 @@ pub fn cover(tint: f32, text: GlassText, in_use: bool) -> u8 {
     ((stays + if in_use { front } else { 0.0 }).min(0.985) * 255.0).round() as u8
 }
 
+/// Is it one of the many programs that nobody has looked at for this? They have colours of their own, some very dark ones, and
+/// glass that is fine behind Explorer looks like a stain on them.
+pub fn is_own_style(h: isize) -> bool {
+    let w = hwnd(h);
+    !is_menu(h) && app(&wins::class(w), &wins::owner_of(w).exe.to_lowercase()) == Some(GlassApp::Others)
+}
+/// What a program like that keeps of itself: nearly all.
+pub fn cover_quiet(cover: u8) -> u8 {
+    255 - (255 - cover) / 2
+}
+
 /// Whether a window is dark, from what can be seen of it now. `None` if something else is in front of it. Takes a
 /// moment, so not for the thread of the interface.
 pub fn is_dark(h: isize) -> Option<bool> {
