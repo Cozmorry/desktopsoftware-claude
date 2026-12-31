@@ -1,6 +1,11 @@
 Changes to Smooth 0.6.0 for Windows All-in-One Utility
 ======================================================
 
+2026-12-31
+- Each icon beside the clock answers for itself when pointed at, one at a time: the name of the network, how loud it is, what
+  the battery holds and how long that lasts, and who is using the microphone or the camera. None of it is written on the bar.
+  Every one of them is its own place to point at, lying over the whole, which still opens quick settings (views/bar.rs).
+
 2026-12-30
 - The clock always has its own panel (shell state.rs, overlay.rs, views/home.rs, views/bar.rs). Paired headphones and speakers are
   connected in quick settings, after Smooth 0.7; what a second screen shows (platform displays.rs); icons in the background can be
