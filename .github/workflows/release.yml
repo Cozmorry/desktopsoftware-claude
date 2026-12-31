@@ -31,7 +31,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-pc-windows-msvc, i686-pc-windows-msvc, aarch64-pc-windows-msvc
+          targets: x86_64-pc-windows-msvc
           components: rustfmt, clippy
 
       - uses: actions/setup-node@v4
@@ -87,14 +87,6 @@ jobs:
       - name: Package portable and installer
         shell: pwsh
         run: ./scripts/package-release.ps1 -Version "$env:RELEASE_TAG"
-
-      # 32-bit Windows 10, and Windows on ARM. Each adds its setup and zip to dist and the checksums.
-      - name: Build and package x86 and arm64
-        shell: pwsh
-        run: |
-          foreach ($arch in 'x86', 'arm64') { ./scripts/build-arch.ps1 -Arch $arch -Version "$env:RELEASE_TAG" }
-        env:
-          UPDATE_PUBLIC_KEY_HEX: ${{ secrets.UPDATE_PUBLIC_KEY_HEX }}
 
       - name: Sign checksums
         if: env.HAS_SIGNING_KEY == 'true'

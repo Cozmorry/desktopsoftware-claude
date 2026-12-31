@@ -105,8 +105,6 @@ window on the page of the widgets from 306 MB to 182 MB.
 - The icons of programs in the background can be folded in quick settings.
 - **New options glow after an update**: the section with their number, the page, and the option itself, until you point at it or use it.
   You can switch that off in Settings.
-- **For 32-bit Windows 10 and for Windows on ARM** there are files of their own, with `x86` and `arm64` in their name. Nearly every PC
-  needs the ones without. The app finds the right updates by itself.
 
 ## [1.6.1] - 2026-12-30
 

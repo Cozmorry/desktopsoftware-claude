@@ -214,10 +214,7 @@ or [GitHub Releases](https://github.com/rafatahmed210907/desktopsoftware-claude/
 | Updates | Through the setup wizard | Replaces its own exe |
 | Remove it | Settings > Apps > Installed apps, or `utility-uninstaller.exe` | Run `utility-uninstaller.exe` in its folder |
 
-These are for 64-bit Windows, which nearly every PC has. For 32-bit Windows 10 take the files with `x86` in their
-name, for Windows on ARM those with `arm64`. The app finds its own updates for each of them.
-
-Requirements: Windows 10 or 11 with the WebView2 runtime, which is
+Requirements: 64-bit Windows 10 or 11 with the WebView2 runtime, which is
 part of Windows 11 and current Windows 10. The installer is about 7 MB.
 
 To check a download, compare its hash with `SHA256SUMS` on the release page:
